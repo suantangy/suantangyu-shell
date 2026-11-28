@@ -121,7 +121,8 @@ object NativeHomeStore {
     var hot by mutableStateOf<List<HomeHot>>(emptyList())
     var rankMsg by mutableStateOf("")
     var ranks by mutableStateOf<List<HomeCard>>(emptyList())
-    var homeLayer by mutableStateOf<GraphicsLayer?>(null)
+    // 3.86.5：停稳/数据变时请 MainActivity 截主页视图烘焙糊图
+    var onSettle: (() -> Unit)? = null
     // 3.86.2 ⑥：站源菜单数据（快照 plats/platRect）与原生菜单开关（壳本地状态）
     var plats by mutableStateOf<List<HomePlat>>(emptyList())
     var platRectL by mutableStateOf(0)
@@ -307,37 +308,23 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
     if (!st.enabled) return
     val vis = st.visibleNow()
     val pal = remember(st.dark) { HomePal(st.dark) }
-    val density = LocalDensity.current
-    val wDp = with(density) { st.rectWidthPx.toDp() }
-    val hDp = with(density) { st.rectHeightPx.toDp() }
-    val xDp = with(density) { st.rectLeftPx.toDp() }
-    val yDp = with(density) { st.rectTopPx.toDp() }
-    val layer = rememberGraphicsLayer()
-    // 3.86.3 ②：图层只录原图，模糊＋饱和在停稳烘焙时一次算进位图（见 bakeHomeBlur）
-    SideEffect { st.homeLayer = layer }
+    // 3.86.5：图层机制整套拆除——糊图改由 MainActivity 截主页独立视图烘焙
     val listState = rememberLazyListState()
     // 3.86.2 ②：滚动中停录图层（每帧重录是滑动掉帧主因），停稳补录一次
     var homeScrolling by remember { mutableStateOf(false) }
-    var recordTick by remember { mutableStateOf(0) }
+    var settleTick by remember { mutableStateOf(0) }
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }
             .collect { sc ->
                 homeScrolling = sc
-                if (!sc) recordTick++
+                if (!sc) settleTick++
             }
     }
-    // 3.86.3 ② 烘焙：停稳/数据变/页面出现后 90ms，把图层算成糊位图存好
-    LaunchedEffect(recordTick, st.dataVersion, vis) {
+    // 3.86.5 烘焙触发：停稳/数据变/页面出现后 90ms，请 MainActivity 截视图烘焙
+    LaunchedEffect(settleTick, st.dataVersion, vis) {
         if (!vis) return@LaunchedEffect
         delay(90)
-        if (!homeScrolling && st.visibleNow()) {
-            try {
-                val raw = layer.toImageBitmap()
-                val baked = withContext(Dispatchers.Default) { bakeHomeBlur(raw) }
-                if (baked != null) st.homeBlurBmp = baked
-            } catch (_: Exception) {
-            }
-        }
+        if (!homeScrolling && st.visibleNow()) st.onSettle?.invoke()
     }
     // 原生主页滚动驱动 Dock 收起（网页主页没在滚、它的收起值已过期）：
     // 下滚收起、上滚展开、回顶必展开
@@ -369,46 +356,12 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
     }
     Box(
         Modifier
-            .offset {
-                if (vis) IntOffset(st.rectLeftPx, st.rectTopPx)
-                else IntOffset(12000, st.rectTopPx)
-            }
-            .size(wDp, hDp)
+            .fillMaxSize()
             .clipToBounds()
     ) {
         Box(
             Modifier
                 .fillMaxSize()
-                .drawWithContent {
-                    val tick = recordTick
-                    if (vis && !homeScrolling && tick >= 0) {
-                        try {
-                            val cds = this
-                            // 3.86.3：录两条——底部 240dp 供 Dock、顶部 360dp
-                            // 供站源菜单的玻璃底；中间不录，省光栅
-                            val strip = 240.dp.toPx()
-                            val topStrip = 360.dp.toPx()
-                            layer.record {
-                                clipRect(0f, 0f, size.width, topStrip) {
-                                    with(cds) { drawContent() }
-                                }
-                                clipRect(
-                                    0f, size.height - strip, size.width, size.height
-                                ) {
-                                    with(cds) { drawContent() }
-                                }
-                            }
-                        } catch (_: Exception) {
-                        }
-                    }
-                    drawContent()
-                    // 3.86.4：图层须被真正画进帧里 toImageBitmap 才有内容——
-                    // 3.86.3 没人画它，烘焙出整张透明图，菜单/Dock 的糊全落空。
-                    // 原样画回自身位置：两条录制区与底下同像素，重画无视觉变化
-                    if (vis && !homeScrolling) {
-                        try { drawLayer(layer) } catch (_: Exception) {}
-                    }
-                }
                 .background(pal.bg)
         ) {
             LazyColumn(
@@ -1150,11 +1103,11 @@ fun HomePlatMenu(onSelect: (String) -> Unit, onDismiss: () -> Unit) {
  * → 饱和 1.85。算法与 MainActivity.blurAndSaturate 同款；在后台线程跑，
  * 只在停稳/数据变时算一次，滚动期间 Dock 只贴这张成品图。
  */
-private fun bakeHomeBlur(
-    src: androidx.compose.ui.graphics.ImageBitmap
-): androidx.compose.ui.graphics.ImageBitmap? {
+internal fun bakeHomeBlurBmp(
+    srcBmp: android.graphics.Bitmap
+): android.graphics.Bitmap? {
     return try {
-        val sb = src.asAndroidBitmap()
+        val sb = srcBmp
         val w = (sb.width / 2).coerceAtLeast(1)
         val h = (sb.height / 2).coerceAtLeast(1)
         val small = android.graphics.Bitmap.createScaledBitmap(sb, w, h, true)
@@ -1233,7 +1186,7 @@ private fun bakeHomeBlur(
             colorFilter = android.graphics.ColorMatrixColorFilter(cm)
         }
         c2.drawBitmap(blurred, 0f, 0f, paint)
-        out.asImageBitmap()
+        out
     } catch (_: Exception) {
         null
     }
