@@ -43,6 +43,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
@@ -55,10 +56,12 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.ContentScale
@@ -69,7 +72,13 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONObject
@@ -112,7 +121,6 @@ object NativeHomeStore {
     var hot by mutableStateOf<List<HomeHot>>(emptyList())
     var rankMsg by mutableStateOf("")
     var ranks by mutableStateOf<List<HomeCard>>(emptyList())
-    var homeLayer by mutableStateOf<GraphicsLayer?>(null)
     // 3.86.2 ⑥：站源菜单数据（快照 plats/platRect）与原生菜单开关（壳本地状态）
     var plats by mutableStateOf<List<HomePlat>>(emptyList())
     var platRectL by mutableStateOf(0)
@@ -122,8 +130,18 @@ object NativeHomeStore {
     var platMenuShown by mutableStateOf(false)
     // 3.86.2 ⑦：底部安全区（dp），MainActivity 随 insets 灌入，与注入网页的值同源
     var safeBottomDp by mutableStateOf(0)
-    // 3.86.8：网页实算 --safe-b（快照 safeB，CSS px），底距优先用它
+    // 3.86.3：网页实算 --safe-b（快照 safeB，CSS px）——底距公式优先用它
     var safeBWeb by mutableStateOf(0)
+    // 3.86.10：毛玻璃换 3.86.8 的图层机制——NativeHomeRoot 录 GraphicsLayer
+    // （RenderEffect 模糊+饱和），Dock 画层；不用 3.86.5 的截视图烘焙位图
+    var homeLayer by mutableStateOf<GraphicsLayer?>(null)
+    // 快照代次：parse 成功即 +1，烘焙以它为触发键之一
+    var dataVersion by mutableStateOf(0)
+    // 3.86.3 ⑥：站源菜单锚点（tap 当场 rect，设备 px；-1=无，用快照 platRect 兜底）
+    var menuAnchorL by mutableStateOf(-1)
+    var menuAnchorT by mutableStateOf(-1)
+    var menuAnchorW by mutableStateOf(0)
+    var menuAnchorH by mutableStateOf(0)
     // 3.86.1：站源菜单开着时原生主页让位（菜单挂在网页 header 下、垂进主页区，
     // 不让位会被原生层盖住点不了）
     var platMenuOpen by mutableStateOf(false)
@@ -143,7 +161,6 @@ object NativeHomeStore {
                 rectLeftPx = r.optInt(0); rectTopPx = r.optInt(1)
                 rectWidthPx = r.optInt(2); rectHeightPx = r.optInt(3)
             }
-            safeBWeb = o.optDouble("safeB", 0.0).toInt()
             plat = o.optString("plat", "qq")
             dark = o.optBoolean("dark")
             duoPlat = o.optString("duoPlat", "")
@@ -161,6 +178,7 @@ object NativeHomeStore {
                 platRectL = prc.optInt(0); platRectT = prc.optInt(1)
                 platRectW = prc.optInt(2); platRectH = prc.optInt(3)
             }
+            safeBWeb = o.optDouble("safeB", 0.0).toInt()
             val duo = o.optJSONObject("duo")
             if (duo != null) {
                 duoGuess = duoOf(duo.optJSONObject("guess"), duoGuess)
@@ -210,6 +228,7 @@ object NativeHomeStore {
                 val c = rkArr!!.optJSONObject(i) ?: JSONObject()
                 HomeCard(c.optString("cover"), c.optString("name"), "")
             }
+            dataVersion++
         } catch (_: Exception) {
         }
     }
@@ -288,16 +307,9 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
     if (!st.enabled) return
     val vis = st.visibleNow()
     val pal = remember(st.dark) { HomePal(st.dark) }
-    val density = LocalDensity.current
-    val wDp = with(density) { st.rectWidthPx.toDp() }
-    val screenHDp = androidx.compose.ui.platform.LocalConfiguration.current
-        .screenHeightDp.dp
-    val hDp = minOf(
-        with(density) { st.rectHeightPx.toDp() },
-        screenHDp - with(density) { st.rectTopPx.toDp() }
-    )
-    val xDp = with(density) { st.rectLeftPx.toDp() }
-    val yDp = with(density) { st.rectTopPx.toDp() }
+    // 3.86.10：主页仍在独立 ComposeView（3.86.5 结构），毛玻璃改走 3.86.8 的
+    // 图层机制——本组合内录 GraphicsLayer（底部 240dp 条、滚动中停录、停稳补录），
+    // 挂 RenderEffect 模糊 150＋饱和 1.85，Dock 侧 drawLayer 对位画出
     val layer = rememberGraphicsLayer()
     var layerFxSet by remember { mutableStateOf(false) }
     SideEffect {
@@ -308,8 +320,6 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                 layer.renderEffect = androidx.compose.ui.graphics.BlurEffect(
                     150f, 150f, TileMode.Decal
                 )
-                // 3.86.1：网页玻璃是 saturate(220%) blur(48px)——只糊不饱和，
-                // 在浅色主页上看着像白色透明；给图层补 2.2 饱和（色矩阵）
                 val s = 1.85f
                 layer.colorFilter = ColorFilter.colorMatrix(
                     ColorMatrix(
@@ -326,7 +336,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
         }
     }
     val listState = rememberLazyListState()
-    // 3.86.2 ②：滚动中停录图层（每帧重录是滑动掉帧主因），停稳补录一次
+    // 滚动中停录图层（每帧重录是滑动掉帧主因），停稳补录一次
     var homeScrolling by remember { mutableStateOf(false) }
     var recordTick by remember { mutableStateOf(0) }
     LaunchedEffect(listState) {
@@ -366,11 +376,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
     }
     Box(
         Modifier
-            .offset {
-                if (vis) IntOffset(st.rectLeftPx, st.rectTopPx)
-                else IntOffset(12000, st.rectTopPx)
-            }
-            .size(wDp, hDp)
+            .fillMaxSize()
             .clipToBounds()
     ) {
         Box(
@@ -381,8 +387,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     if (vis && !homeScrolling && tick >= 0) {
                         try {
                             val cds = this
-                            // 3.86.1：图层只录底部 240dp 条（Dock 只采样这一带），
-                            // 录制/光栅成本降一大截，滑动更跟手
+                            // 图层只录底部 240dp 条（Dock 只采样这一带）
                             val strip = 240.dp.toPx()
                             layer.record {
                                 clipRect(
@@ -460,7 +465,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                     if (c.sub.isNotEmpty()) {
                                         androidx.compose.material3.Text(
                                             c.sub, color = pal.label2, fontSize = 13.sp,
-                                            lineHeight = 19.sp,
+                                            lineHeight = 18.sp,
                                             maxLines = 1, overflow = TextOverflow.Ellipsis
                                         )
                                     }
@@ -472,11 +477,9 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                 }
                 // —— 频道/歌单 ——
                 item(key = "chHead") {
-                    // 3.86.9 照源码:网页频道头实测盒高 36
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .height(36.dp)
                             .padding(bottom = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
@@ -623,7 +626,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     androidx.compose.material3.Text(
                         "新歌首发", color = pal.label, fontSize = 22.sp,
                         fontWeight = FontWeight.Bold, letterSpacing = (-0.66).sp,
-                        lineHeight = 26.4.sp,
+                        lineHeight = 30.sp,
                         modifier = Modifier.padding(bottom = 14.dp)
                     )
                 }
@@ -750,8 +753,6 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             }
                         }
                     }
-                    // 3.86.9 照源码:.rank-sec padding-bottom 12
-                    Spacer(Modifier.height(12.dp))
                 }
             }
         }
@@ -857,11 +858,9 @@ private fun ChTab(text: String, on: Boolean, pal: HomePal, onClick: () -> Unit) 
 private fun SecHead(
     title: String, linkText: String?, pal: HomePal, onLink: (() -> Unit)?
 ) {
-    // 3.86.9 照源码:网页 .sec-head 实测盒高 32(标题行盒 30)、下边距 12
     Row(
         Modifier
             .fillMaxWidth()
-            .height(32.dp)
             .padding(bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
@@ -995,7 +994,7 @@ private fun HotRow(
                     }
                     androidx.compose.material3.Text(
                         s.sub, color = pal.label2, fontSize = 13.sp, maxLines = 1,
-                        lineHeight = 19.sp,
+                        lineHeight = 18.sp,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -1052,17 +1051,22 @@ private fun HotRow(
 @Composable
 fun HomePlatMenu(onSelect: (String) -> Unit, onDismiss: () -> Unit) {
     val st = NativeHomeStore
-    if (st.plats.isEmpty() || st.platRectW <= 0) return
     val pal = remember(st.dark) { HomePal(st.dark) }
     val density = LocalDensity.current
+    // 3.86.3 ⑥：锚点优先用 tap 当场 rect（桥带回），快照 platRect 只兜底
+    val aL = if (st.menuAnchorW > 0) st.menuAnchorL else st.platRectL
+    val aT = if (st.menuAnchorW > 0) st.menuAnchorT else st.platRectT
+    val aW = if (st.menuAnchorW > 0) st.menuAnchorW else st.platRectW
+    val aH = if (st.menuAnchorW > 0) st.menuAnchorH else st.platRectH
     // 右内距 = 屏宽(px) − 胶囊右缘(px)，换回 dp
     val screenWPx = with(density) {
         androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.toPx()
     }
     val endDp = with(density) {
-        (screenWPx - (st.platRectL + st.platRectW)).toDp()
+        (screenWPx - (aL + aW)).toDp()
     }
-    val topDp = with(density) { (st.platRectT + st.platRectH).toDp() } + 6.dp
+    val topDp = with(density) { (aT + aH).toDp() } + 6.dp
+    if (st.plats.isEmpty() || aW <= 0) return
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier
@@ -1072,16 +1076,17 @@ fun HomePlatMenu(onSelect: (String) -> Unit, onDismiss: () -> Unit) {
                     indication = null
                 ) { onDismiss() }
         )
-        Column(
+        Box(
             Modifier
                 .align(Alignment.TopEnd)
                 .padding(top = topDp, end = endDp)
                 .width(160.dp)
                 .shadow(16.dp, RoundedCornerShape(14.dp))
                 .clip(RoundedCornerShape(14.dp))
+                // 3.86.10：菜单底随 3.86.8——实底（位图玻璃底已随烘焙机制拆除）
                 .background(if (st.dark) Color(0xE62C2C2E) else Color(0xF7FFFFFF))
-                .padding(6.dp)
         ) {
+            Column(Modifier.padding(6.dp)) {
             st.plats.forEach { p ->
                 Row(
                     Modifier
@@ -1106,6 +1111,8 @@ fun HomePlatMenu(onSelect: (String) -> Unit, onDismiss: () -> Unit) {
                     )
                 }
             }
+            }
         }
     }
 }
+

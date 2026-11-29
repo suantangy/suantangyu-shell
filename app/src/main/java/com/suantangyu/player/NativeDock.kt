@@ -284,8 +284,8 @@ private fun DockHalo(radiusDp: Float, offYDp: Float, blurDp: Float, alpha: Float
 private fun DockBackdropSlice(wash: Brush) {
     val st = NativeDockStore
     var winPos by remember { mutableStateOf(Offset.Zero) }
-    // 3.86.0 真毛玻璃第一步：原生主页在场时，改画主页录制的 GraphicsLayer
-    // （已挂 RenderEffect 模糊），按窗口坐标对位——不再用 WebView 截图糊
+    // 3.86.10：主页在场时改画主页录制的 GraphicsLayer（3.86.8 同款：
+    // 已挂 RenderEffect 模糊+饱和），按窗口坐标对位——不再用烘焙位图/WebView 截图糊
     val homeLayer = if (NativeHomeStore.blurActive()) NativeHomeStore.homeLayer else null
     if (homeLayer != null) {
         // drawLayer 是 ContentDrawScope 的成员（drawBehind 的 DrawScope 没有），

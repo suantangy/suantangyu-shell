@@ -521,14 +521,24 @@ class MainActivity : AppCompatActivity() {
 
     // ===== 3.80.0 原生队列（一期试点）=====
     private var queueComposeView: ComposeView? = null
+    // 3.86.5：主页独立 ComposeView（糊图走 View.draw 截它）
+    private var homeComposeView: ComposeView? = null
 
     private fun setupNativeQueueView() {
-        val cv = ComposeView(this)
-        cv.visibility = View.GONE
-        cv.setContent {
+        // 3.86.5：主页先建自己的视图（垫在主盖层之下、网页之上），
+        // 位置/尺寸由 syncHomeView 跟快照 rect 对齐
+        val homeCv = ComposeView(this)
+        homeCv.visibility = View.INVISIBLE
+        homeCv.setContent {
             NativeHomeRoot(
                 onAction = { act, arg -> homeAction(act, arg) }
             )
+        }
+        addContentView(homeCv, ViewGroup.LayoutParams(1, 1))
+        homeComposeView = homeCv
+        val cv = ComposeView(this)
+        cv.visibility = View.GONE
+        cv.setContent {
             if (NativeHomeStore.platMenuShown && NativeDockStore.page == "home") {
                 HomePlatMenu(
                     onSelect = { id ->
@@ -622,7 +632,7 @@ class MainActivity : AppCompatActivity() {
         val v = queueComposeView ?: return
         v.visibility =
             if (NativeQueueStore.visible || NativePlayerStore.visible ||
-                NativeDockStore.enabled || NativeHomeStore.enabled
+                NativeDockStore.enabled
             ) View.VISIBLE else View.GONE
     }
 
@@ -782,6 +792,7 @@ class MainActivity : AppCompatActivity() {
                     uiHandler.postDelayed({ captureDockBackdrop(true) }, 350)
                 }
                 refreshNativeDock()
+                syncHomeView()
                 if (NativeDockStore.collapsed != oldCollapsed ||
                     NativeDockStore.detail != oldDetail
                 ) {
@@ -887,6 +898,26 @@ class MainActivity : AppCompatActivity() {
                 NativeHomeStore.enabled = true
                 syncNativeComposeVisibility()
             }
+            syncHomeView()
+        }
+    }
+
+    /** 3.86.5：主页独立视图的显隐与位置（跟快照 rect 走；INVISIBLE 保住滚动状态） */
+    private fun syncHomeView() {
+        val hv = homeComposeView ?: return
+        val st = NativeHomeStore
+        if (st.visibleNow()) {
+            val lp = hv.layoutParams
+            if (lp.width != st.rectWidthPx || lp.height != st.rectHeightPx) {
+                lp.width = st.rectWidthPx
+                lp.height = st.rectHeightPx
+                hv.layoutParams = lp
+            }
+            hv.x = st.rectLeftPx.toFloat()
+            hv.y = st.rectTopPx.toFloat()
+            if (hv.visibility != View.VISIBLE) hv.visibility = View.VISIBLE
+        } else {
+            if (hv.visibility != View.INVISIBLE) hv.visibility = View.INVISIBLE
         }
     }
 
@@ -895,9 +926,17 @@ class MainActivity : AppCompatActivity() {
         runJsOnPage("window.__aqHomeAction&&window.__aqHomeAction('$act','$arg')")
     }
 
-    /** 3.86.2 ⑥：网页胶囊被点（原生主页在场）→ 壳画原生站源菜单 */
-    fun onHomePlatTap() {
-        runOnUiThread { NativeHomeStore.platMenuShown = true }
+    /** 3.86.3 ⑥：网页胶囊被点（带当场 rect）→ 壳画原生站源菜单 */
+    fun onHomePlatTap(x: Int, y: Int, w: Int, h: Int) {
+        runOnUiThread {
+            if (w > 0) {
+                NativeHomeStore.menuAnchorL = x
+                NativeHomeStore.menuAnchorT = y
+                NativeHomeStore.menuAnchorW = w
+                NativeHomeStore.menuAnchorH = h
+            }
+            NativeHomeStore.platMenuShown = true
+        }
     }
 
     fun onDockScroll(scrollTop: Int) {
@@ -1034,7 +1073,7 @@ class MainActivity : AppCompatActivity() {
         val blurred = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         blurred.setPixels(px, 0, w, 0, 0, w, h)
         val cm = ColorMatrix()
-        cm.setSaturation(2.2f)
+        cm.setSaturation(1.85f)
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c2 = Canvas(out)
         val paint = Paint().apply { colorFilter = ColorMatrixColorFilter(cm) }
