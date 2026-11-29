@@ -539,7 +539,15 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                 androidx.compose.material3.Text(
                                     c.name, color = pal.label, fontSize = 12.sp,
                                     fontWeight = FontWeight(600), maxLines = 2,
-                                    lineHeight = 15.6.sp, overflow = TextOverflow.Ellipsis
+                                    lineHeight = 15.6.sp, overflow = TextOverflow.Ellipsis,
+                                    // 3.86.27:关内边距+Trim,行高 15.6 真落(原被地板顶到约 19,新歌/热门整段被顶下约 3.6)
+                                    style = androidx.compose.ui.text.TextStyle(
+                                        platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                                        lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                                            alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+                                            trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both
+                                        )
+                                    )
                                 )
                                 if (c.sub.isNotEmpty()) {
                                     Spacer(Modifier.height(2.dp))
