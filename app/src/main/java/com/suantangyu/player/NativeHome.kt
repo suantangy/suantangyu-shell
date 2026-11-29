@@ -744,7 +744,9 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                     androidx.compose.material3.Text(
                                         c.name, color = pal.label, fontSize = 12.sp,
                                         fontWeight = FontWeight(600), maxLines = 1,
-                                        lineHeight = 17.sp,
+                                        // 3.86.17:网页 .rank-name 无显式行高、手机字体自然行高约 14.5;
+                                        // 原生原按桌面沙盒 17 写死、每排多约 1dp 越往上累积越高,按双图实测差改 16
+                                        lineHeight = 16.sp,
                                         overflow = TextOverflow.Ellipsis,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth()
