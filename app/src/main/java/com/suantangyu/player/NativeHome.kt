@@ -614,8 +614,15 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                 androidx.compose.material3.Text(
                                     ch.name, color = pal.label, fontSize = 12.sp,
                                     fontWeight = FontWeight(600), maxLines = 1,
-                                    // 3.86.18:网页 .ch-name 无显式行高,同榜单名锚点 12px 自然行高约 14.5(原桌面值 17)
-                                    lineHeight = 14.5.sp,
+                                    style = androidx.compose.ui.text.TextStyle(
+                                        platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                                        lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                                            alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+                                            trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both
+                                        )
+                                    ),
+                                    // 3.86.24:网页 .ch-name 手机实测有效行高约 16.5;关字体内边距+Trim 让行盒真落 16.5(原 14.5 被字体地板顶到约 17.1,排距每行多约 0.7)
+                                    lineHeight = 16.5.sp,
                                     overflow = TextOverflow.Ellipsis,
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.fillMaxWidth()
@@ -656,6 +663,8 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                         .clip(RoundedCornerShape(14.dp))
                                         .background(pal.nsBg)
                                         .border(1.dp, pal.nsBorder, RoundedCornerShape(14.dp))
+                                        // 3.86.24:网页卡高 224(边框占高),原生补上下各 1dp 对齐
+                                        .padding(vertical = 1.dp)
                                 ) {
                                     rows.forEachIndexed { ri, row ->
                                         Row(
