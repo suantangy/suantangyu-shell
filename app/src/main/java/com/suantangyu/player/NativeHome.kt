@@ -655,7 +655,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                 trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both
                             )
                         ),
-                        modifier = Modifier.offset(y = 2.2.dp).padding(bottom = 14.dp)
+                        modifier = Modifier.padding(bottom = 14.dp)
                     )
                 }
                 item(key = "nsGrid") {
