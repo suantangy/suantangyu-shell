@@ -624,7 +624,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         }
                     }
                     // 网页边距折叠:max(频道区 mb 28, 新歌区 mt 30) = 30
-                    Spacer(Modifier.height(30.dp))
+                    Spacer(Modifier.height(28.4.dp))
                 }
                 // —— 新歌首发 ——
                 item(key = "nsHead") {
@@ -632,7 +632,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         "新歌首发", color = pal.label, fontSize = 22.sp,
                         fontWeight = FontWeight.Bold, letterSpacing = (-0.66).sp,
                         lineHeight = 26.4.sp,
-                        modifier = Modifier.padding(bottom = 14.dp)
+                        modifier = Modifier.padding(bottom = 12.8.dp)
                     )
                 }
                 item(key = "nsGrid") {
