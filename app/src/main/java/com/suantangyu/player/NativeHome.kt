@@ -484,14 +484,23 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .padding(bottom = 12.dp)
+                            // 3.86.32:盒高对齐网页真值 32.86,子项底对齐(网页页签底与头底齐)
+                            .height(32.86.dp),
+                        verticalAlignment = Alignment.Bottom,
                         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
                     ) {
                         androidx.compose.material3.Text(
                             if (st.chView == "playlist") "热门歌单" else "频道",
                             color = pal.label, fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                            letterSpacing = (-0.66).sp, lineHeight = 30.sp
+                            letterSpacing = (-0.66).sp, lineHeight = 29.14.sp,
+                            style = androidx.compose.ui.text.TextStyle(
+                                platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                                lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                                    alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+                                    trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both
+                                )
+                            ),
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             androidx.compose.material3.Text(
@@ -624,7 +633,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         }
                     }
                     // 网页边距折叠:max(频道区 mb 28, 新歌区 mt 30) = 30
-                    Spacer(Modifier.height(29.2.dp))
+                    Spacer(Modifier.height(30.dp))
                 }
                 // —— 新歌首发 ——
                 item(key = "nsHead") {
@@ -632,7 +641,14 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         "新歌首发", color = pal.label, fontSize = 22.sp,
                         fontWeight = FontWeight.Bold, letterSpacing = (-0.66).sp,
                         lineHeight = 26.4.sp,
-                        modifier = Modifier.padding(bottom = 12.8.dp)
+                        style = androidx.compose.ui.text.TextStyle(
+                            platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                            lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                                alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+                                trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both
+                            )
+                        ),
+                        modifier = Modifier.padding(bottom = 14.dp)
                     )
                 }
                 item(key = "nsGrid") {
@@ -656,6 +672,8 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                         .clip(RoundedCornerShape(14.dp))
                                         .background(pal.nsBg)
                                         .border(1.dp, pal.nsBorder, RoundedCornerShape(14.dp))
+                                        // 3.86.32:卡总高对齐网页 223.71(原 222),首行同步下移 0.86
+                                        .padding(top = 0.86.dp, bottom = 0.85.dp)
                                 ) {
                                     rows.forEachIndexed { ri, row ->
                                         Row(
@@ -857,7 +875,14 @@ private fun ChTab(text: String, on: Boolean, pal: HomePal, onClick: () -> Unit) 
     ) {
         androidx.compose.material3.Text(
             text, fontSize = 13.sp, fontWeight = FontWeight(600),
-            lineHeight = 19.sp,
+            lineHeight = 17.43.sp,
+            style = androidx.compose.ui.text.TextStyle(
+                platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                    alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+                    trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both
+                )
+            ),
             color = if (on) pal.label else pal.label3
         )
     }
@@ -876,7 +901,14 @@ private fun SecHead(
     ) {
         androidx.compose.material3.Text(
             title, color = pal.label, fontSize = 22.sp, fontWeight = FontWeight.Bold,
-            letterSpacing = (-0.66).sp, lineHeight = 30.sp
+            letterSpacing = (-0.66).sp, lineHeight = 29.14.sp,
+            style = androidx.compose.ui.text.TextStyle(
+                platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                    alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+                    trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both
+                )
+            ),
         )
         if (linkText != null && onLink != null) {
             androidx.compose.material3.Text(
