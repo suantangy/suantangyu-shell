@@ -459,15 +459,13 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                     androidx.compose.material3.Text(
                                         c.name, color = pal.label, fontSize = 13.sp,
                                         fontWeight = FontWeight(500), maxLines = 1,
-                                        // 3.86.18:网页 .album-name 无显式行高,按榜单实测的手机自然行高比 1.21 改 15.5(原桌面值 19)
-                                        lineHeight = 15.5.sp,
+                                        lineHeight = 19.sp,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     if (c.sub.isNotEmpty()) {
                                         androidx.compose.material3.Text(
                                             c.sub, color = pal.label2, fontSize = 13.sp,
-                                            // 3.86.18:同上,.album-artist 自然行高改 15.5(原 18)
-                                            lineHeight = 15.5.sp,
+                                            lineHeight = 18.sp,
                                             maxLines = 1, overflow = TextOverflow.Ellipsis
                                         )
                                     }
@@ -612,8 +610,9 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                 androidx.compose.material3.Text(
                                     ch.name, color = pal.label, fontSize = 12.sp,
                                     fontWeight = FontWeight(600), maxLines = 1,
-                                    // 3.86.18:网页 .ch-name 无显式行高,同榜单名锚点 12px 自然行高约 14.5(原桌面值 17)
-                                    lineHeight = 14.5.sp,
+                                    // 3.86.19:cheng 双图实测频道排距 App 343.5 vs 网页 346 截图px(约 -1dp),
+                                    // 名字行 17->18 补回;3.86.18 按比例推的 14.5 方向反了、已作废
+                                    lineHeight = 18.sp,
                                     overflow = TextOverflow.Ellipsis,
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.fillMaxWidth()
