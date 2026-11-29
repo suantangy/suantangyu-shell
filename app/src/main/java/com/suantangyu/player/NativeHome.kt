@@ -484,14 +484,23 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 12.dp),
+                            .padding(bottom = 12.dp)
+                            // 3.86.29:盒高对齐网页 36(原随内容约 34-38 浮动,字体内边距使标题盒偏厚、以下整段低约 2)
+                            .height(36.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
                     ) {
                         androidx.compose.material3.Text(
                             if (st.chView == "playlist") "热门歌单" else "频道",
                             color = pal.label, fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                            letterSpacing = (-0.66).sp, lineHeight = 30.sp
+                            letterSpacing = (-0.66).sp, lineHeight = 30.sp,
+                            style = androidx.compose.ui.text.TextStyle(
+                                platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                                lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                                    alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+                                    trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both
+                                )
+                            ),
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             androidx.compose.material3.Text(
@@ -895,13 +904,22 @@ private fun SecHead(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(bottom = 12.dp),
+            .padding(bottom = 12.dp)
+            // 3.86.29:盒高对齐网页 32
+            .height(32.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
     ) {
         androidx.compose.material3.Text(
             title, color = pal.label, fontSize = 22.sp, fontWeight = FontWeight.Bold,
-            letterSpacing = (-0.66).sp, lineHeight = 30.sp
+            letterSpacing = (-0.66).sp, lineHeight = 30.sp,
+            style = androidx.compose.ui.text.TextStyle(
+                platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                    alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+                    trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both
+                )
+            ),
         )
         if (linkText != null && onLink != null) {
             androidx.compose.material3.Text(
