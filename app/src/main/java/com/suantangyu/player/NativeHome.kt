@@ -630,8 +630,8 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             }
                         }
                     }
-                    // 网页边距折叠:max(频道区 mb 28, 新歌区 mt 30) = 30
-                    Spacer(Modifier.height(29.2.dp))
+                    // 网页边距折叠:max(频道区 mb 28, 新歌区 mt 30) = 30(3.86.25 恢复原值,标题行盒已真落 26.4)
+                    Spacer(Modifier.height(30.dp))
                 }
                 // —— 新歌首发 ——
                 item(key = "nsHead") {
@@ -639,7 +639,15 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         "新歌首发", color = pal.label, fontSize = 22.sp,
                         fontWeight = FontWeight.Bold, letterSpacing = (-0.66).sp,
                         lineHeight = 26.4.sp,
-                        modifier = Modifier.padding(bottom = 12.8.dp)
+                        // 3.86.25:关内边距+Trim,行高 26.4 真落(原被字体地板顶到约 28.9,卡片及以下整体低约 1.3)
+                        style = androidx.compose.ui.text.TextStyle(
+                            platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                            lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                                alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+                                trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both
+                            )
+                        ),
+                        modifier = Modifier.padding(bottom = 14.dp)
                     )
                 }
                 item(key = "nsGrid") {
