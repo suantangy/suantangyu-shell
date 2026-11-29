@@ -465,7 +465,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                     if (c.sub.isNotEmpty()) {
                                         androidx.compose.material3.Text(
                                             c.sub, color = pal.label2, fontSize = 13.sp,
-                                            lineHeight = 18.sp,
+                                            lineHeight = 19.sp,
                                             maxLines = 1, overflow = TextOverflow.Ellipsis
                                         )
                                     }
@@ -480,6 +480,8 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     Row(
                         Modifier
                             .fillMaxWidth()
+                            // 3.86.15 间距对齐:网页频道头盒高 36
+                            .height(36.dp)
                             .padding(bottom = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
@@ -626,7 +628,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     androidx.compose.material3.Text(
                         "新歌首发", color = pal.label, fontSize = 22.sp,
                         fontWeight = FontWeight.Bold, letterSpacing = (-0.66).sp,
-                        lineHeight = 30.sp,
+                        lineHeight = 26.4.sp,
                         modifier = Modifier.padding(bottom = 14.dp)
                     )
                 }
@@ -863,6 +865,8 @@ private fun SecHead(
     Row(
         Modifier
             .fillMaxWidth()
+            // 3.86.15 间距对齐:网页 .sec-head 基线对齐盒高 32(标题行盒 30)
+            .height(32.dp)
             .padding(bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
@@ -996,7 +1000,7 @@ private fun HotRow(
                     }
                     androidx.compose.material3.Text(
                         s.sub, color = pal.label2, fontSize = 13.sp, maxLines = 1,
-                        lineHeight = 18.sp,
+                        lineHeight = 19.sp,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
