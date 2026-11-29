@@ -460,7 +460,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                     if (c.sub.isNotEmpty()) {
                                         androidx.compose.material3.Text(
                                             c.sub, color = pal.label2, fontSize = 13.sp,
-                                            lineHeight = 18.sp,
+                                            lineHeight = 19.sp,
                                             maxLines = 1, overflow = TextOverflow.Ellipsis
                                         )
                                     }
@@ -472,9 +472,11 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                 }
                 // —— 频道/歌单 ——
                 item(key = "chHead") {
+                    // 3.86.9 照源码:网页频道头实测盒高 36
                     Row(
                         Modifier
                             .fillMaxWidth()
+                            .height(36.dp)
                             .padding(bottom = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
@@ -482,7 +484,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         androidx.compose.material3.Text(
                             if (st.chView == "playlist") "热门歌单" else "频道",
                             color = pal.label, fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                            letterSpacing = (-0.66).sp, lineHeight = 28.sp
+                            letterSpacing = (-0.66).sp, lineHeight = 30.sp
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             androidx.compose.material3.Text(
@@ -621,7 +623,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     androidx.compose.material3.Text(
                         "新歌首发", color = pal.label, fontSize = 22.sp,
                         fontWeight = FontWeight.Bold, letterSpacing = (-0.66).sp,
-                        lineHeight = 28.sp,
+                        lineHeight = 26.4.sp,
                         modifier = Modifier.padding(bottom = 14.dp)
                     )
                 }
@@ -748,6 +750,8 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             }
                         }
                     }
+                    // 3.86.9 照源码:.rank-sec padding-bottom 12
+                    Spacer(Modifier.height(12.dp))
                 }
             }
         }
@@ -853,16 +857,18 @@ private fun ChTab(text: String, on: Boolean, pal: HomePal, onClick: () -> Unit) 
 private fun SecHead(
     title: String, linkText: String?, pal: HomePal, onLink: (() -> Unit)?
 ) {
+    // 3.86.9 照源码:网页 .sec-head 实测盒高 32(标题行盒 30)、下边距 12
     Row(
         Modifier
             .fillMaxWidth()
+            .height(32.dp)
             .padding(bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
     ) {
         androidx.compose.material3.Text(
             title, color = pal.label, fontSize = 22.sp, fontWeight = FontWeight.Bold,
-            letterSpacing = (-0.66).sp, lineHeight = 28.sp
+            letterSpacing = (-0.66).sp, lineHeight = 30.sp
         )
         if (linkText != null && onLink != null) {
             androidx.compose.material3.Text(
@@ -989,7 +995,7 @@ private fun HotRow(
                     }
                     androidx.compose.material3.Text(
                         s.sub, color = pal.label2, fontSize = 13.sp, maxLines = 1,
-                        lineHeight = 18.sp,
+                        lineHeight = 19.sp,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
