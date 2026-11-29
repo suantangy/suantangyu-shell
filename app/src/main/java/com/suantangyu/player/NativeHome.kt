@@ -119,6 +119,7 @@ object NativeHomeStore {
     var nsMsg by mutableStateOf("")
     var nsCards by mutableStateOf<List<List<HomeNsRow>>>(emptyList())
     var hot by mutableStateOf<List<HomeHot>>(emptyList())
+    var hotRefresh by mutableStateOf(false)
     var rankMsg by mutableStateOf("")
     var ranks by mutableStateOf<List<HomeCard>>(emptyList())
     // 3.86.2 ⑥：站源菜单数据（快照 plats/platRect）与原生菜单开关（壳本地状态）
@@ -204,6 +205,7 @@ object NativeHomeStore {
                 val c = plArr!!.optJSONObject(i) ?: JSONObject()
                 HomeCard(c.optString("cover"), c.optString("name"), c.optString("src"))
             }
+            hotRefresh = o.optBoolean("hotRefresh", false)
             nsMsg = o.optString("nsMsg", "")
             val nsArr = o.optJSONArray("nsCards")
             nsCards = List(nsArr?.length() ?: 0) { ci ->
@@ -629,7 +631,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     androidx.compose.material3.Text(
                         "新歌首发", color = pal.label, fontSize = 22.sp,
                         fontWeight = FontWeight.Bold, letterSpacing = (-0.66).sp,
-                        lineHeight = 30.sp,
+                        lineHeight = 26.4.sp,
                         modifier = Modifier.padding(bottom = 14.dp)
                     )
                 }
@@ -691,7 +693,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                 }
                 // —— 热门歌曲 ——
                 item(key = "hotHead") {
-                    SecHead("热门歌曲", null, pal, null)
+                    SecHead("热门歌曲", if (st.hotRefresh) "换一批" else null, pal) { onAction("hotRefresh", "") }
                 }
                 item(key = "hotList") {
                     Column {
