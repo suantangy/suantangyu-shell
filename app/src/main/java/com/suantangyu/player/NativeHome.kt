@@ -122,6 +122,8 @@ object NativeHomeStore {
     var platMenuShown by mutableStateOf(false)
     // 3.86.2 ⑦：底部安全区（dp），MainActivity 随 insets 灌入，与注入网页的值同源
     var safeBottomDp by mutableStateOf(0)
+    // 3.86.8：网页实算 --safe-b（快照 safeB，CSS px），底距优先用它
+    var safeBWeb by mutableStateOf(0)
     // 3.86.1：站源菜单开着时原生主页让位（菜单挂在网页 header 下、垂进主页区，
     // 不让位会被原生层盖住点不了）
     var platMenuOpen by mutableStateOf(false)
@@ -141,6 +143,7 @@ object NativeHomeStore {
                 rectLeftPx = r.optInt(0); rectTopPx = r.optInt(1)
                 rectWidthPx = r.optInt(2); rectHeightPx = r.optInt(3)
             }
+            safeBWeb = o.optDouble("safeB", 0.0).toInt()
             plat = o.optString("plat", "qq")
             dark = o.optBoolean("dark")
             duoPlat = o.optString("duoPlat", "")
@@ -287,7 +290,12 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
     val pal = remember(st.dark) { HomePal(st.dark) }
     val density = LocalDensity.current
     val wDp = with(density) { st.rectWidthPx.toDp() }
-    val hDp = with(density) { st.rectHeightPx.toDp() }
+    val screenHDp = androidx.compose.ui.platform.LocalConfiguration.current
+        .screenHeightDp.dp
+    val hDp = minOf(
+        with(density) { st.rectHeightPx.toDp() },
+        screenHDp - with(density) { st.rectTopPx.toDp() }
+    )
     val xDp = with(density) { st.rectLeftPx.toDp() }
     val yDp = with(density) { st.rectTopPx.toDp() }
     val layer = rememberGraphicsLayer()
@@ -393,7 +401,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
             LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp,
-                    bottom = (130 + st.safeBottomDp).dp)
+                    bottom = (130 + if (st.safeBWeb > 0) st.safeBWeb else st.safeBottomDp).dp)
             ) {
                 // —— 双卡 ——
                 item(key = "duo") {
@@ -474,7 +482,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         androidx.compose.material3.Text(
                             if (st.chView == "playlist") "热门歌单" else "频道",
                             color = pal.label, fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                            letterSpacing = (-0.66).sp, lineHeight = 30.sp
+                            letterSpacing = (-0.66).sp, lineHeight = 28.sp
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             androidx.compose.material3.Text(
@@ -613,7 +621,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     androidx.compose.material3.Text(
                         "新歌首发", color = pal.label, fontSize = 22.sp,
                         fontWeight = FontWeight.Bold, letterSpacing = (-0.66).sp,
-                        lineHeight = 30.sp,
+                        lineHeight = 28.sp,
                         modifier = Modifier.padding(bottom = 14.dp)
                     )
                 }
@@ -854,7 +862,7 @@ private fun SecHead(
     ) {
         androidx.compose.material3.Text(
             title, color = pal.label, fontSize = 22.sp, fontWeight = FontWeight.Bold,
-            letterSpacing = (-0.66).sp, lineHeight = 30.sp
+            letterSpacing = (-0.66).sp, lineHeight = 28.sp
         )
         if (linkText != null && onLink != null) {
             androidx.compose.material3.Text(
