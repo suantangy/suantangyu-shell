@@ -624,7 +624,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         }
                     }
                     // 网页边距折叠:max(频道区 mb 28, 新歌区 mt 30) = 30
-                    Spacer(Modifier.height(28.4.dp))
+                    Spacer(Modifier.height(29.2.dp))
                 }
                 // —— 新歌首发 ——
                 item(key = "nsHead") {
