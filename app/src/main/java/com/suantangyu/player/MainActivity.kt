@@ -907,10 +907,18 @@ class MainActivity : AppCompatActivity() {
         val hv = homeComposeView ?: return
         val st = NativeHomeStore
         if (st.visibleNow()) {
+            // 3.86.11：网页报的 rect 底边会伸出窗口底边外，视图照单全收则
+            // LazyColumn 视口跟着出屏、底部留白大半垫在屏外——高截到窗口底
+            val parentH = (hv.parent as? View)?.height?.takeIf { it > 0 }
+                ?: resources.displayMetrics.heightPixels
+            val targetH = minOf(
+                st.rectHeightPx,
+                (parentH - st.rectTopPx).coerceAtLeast(0)
+            )
             val lp = hv.layoutParams
-            if (lp.width != st.rectWidthPx || lp.height != st.rectHeightPx) {
+            if (lp.width != st.rectWidthPx || lp.height != targetH) {
                 lp.width = st.rectWidthPx
-                lp.height = st.rectHeightPx
+                lp.height = targetH
                 hv.layoutParams = lp
             }
             hv.x = st.rectLeftPx.toFloat()

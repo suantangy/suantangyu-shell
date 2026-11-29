@@ -753,6 +753,8 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             }
                         }
                     }
+                    // 3.86.11 照源码:.rank-sec padding-bottom 12
+                    Spacer(Modifier.height(12.dp))
                 }
             }
         }
