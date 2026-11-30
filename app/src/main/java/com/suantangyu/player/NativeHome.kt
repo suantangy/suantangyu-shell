@@ -646,12 +646,13 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         style = androidx.compose.ui.text.TextStyle(
                             platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
                             lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
-                                // 3.86.33:Center 时字比网页低约 1.8,改 Proportional 贴回
-                                alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Proportional,
+                                // 3.86.34:Proportional 对此字体≈Center(3.86.33 实测没动),回 Center,落点靠下面 offset 校准
+                                alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
                                 trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both
                             )
                         ),
-                        modifier = Modifier.padding(bottom = 14.dp)
+                        // 3.86.34:字比网页低约 1.8(两组双图实测 +4 截图px),offset 上移校准(不占布局、盒不动)
+                        modifier = Modifier.padding(bottom = 14.dp).offset(y = (-1.8).dp)
                     )
                 }
                 item(key = "nsGrid") {
