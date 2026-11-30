@@ -925,6 +925,18 @@ class MainActivity : AppCompatActivity() {
             hv.x = st.rectLeftPx.toFloat()
             hv.y = st.rectTopPx.toFloat()
             if (hv.visibility != View.VISIBLE) hv.visibility = View.VISIBLE
+            // 3.86.40：布局后回读视图在窗口里的真实原点/高度给图层锚点用——
+            // 快照 rect 是网页视口（内容框）坐标，与 positionInWindow 的窗口
+            // 坐标差着内容框偏移，混用会让 Dock/菜单的糊图层整体错位约 28dp。
+            hv.post {
+                val loc = IntArray(2)
+                hv.getLocationOnScreen(loc)
+                if (hv.height > 0) {
+                    st.homeWinLeftPx = loc[0]
+                    st.homeWinTopPx = loc[1]
+                    st.homeWinHeightPx = hv.height
+                }
+            }
         } else {
             if (hv.visibility != View.INVISIBLE) hv.visibility = View.INVISIBLE
         }

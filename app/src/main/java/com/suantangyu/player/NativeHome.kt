@@ -142,6 +142,16 @@ object NativeHomeStore {
     // Dock 切片锚点必须用这个，不能用 rectHeightPx（3.86.38 用错、导航栏
     // 底部约 8dp 落在图层外只剩白罩）
     var viewHeightPx by mutableStateOf(0)
+    // 3.86.40：主页视图在窗口里的真实原点/高度（getLocationOnScreen 实测，
+    // syncHomeView 布局后回写）。快照 rect 是网页视口坐标（相对内容框
+    // 原点），切片的 winPos 是窗口坐标——两套原点差着内容框的窗口偏移
+    // （他机约 28dp），3.86.39 前的锚点混用两套坐标：图层整体上移约
+    // 28dp，导航栏下半截掉出图层、只剩白罩盖在锐利的频道名上（cheng
+    // 12:20 实测栏下文字可读；同图量得糊层止于屏底上方约 28dp）。
+    // 锚点一律用窗口实测值，快照 rect 只作首帧回落。
+    var homeWinLeftPx by mutableStateOf(0)
+    var homeWinTopPx by mutableStateOf(0)
+    var homeWinHeightPx by mutableStateOf(0)
     // 3.86.39：顶部条带图层（换源菜单的玻璃底；仅菜单打开时录）
     var homeLayerTop by mutableStateOf<GraphicsLayer?>(null)
     // 快照代次：parse 成功即 +1，烘焙以它为触发键之一
@@ -1206,9 +1216,14 @@ fun HomePlatMenu(onSelect: (String) -> Unit, onDismiss: () -> Unit) {
                     Modifier.matchParentSize()
                         .onGloballyPositioned { mWinPos = it.positionInWindow() }
                         .drawWithContent {
+                            // 3.86.40：同 Dock 切片——锚点用视图窗口实测原点，
+                            // rect（内容框坐标）与 mWinPos（窗口坐标）混用会
+                            // 让菜单糊图整体上移约 28dp，rect 只作首帧回落
                             translate(
-                                left = (st.rectLeftPx - mWinPos.x),
-                                top = (st.rectTopPx - mWinPos.y)
+                                left = ((if (st.homeWinHeightPx > 0)
+                                    st.homeWinLeftPx else st.rectLeftPx) - mWinPos.x),
+                                top = ((if (st.homeWinHeightPx > 0)
+                                    st.homeWinTopPx else st.rectTopPx) - mWinPos.y)
                             ) {
                                 scale(2f, 2f, Offset.Zero) { drawLayer(topLayer) }
                             }
@@ -1248,7 +1263,11 @@ fun HomePlatMenu(onSelect: (String) -> Unit, onDismiss: () -> Unit) {
                         // 网页实测：选中行尾标跟行名同为主题红（cheng 双图量实）
                         p.tail,
                         color = if (p.on) Color(0xFFFA2D48) else pal.label3,
-                        fontSize = 11.sp
+                        // 14.5sp：网页 CSS 写 11px，但他机 WebView 字体的汉字
+                        // 墨迹约 1.12em、原生 11sp 只有约 0.84em，双图实测字形
+                        // 高 28 vs 21 文件 px（×1.33）——照实测向网页看齐
+                        // （cheng 2026-11-30 令）。
+                        fontSize = 14.5.sp
                     )
                 }
             }

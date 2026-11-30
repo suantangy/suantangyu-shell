@@ -301,11 +301,20 @@ private fun DockBackdropSlice(wash: Brush) {
                     // 3.86.39：条带原点按视图真实高度算（viewHeightPx，syncHomeView
                     // 截高后的值）；rectHeightPx 是网页报的高、会多出窗口约 8dp，
                     // 用它锚定会把图层整体压低、导航栏底部落在图层外只剩白罩
+                    // 3.86.40：再正一层坐标——rect 是网页视口（内容框）坐标、
+                    // winPos 是窗口坐标，两原点差着内容框的窗口偏移（约 28dp），
+                    // 混用让图层整体上移、导航栏下半截掉出图层只剩白罩盖在锐利
+                    // 的频道名上（cheng 12:20 实测）；改用视图窗口实测原点/高度
+                    // （getLocationOnScreen，syncHomeView 回写），rect 只作回落。
                     translate(
-                        left = (NativeHomeStore.rectLeftPx - winPos.x),
-                        top = (NativeHomeStore.rectTopPx +
+                        left = ((if (NativeHomeStore.homeWinHeightPx > 0)
+                            NativeHomeStore.homeWinLeftPx
+                        else NativeHomeStore.rectLeftPx) - winPos.x),
+                        top = ((if (NativeHomeStore.homeWinHeightPx > 0)
+                            NativeHomeStore.homeWinTopPx + NativeHomeStore.homeWinHeightPx
+                        else NativeHomeStore.rectTopPx +
                             (if (NativeHomeStore.viewHeightPx > 0) NativeHomeStore.viewHeightPx
-                            else NativeHomeStore.rectHeightPx) - stripPx - winPos.y)
+                            else NativeHomeStore.rectHeightPx)) - stripPx - winPos.y)
                     ) {
                         scale(2f, 2f, Offset.Zero) {
                             drawLayer(homeLayer)
