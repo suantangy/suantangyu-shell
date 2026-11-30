@@ -302,8 +302,12 @@ private fun DockBackdropSlice(wash: Brush) {
         // ＋饱和 1.85，与旧版挂在主页图层上的同值），画回时只盖本元素地盘
         // （父容器已 clip 圆角），再压 wash 罩。下层不糊、上层各糊各的，
         // 不再有第二份几何（3.86.42–45 盖层镜像路线就此作废）。
-        // fxLayer 按半分率录、四周外扩 75 层 px（＝150 设备 px）留边，
-        // 免得糊的边缘衰减落进可见区。
+        // 3.86.47：fxLayer 改与元素严格等大（半分率）、边缘 TileMode.Clamp
+        // ——46 版给 fxLayer 外扩了 150 设备 px 留边防糊边缘衰减，结果外扩
+        // 的一圈画到了元素外头（父 clip 拦不住 GraphicsLayer 的外扩部分）：
+        // 导航栏上方露出一条没压罩的糊带、栏下拖出一层灰白（cheng 14:26
+        // 截图实锤）。等大＋Clamp 后元素外一像素都画不出去，边缘靠钳制
+        // 采样防衰减。
         val fxLayer = rememberGraphicsLayer()
         var fxSet by remember { mutableStateOf(false) }
         SideEffect {
@@ -311,7 +315,7 @@ private fun DockBackdropSlice(wash: Brush) {
                 fxSet = true
                 try {
                     fxLayer.renderEffect = androidx.compose.ui.graphics.BlurEffect(
-                        75f, 75f, TileMode.Decal
+                        75f, 75f, TileMode.Clamp
                     )
                     val s = 1.85f
                     fxLayer.colorFilter = ColorFilter.colorMatrix(
@@ -350,18 +354,16 @@ private fun DockBackdropSlice(wash: Brush) {
                     val h = size.height
                     if (w > 1f && h > 1f) {
                         try {
-                            val m = 150f // 外扩边（设备 px），fxLayer 内为 75
-                            val lw = ((w + 2f * m) / 2f).toInt().coerceAtLeast(1)
-                            val lh = ((h + 2f * m) / 2f).toInt().coerceAtLeast(1)
+                            // 3.86.47：fxLayer 与元素严格等大，不再外扩留边
+                            val lw = (w / 2f).toInt().coerceAtLeast(1)
+                            val lh = (h / 2f).toInt().coerceAtLeast(1)
                             fxLayer.record(IntSize(lw, lh)) {
-                                translate((m + left0) / 2f, (m + top0) / 2f) {
+                                translate(left0 / 2f, top0 / 2f) {
                                     drawLayer(homeLayer)
                                 }
                             }
                             scale(2f, 2f, Offset.Zero) {
-                                translate(-m / 2f, -m / 2f) {
-                                    drawLayer(fxLayer)
-                                }
+                                drawLayer(fxLayer)
                             }
                         } catch (_: Exception) {
                             // 录层失败：只压 wash（实底玻璃），不画锐利原图
