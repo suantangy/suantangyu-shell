@@ -477,7 +477,9 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             }
                         }
                     }
-                    Spacer(Modifier.height(28.dp))
+                    // 3.86.37:网页真机双图实测频道整段比网页高 3 截图px(约1.34dp),差在此区间
+                    // (原生歌手行盒底比网页 17.43 行盒离字形底更近),间距 28→29.34 补回
+                    Spacer(Modifier.height(29.34.dp))
                 }
                 // —— 频道/歌单 ——
                 item(key = "chHead") {
