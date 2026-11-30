@@ -536,8 +536,6 @@ class MainActivity : AppCompatActivity() {
         }
         addContentView(homeCv, ViewGroup.LayoutParams(1, 1))
         homeComposeView = homeCv
-        // 3.86.52：主页侧重截 Dock 玻璃底图的请求口接线
-        NativeHomeStore.backdropCaptureRequest = { requestHomeBackdrop() }
         val cv = ComposeView(this)
         cv.visibility = View.GONE
         cv.setContent {
@@ -871,10 +869,6 @@ class MainActivity : AppCompatActivity() {
     // 3.85.5：忙时来了强制截取先记账，现行截取一落地立刻补一张（不丢帧）
     private var dockCapturePending = false
     private var lastDockBackdropAt = 0L
-    // 3.86.52：主页玻璃底图（截主页视图）的忙标记/节流/dirty 门控
-    private var homeBackdropBusy = false
-    private var lastHomeBackdropAt = 0L
-    @Volatile private var homeBackdropDirty = true
     private var lastDockScrollY = -1
     private var dockBackdropLoopStarted = false
     private val dockBackdropLoop = object : Runnable {
@@ -915,26 +909,12 @@ class MainActivity : AppCompatActivity() {
         if (st.visibleNow()) {
             // 3.86.11：网页报的 rect 底边会伸出窗口底边外，视图照单全收则
             // LazyColumn 视口跟着出屏、底部留白大半垫在屏外——高截到窗口底
-            // 3.86.41：截的目标从父框高改成窗口高（displayMetrics）——父框在
-            // 他机比物理窗口矮约 28dp（手势栏区不算进内容框），视图截到父框
-            // 底就到不了屏底：Dock 在主视图里贴物理屏底、比主页视图低约
-            // 28dp，主页图层（视图底部条带）盖不住导航栏下半截，栏下文字
-            // 锐利透出（3.86.39/40 两版没修到这一层、实测纹丝不动）。
-            // 视图变长的量记 homeGrownDp，LazyColumn 底部留白同量扣回。
             val parentH = (hv.parent as? View)?.height?.takeIf { it > 0 }
                 ?: resources.displayMetrics.heightPixels
-            val winH = resources.displayMetrics.heightPixels
-            val oldH = minOf(
+            val targetH = minOf(
                 st.rectHeightPx,
                 (parentH - st.rectTopPx).coerceAtLeast(0)
             )
-            val targetH = minOf(
-                st.rectHeightPx,
-                (winH - st.rectTopPx).coerceAtLeast(0)
-            )
-            st.homeGrownDp = (targetH - oldH).coerceAtLeast(0) /
-                resources.displayMetrics.density
-            st.viewHeightPx = targetH
             val lp = hv.layoutParams
             if (lp.width != st.rectWidthPx || lp.height != targetH) {
                 lp.width = st.rectWidthPx
@@ -944,20 +924,6 @@ class MainActivity : AppCompatActivity() {
             hv.x = st.rectLeftPx.toFloat()
             hv.y = st.rectTopPx.toFloat()
             if (hv.visibility != View.VISIBLE) hv.visibility = View.VISIBLE
-            // 3.86.40：布局后回读视图在窗口里的真实原点/高度给图层锚点用——
-            // 快照 rect 是网页视口（内容框）坐标，与 positionInWindow 的窗口
-            // 坐标差着内容框偏移，混用会让 Dock/菜单的糊图层整体错位约 28dp。
-            hv.post {
-                val loc = IntArray(2)
-                hv.getLocationOnScreen(loc)
-                if (hv.height > 0) {
-                    st.homeWinLeftPx = loc[0]
-                    st.homeWinTopPx = loc[1]
-                    st.homeWinHeightPx = hv.height
-                }
-                // 3.86.52：主页可见/几何落定后请求重截 Dock 玻璃底图
-                requestHomeBackdrop()
-            }
         } else {
             if (hv.visibility != View.INVISIBLE) hv.visibility = View.INVISIBLE
         }
@@ -1014,85 +980,7 @@ class MainActivity : AppCompatActivity() {
         uiHandler.postDelayed(dockBackdropLoop, 600)
     }
 
-    /** 3.86.52：主页侧重截 Dock 玻璃底图的请求口（主页内容更新/滚动停稳/
-     * 视图落定后经 NativeHomeStore.backdropCaptureRequest 与 syncHomeView 调） */
-    private fun requestHomeBackdrop() {
-        homeBackdropDirty = true
-        uiHandler.postDelayed({ captureHomeBackdrop() }, 90)
-    }
-
-    /** 3.86.52：主页玻璃底图——截主页视图底部一条（0.25 缩小、与网页截取
-     * 同参：blurAndSaturate 半径 35＋饱和 2.2），发布到 NativeDockStore.backdrop，
-     * Dock 切片当普通图片画进胶囊里（与其它页面同路、天生出不了胶囊）。
-     * dirty 门控：没变化不重截，2.5 秒的 dockBackdropLoop 在主页只当兜底。 */
-    private fun captureHomeBackdrop() {
-        if (!NativeDockStore.enabled || NativeDockStore.imeOpen) return
-        if (!NativeHomeStore.visibleNow()) return
-        val hv = homeComposeView ?: return
-        if (hv.width <= 0 || hv.height <= 0) return
-        if (!homeBackdropDirty) return
-        val now = SystemClock.uptimeMillis()
-        if (now - lastHomeBackdropAt < 150) {
-            uiHandler.postDelayed({ captureHomeBackdrop() }, 160)
-            return
-        }
-        if (homeBackdropBusy) return
-        lastHomeBackdropAt = now
-        homeBackdropBusy = true
-        homeBackdropDirty = false
-        try {
-            val scale = 0.25f
-            val stripPx = (320 * resources.displayMetrics.density).toInt()
-            val topLocal = (hv.height - stripPx).coerceAtLeast(0)
-            val loc = IntArray(2)
-            hv.getLocationOnScreen(loc)
-            val topWin = loc[1] + topLocal
-            // 3.86.53：截取区必须延到窗口底，不能止于主页视图底——视图底
-            // 比窗口底高约 33dp（网页 rect 比窗口短），3.86.52 的底图在
-            // 导航栏下半截就没了、只剩白罩压底色＝他录屏里底栏下方的
-            // 白色带。视图以下的部分先垫主页底色再画视图（真机上那块
-            // 本来就是底色，糊后无缝）。
-            val winH = resources.displayMetrics.heightPixels
-            val regionH = ((winH - loc[1]) - topLocal).coerceAtLeast(hv.height - topLocal)
-            val bw = (hv.width * scale).toInt().coerceAtLeast(1)
-            val bh = (regionH * scale).toInt().coerceAtLeast(1)
-            val raw = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(raw)
-            canvas.drawColor(
-                if (NativeHomeStore.dark) android.graphics.Color.BLACK
-                else android.graphics.Color.rgb(243, 243, 246)
-            )
-            canvas.scale(scale, scale)
-            canvas.translate(0f, -topLocal.toFloat())
-            hv.draw(canvas)
-            Thread {
-                try {
-                    val out = blurAndSaturate(raw, 35)
-                    runOnUiThread {
-                        if (NativeHomeStore.visibleNow()) {
-                            NativeDockStore.backdrop = out.asImageBitmap()
-                            NativeDockStore.backdropTopPx = topWin
-                            NativeDockStore.backdropScale = scale
-                            NativeDockStore.backdropShiftPx = 0
-                        }
-                    }
-                } catch (_: Exception) {
-                } finally {
-                    homeBackdropBusy = false
-                }
-            }.start()
-        } catch (_: Exception) {
-            homeBackdropBusy = false
-            homeBackdropDirty = true
-        }
-    }
-
     private fun captureDockBackdrop(force: Boolean = false) {
-        // 3.86.52：主页在场时底图改截主页视图（截网页只会截到藏起来的网页主页）
-        if (NativeHomeStore.visibleNow()) {
-            captureHomeBackdrop()
-            return
-        }
         if (!NativeDockStore.enabled || NativeDockStore.imeOpen) return
         if (!::webView.isInitialized) return
         val top = (NativeDockStore.regionTopPx - 260).coerceAtLeast(0)
