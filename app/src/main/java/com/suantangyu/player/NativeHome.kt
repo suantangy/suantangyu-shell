@@ -1060,9 +1060,13 @@ private fun HomeGlassCapsule(
             .onGloballyPositioned { capWin = it.positionInWindow() }
             .clip(shape)
             .drawWithContent {
+                // 3.86.45：条带录在主页视图底部，条带顶按主页视图高
+                // （viewHeightPx）算；盖层根高已直达窗口底、比主页视图高
+                val stripTop = (if (NativeHomeStore.viewHeightPx > 0)
+                    NativeHomeStore.viewHeightPx else rootHPx) - stripPx
                 translate(
                     left = (rootWin.x - capWin.x),
-                    top = (rootWin.y + rootHPx - stripPx - capWin.y)
+                    top = (rootWin.y + stripTop - capWin.y)
                 ) {
                     scale(2f, 2f, Offset.Zero) { drawLayer(layer) }
                 }

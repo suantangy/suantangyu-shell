@@ -947,13 +947,18 @@ class MainActivity : AppCompatActivity() {
             hv.x = st.rectLeftPx.toFloat()
             hv.y = st.rectTopPx.toFloat()
             if (hv.visibility != View.VISIBLE) hv.visibility = View.VISIBLE
-            // 3.86.44：玻璃盖层与主页视图逐像素同位同尺寸（同一份数值两处写，
+            // 3.86.44：玻璃盖层与主页视图同位同宽（同一份数值两处写，
             // 不靠绘制时换算）；画不画由盖层组合内的 dockGlassUnderlay 门控
+            // 3.86.45：盖层高度不随主页视图——主页视图比窗口矮约 50dp
+            // （网页 rect 高小于窗口可用高），玻璃若锚主页视图底会整体高出
+            // Dock 约 50dp（3.86.44 录屏实测）；Dock 锚的是窗口底，盖层
+            // 高度改直达窗口底（winH − rectTop），条带采样另按主页视图高算
             glassComposeView?.let { gv ->
+                val glassH = (winH - st.rectTopPx).coerceAtLeast(0)
                 val glp = gv.layoutParams
-                if (glp.width != st.rectWidthPx || glp.height != targetH) {
+                if (glp.width != st.rectWidthPx || glp.height != glassH) {
                     glp.width = st.rectWidthPx
-                    glp.height = targetH
+                    glp.height = glassH
                     gv.layoutParams = glp
                 }
                 gv.x = st.rectLeftPx.toFloat()
