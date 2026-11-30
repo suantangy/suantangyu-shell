@@ -1044,17 +1044,27 @@ class MainActivity : AppCompatActivity() {
             val scale = 0.25f
             val stripPx = (320 * resources.displayMetrics.density).toInt()
             val topLocal = (hv.height - stripPx).coerceAtLeast(0)
-            val regionH = hv.height - topLocal
+            val loc = IntArray(2)
+            hv.getLocationOnScreen(loc)
+            val topWin = loc[1] + topLocal
+            // 3.86.53：截取区必须延到窗口底，不能止于主页视图底——视图底
+            // 比窗口底高约 33dp（网页 rect 比窗口短），3.86.52 的底图在
+            // 导航栏下半截就没了、只剩白罩压底色＝他录屏里底栏下方的
+            // 白色带。视图以下的部分先垫主页底色再画视图（真机上那块
+            // 本来就是底色，糊后无缝）。
+            val winH = resources.displayMetrics.heightPixels
+            val regionH = ((winH - loc[1]) - topLocal).coerceAtLeast(hv.height - topLocal)
             val bw = (hv.width * scale).toInt().coerceAtLeast(1)
             val bh = (regionH * scale).toInt().coerceAtLeast(1)
             val raw = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(raw)
+            canvas.drawColor(
+                if (NativeHomeStore.dark) android.graphics.Color.BLACK
+                else android.graphics.Color.rgb(243, 243, 246)
+            )
             canvas.scale(scale, scale)
             canvas.translate(0f, -topLocal.toFloat())
             hv.draw(canvas)
-            val loc = IntArray(2)
-            hv.getLocationOnScreen(loc)
-            val topWin = loc[1] + topLocal
             Thread {
                 try {
                     val out = blurAndSaturate(raw, 35)
