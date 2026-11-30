@@ -872,6 +872,9 @@ class MainActivity : AppCompatActivity() {
     private var dockCapturePending = false
     private var lastDockBackdropAt = 0L
     // 3.86.55：主页玻璃底图（截主页视图）的忙标记/节流/dirty 门控
+    // 3.86.56：homeBackdropActive＝现行底图是主页截的（回网页页时据此
+    // 把 backdropShiftPx 交还网页账本 dockShiftNow，防主页位移残留）
+    private var homeBackdropActive = false
     private var homeBackdropBusy = false
     private var lastHomeBackdropAt = 0L
     @Volatile private var homeBackdropDirty = true
@@ -1036,6 +1039,8 @@ class MainActivity : AppCompatActivity() {
             )
             canvas.scale(scale, scale)
             canvas.translate(0f, -topLocal.toFloat())
+            // 3.86.56：记下截取这一刻的滚动量，发布后位移从它起算
+            NativeHomeStore.homeCaptureScrollPx = NativeHomeStore.homeScrollPx
             hv.draw(canvas)
             Thread {
                 try {
@@ -1045,7 +1050,11 @@ class MainActivity : AppCompatActivity() {
                             NativeDockStore.backdrop = out.asImageBitmap()
                             NativeDockStore.backdropTopPx = topWin
                             NativeDockStore.backdropScale = scale
-                            NativeDockStore.backdropShiftPx = 0
+                            NativeDockStore.backdropShiftPx =
+                                (NativeHomeStore.homeScrollPx -
+                                    NativeHomeStore.homeCaptureScrollPx)
+                                    .coerceIn(-260, 340)
+                            homeBackdropActive = true
                         }
                     }
                 } catch (_: Exception) {
@@ -1064,6 +1073,11 @@ class MainActivity : AppCompatActivity() {
         if (NativeHomeStore.visibleNow()) {
             captureHomeBackdrop()
             return
+        }
+        // 3.86.56：刚从主页切回网页页——位移账本交还网页侧
+        if (homeBackdropActive) {
+            homeBackdropActive = false
+            NativeDockStore.backdropShiftPx = dockShiftNow()
         }
         if (!NativeDockStore.enabled || NativeDockStore.imeOpen) return
         if (!::webView.isInitialized) return

@@ -142,6 +142,12 @@ object NativeHomeStore {
     // 主页与导航栏之间没有任何中间层。本字段是主页侧的截取请求口
     // （内容更新/滚动停稳时置位，MainActivity 注入）。
     var backdropCaptureRequest: (() -> Unit)? = null
+    // 3.86.56：滚动位移补偿的账本（cheng 点选，与其它页面网页糊同款）：
+    // homeScrollPx＝主页累计滚动量（条目 offset 变化累计，设备 px），
+    // homeCaptureScrollPx＝现行底图截取那一刻的滚动量；Dock 切片按两者
+    // 之差平移糊图（NativeDockStore.backdropShiftPx），糊实时跟随滚动
+    var homeScrollPx = 0
+    var homeCaptureScrollPx = 0
     // 3.86.48（基线 3.86.37＋移植 3.86.39 已验好的换源卡片效果）：顶部条带
     // 图层（菜单玻璃底，NativeHomeRoot 录、HomePlatMenu 画）
     var homeLayerTop by mutableStateOf<GraphicsLayer?>(null)
@@ -352,6 +358,32 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
     }
     LaunchedEffect(st.dataVersion) {
         st.backdropCaptureRequest?.invoke()
+    }
+    // 3.86.56：滚动位移补偿——以相邻两帧共同可见条目的 offset 变化累计
+    // 滚动量（条目高度不一也准），写 Dock 切片的平移量，糊跟着页面实时
+    // 走；位移超 150px 途中重截一次（与网页糊的规则一致），停稳再截
+    LaunchedEffect(listState) {
+        var prev: Map<Any, Int> = emptyMap()
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.map { it.key to it.offset } }
+            .collect { items ->
+                val cur = items.toMap()
+                val common = cur.keys.firstOrNull { prev.containsKey(it) }
+                if (common != null) {
+                    val d = (prev[common] ?: 0) - (cur[common] ?: 0)
+                    if (d != 0) {
+                        st.homeScrollPx += d
+                        if (st.visibleNow()) {
+                            val shift = (st.homeScrollPx - st.homeCaptureScrollPx)
+                                .coerceIn(-260, 340)
+                            NativeDockStore.backdropShiftPx = shift
+                            if (shift > 150 || shift < -150) {
+                                st.backdropCaptureRequest?.invoke()
+                            }
+                        }
+                    }
+                }
+                prev = cur
+            }
     }
     // 原生主页滚动驱动 Dock 收起（网页主页没在滚、它的收起值已过期）：
     // 下滚收起、上滚展开、回顶必展开
