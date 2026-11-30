@@ -135,9 +135,13 @@ object NativeHomeStore {
     var safeBottomDp by mutableStateOf(0)
     // 3.86.3：网页实算 --safe-b（快照 safeB，CSS px）——底距公式优先用它
     var safeBWeb by mutableStateOf(0)
-    // 3.86.10：毛玻璃换 3.86.8 的图层机制——NativeHomeRoot 录 GraphicsLayer
-    // （RenderEffect 模糊+饱和），Dock 画层；不用 3.86.5 的截视图烘焙位图
-    var homeLayer by mutableStateOf<GraphicsLayer?>(null)
+    // 3.86.55（cheng 定：照网页配方重做）：Dock 的玻璃是迷你条/导航栏
+    // 自己的背景——MainActivity 截主页视图糊化成位图、发布到
+    // NativeDockStore.backdrop，Dock 把它当普通图片画进胶囊里当背景
+    // （与其它页面同路、天生被胶囊形状裁住）。主页侧不再录任何图层、
+    // 主页与导航栏之间没有任何中间层。本字段是主页侧的截取请求口
+    // （内容更新/滚动停稳时置位，MainActivity 注入）。
+    var backdropCaptureRequest: (() -> Unit)? = null
     // 3.86.48（基线 3.86.37＋移植 3.86.39 已验好的换源卡片效果）：顶部条带
     // 图层（菜单玻璃底，NativeHomeRoot 录、HomePlatMenu 画）
     var homeLayerTop by mutableStateOf<GraphicsLayer?>(null)
@@ -155,9 +159,6 @@ object NativeHomeStore {
     fun visibleNow(): Boolean =
         enabled && NativeDockStore.page == "home" && !NativeDockStore.detail &&
             rectWidthPx > 0 && rectHeightPx > 0
-
-    fun blurActive(): Boolean =
-        visibleNow() && homeLayer != null && Build.VERSION.SDK_INT >= 31
 
     fun parse(json: String) {
         try {
@@ -314,34 +315,17 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
     if (!st.enabled) return
     val vis = st.visibleNow()
     val pal = remember(st.dark) { HomePal(st.dark) }
-    // 3.86.10：主页仍在独立 ComposeView（3.86.5 结构），毛玻璃改走 3.86.8 的
-    // 图层机制——本组合内录 GraphicsLayer（底部 240dp 条、滚动中停录、停稳补录），
-    // 挂 RenderEffect 模糊 150＋饱和 1.85，Dock 侧 drawLayer 对位画出
-    val layer = rememberGraphicsLayer()
-    // 3.86.48：顶部条带图层（换源菜单玻璃底，自 3.86.39 移植）——网页
-    // .plat-menu 是 saturate(200%) blur(40px)：半尺寸录制下半径 70、饱和 2.0
+    // 3.86.55：底部条带图层已删（玻璃改走截取位图、见 store 注）；此处
+    // 只剩顶部条带图层（换源菜单玻璃底，3.86.48 自 3.86.39 移植、已验，
+    // 原样保留）——网页 .plat-menu 是 saturate(200%) blur(40px)：
+    // 半尺寸录制下半径 70、饱和 2.0
     val layerTop = rememberGraphicsLayer()
     var layerFxSet by remember { mutableStateOf(false) }
     SideEffect {
-        st.homeLayer = layer
         st.homeLayerTop = layerTop
         if (!layerFxSet && Build.VERSION.SDK_INT >= 31) {
             layerFxSet = true
             try {
-                layer.renderEffect = androidx.compose.ui.graphics.BlurEffect(
-                    150f, 150f, TileMode.Decal
-                )
-                val s = 1.85f
-                layer.colorFilter = ColorFilter.colorMatrix(
-                    ColorMatrix(
-                        floatArrayOf(
-                            0.213f + 0.787f * s, 0.715f - 0.715f * s, 0.072f - 0.072f * s, 0f, 0f,
-                            0.213f - 0.213f * s, 0.715f + 0.285f * s, 0.072f - 0.072f * s, 0f, 0f,
-                            0.213f - 0.213f * s, 0.715f - 0.715f * s, 0.072f + 0.928f * s, 0f, 0f,
-                            0f, 0f, 0f, 1f, 0f
-                        )
-                    )
-                )
                 layerTop.renderEffect = androidx.compose.ui.graphics.BlurEffect(
                     70f, 70f, TileMode.Decal
                 )
@@ -361,15 +345,13 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
         }
     }
     val listState = rememberLazyListState()
-    // 滚动中停录图层（每帧重录是滑动掉帧主因），停稳补录一次
-    var homeScrolling by remember { mutableStateOf(false) }
-    var recordTick by remember { mutableStateOf(0) }
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.isScrollInProgress }
-            .collect { sc ->
-                homeScrolling = sc
-                if (!sc) recordTick++
-            }
+    // 3.86.55：Dock 玻璃底图（截取位图）的重截触发——滚动停稳截一次、
+    // 快照内容更新截一次（MainActivity 侧有 dirty 门控与节流，不会连截）
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (!listState.isScrollInProgress) st.backdropCaptureRequest?.invoke()
+    }
+    LaunchedEffect(st.dataVersion) {
+        st.backdropCaptureRequest?.invoke()
     }
     // 原生主页滚动驱动 Dock 收起（网页主页没在滚、它的收起值已过期）：
     // 下滚收起、上滚展开、回顶必展开
@@ -408,22 +390,8 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
             Modifier
                 .fillMaxSize()
                 .drawWithContent {
-                    val tick = recordTick
-                    if (vis && !homeScrolling && tick >= 0) {
-                        try {
-                            val cds = this
-                            // 图层只录底部 240dp 条（Dock 只采样这一带）
-                            val strip = 240.dp.toPx()
-                            layer.record {
-                                clipRect(
-                                    0f, size.height - strip, size.width, size.height
-                                ) {
-                                    with(cds) { drawContent() }
-                                }
-                            }
-                        } catch (_: Exception) {
-                        }
-                    }
+                    // 3.86.55：底部条带录制已随图层路线删除（见 store 注）；
+                    // 此处只剩换源菜单的顶部条带录制。
                     // 3.86.48：换源菜单打开时才录顶部 320dp 条（菜单玻璃底，
                     // 自 3.86.39 移植），平时不录、零开销；坐标从页顶起、
                     // 只需缩 0.5 不用平移

@@ -70,8 +70,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.PathParser
@@ -284,27 +282,9 @@ private fun DockHalo(radiusDp: Float, offYDp: Float, blurDp: Float, alpha: Float
 private fun DockBackdropSlice(wash: Brush) {
     val st = NativeDockStore
     var winPos by remember { mutableStateOf(Offset.Zero) }
-    // 3.86.10：主页在场时改画主页录制的 GraphicsLayer（3.86.8 同款：
-    // 已挂 RenderEffect 模糊+饱和），按窗口坐标对位——不再用烘焙位图/WebView 截图糊
-    val homeLayer = if (NativeHomeStore.blurActive()) NativeHomeStore.homeLayer else null
-    if (homeLayer != null) {
-        // drawLayer 是 ContentDrawScope 的成员（drawBehind 的 DrawScope 没有），
-        // 故这一支走 drawWithContent；本 Box 无子内容，不调 drawContent 无副作用
-        Box(
-            Modifier.fillMaxSize()
-                .onGloballyPositioned { winPos = it.positionInWindow() }
-                .drawWithContent {
-                    translate(
-                        left = (NativeHomeStore.rectLeftPx - winPos.x),
-                        top = (NativeHomeStore.rectTopPx - winPos.y)
-                    ) {
-                        drawLayer(homeLayer)
-                    }
-                    drawRect(wash, size = size)
-                }
-        )
-        return
-    }
+    // 3.86.55：本切片只画位图（st.backdrop）——其它页面截的是网页、
+    // 主页截的是主页视图（MainActivity.captureHomeBackdrop），同路同参；
+    // 糊图是栏自己的背景、画在已被胶囊 clip 的容器内，出不了胶囊。
     val bmp = st.backdrop ?: return
     Box(
         Modifier.fillMaxSize()
@@ -601,7 +581,7 @@ private fun DockSideBtn(
                     .clip(shape).dockPress(0.9f) { onClick() },
                 contentAlignment = Alignment.Center
             ) {
-                if (NativeDockStore.backdrop != null || NativeHomeStore.blurActive()) DockBackdropSlice(dockWash(false, dark))
+                if (NativeDockStore.backdrop != null) DockBackdropSlice(dockWash(false, dark))
                 if (home) DockSvg(D_HOME, 24.dp, col) else DockSearchIcon(24.dp, col)
             }
         }
@@ -693,7 +673,7 @@ private fun DockMiniBar(
                     indication = null
                 ) { onOpenPlayer() }
         ) {
-            if (st.backdrop != null || NativeHomeStore.blurActive()) DockBackdropSlice(dockWash(true, dark))
+            if (st.backdrop != null) DockBackdropSlice(dockWash(true, dark))
             if (isLiuli && frac > 0f) {
                 // 网页 .mini-fill：固定 --pink #fa2d48（不随主题色），渐变
                 // 26/18/8/2 还要再乘 mask（72% 前全显、88% 处 .45、末端 0），
@@ -844,7 +824,7 @@ private fun DockTabBar(
         else -> RoundedCornerShape(28.dp)
     }
     Box(Modifier.fillMaxWidth().height(tabH.dp).clipToBounds()) {
-        val hasBd = NativeDockStore.backdrop != null || NativeHomeStore.blurActive()
+        val hasBd = NativeDockStore.backdrop != null
         val inner = if (isNetease) {
             // 网易风通栏：无整圈边框/阴影，只有顶边线；内容坐在上方 60dp
             if (hasBd) Modifier.fillMaxSize()
