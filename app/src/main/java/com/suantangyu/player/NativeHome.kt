@@ -89,6 +89,7 @@ import kotlinx.coroutines.withContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONObject
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 // 3.86.0 原生主页：网页（1_184）把主页六区算好推快照，壳只渲染＋把点击
