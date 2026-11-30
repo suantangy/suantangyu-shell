@@ -874,13 +874,22 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     Spacer(Modifier.height(12.dp))
                 }
             }
-            // 3.86.42：Dock 玻璃底改在本画面内自画（网页同构，见 store 注释）；
-            // layer 是本组合刚录好的底部条带图层，同画面同坐标系对位
-            if (st.dockGlassUnderlay()) {
-                HomeDockGlass(layer, dark = st.dark)
-            }
+            // 3.86.44：Dock 玻璃底改由独立盖层视图自画（见 HomeDockGlassRoot）；
+            // 3.86.42 在本画面内 drawLayer 录制中的图层点主页即闪退（原生层
+            // 死亡、无 Java 堆栈），3.86.43 二分坐实：拿掉 drawLayer 即不崩
         }
     }
+}
+
+/** 3.86.44：Dock 玻璃盖层入口（挂在独立 ComposeView 上，垫在主页视图之上、
+ * 主盖层之下，位置/尺寸由 MainActivity.syncHomeView 与主页视图逐像素同值）：
+ * 跨视图 drawLayer 主页录制的图层——与 Dock 切片、站源菜单同一条验过的路；
+ * 坐标仍按同源 LayoutParams 构造对齐，不再靠快照 rect 在绘制时换算。 */
+@Composable
+fun HomeDockGlassRoot() {
+    if (!NativeHomeStore.dockGlassUnderlay()) return
+    val l = NativeHomeStore.homeLayer ?: return
+    HomeDockGlass(l, dark = NativeHomeStore.dark)
 }
 
 private val HomeDockEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
@@ -1051,9 +1060,12 @@ private fun HomeGlassCapsule(
             .onGloballyPositioned { capWin = it.positionInWindow() }
             .clip(shape)
             .drawWithContent {
-                // 3.86.43 二分：先不画图层，只压罩——3.86.42 装后点主页闪退
-                // 且引擎日志无 Java 堆栈，疑同画面内 drawLayer(带糊效果的
-                // 图层)死在原生渲染层；本版验证这一刀切得准不准
+                translate(
+                    left = (rootWin.x - capWin.x),
+                    top = (rootWin.y + rootHPx - stripPx - capWin.y)
+                ) {
+                    scale(2f, 2f, Offset.Zero) { drawLayer(layer) }
+                }
                 drawRect(wash, size = size)
             }
     )

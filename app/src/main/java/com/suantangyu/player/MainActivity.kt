@@ -523,6 +523,8 @@ class MainActivity : AppCompatActivity() {
     private var queueComposeView: ComposeView? = null
     // 3.86.5：主页独立 ComposeView（糊图走 View.draw 截它）
     private var homeComposeView: ComposeView? = null
+    // 3.86.44：Dock 玻璃独立盖层视图（主页之上、主盖层之下）
+    private var glassComposeView: ComposeView? = null
 
     private fun setupNativeQueueView() {
         // 3.86.5：主页先建自己的视图（垫在主盖层之下、网页之上），
@@ -536,6 +538,13 @@ class MainActivity : AppCompatActivity() {
         }
         addContentView(homeCv, ViewGroup.LayoutParams(1, 1))
         homeComposeView = homeCv
+        // 3.86.44：玻璃盖层紧跟主页视图入场（z 序：网页 < 主页 < 玻璃 < 主盖层），
+        // 位置/尺寸在 syncHomeView 里与主页视图逐像素同值
+        val glassCv = ComposeView(this)
+        glassCv.visibility = View.INVISIBLE
+        glassCv.setContent { HomeDockGlassRoot() }
+        addContentView(glassCv, ViewGroup.LayoutParams(1, 1))
+        glassComposeView = glassCv
         val cv = ComposeView(this)
         cv.visibility = View.GONE
         cv.setContent {
@@ -938,6 +947,19 @@ class MainActivity : AppCompatActivity() {
             hv.x = st.rectLeftPx.toFloat()
             hv.y = st.rectTopPx.toFloat()
             if (hv.visibility != View.VISIBLE) hv.visibility = View.VISIBLE
+            // 3.86.44：玻璃盖层与主页视图逐像素同位同尺寸（同一份数值两处写，
+            // 不靠绘制时换算）；画不画由盖层组合内的 dockGlassUnderlay 门控
+            glassComposeView?.let { gv ->
+                val glp = gv.layoutParams
+                if (glp.width != st.rectWidthPx || glp.height != targetH) {
+                    glp.width = st.rectWidthPx
+                    glp.height = targetH
+                    gv.layoutParams = glp
+                }
+                gv.x = st.rectLeftPx.toFloat()
+                gv.y = st.rectTopPx.toFloat()
+                if (gv.visibility != View.VISIBLE) gv.visibility = View.VISIBLE
+            }
             // 3.86.40：布局后回读视图在窗口里的真实原点/高度给图层锚点用——
             // 快照 rect 是网页视口（内容框）坐标，与 positionInWindow 的窗口
             // 坐标差着内容框偏移，混用会让 Dock/菜单的糊图层整体错位约 28dp。
@@ -952,6 +974,9 @@ class MainActivity : AppCompatActivity() {
             }
         } else {
             if (hv.visibility != View.INVISIBLE) hv.visibility = View.INVISIBLE
+            glassComposeView?.let { gv ->
+                if (gv.visibility != View.INVISIBLE) gv.visibility = View.INVISIBLE
+            }
         }
     }
 
