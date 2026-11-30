@@ -135,11 +135,9 @@ object NativeHomeStore {
     var safeBottomDp by mutableStateOf(0)
     // 3.86.3：网页实算 --safe-b（快照 safeB，CSS px）——底距公式优先用它
     var safeBWeb by mutableStateOf(0)
-    // 3.86.50：Dock 在主页的玻璃图层（homeLayer）已按 cheng 令整套删除——
-    // fxLayer 切片两度溢出元素地盘（3.86.46 导航栏上方糊带、3.86.49 迷你条
-    // 下方/导航栏左侧的糊块），他两次指出导航栏下方多出一层、令删。
-    // Dock 在主页只用自己的白色半透明底（dockGlass 渐变），不再画背后图层；
-    // 其它页面的截图糊（NativeDockStore.backdrop）不受影响。
+    // 3.86.10：毛玻璃换 3.86.8 的图层机制——NativeHomeRoot 录 GraphicsLayer
+    // （RenderEffect 模糊+饱和），Dock 画层；不用 3.86.5 的截视图烘焙位图
+    var homeLayer by mutableStateOf<GraphicsLayer?>(null)
     // 3.86.39：主页视图的真实（截高后）高度 px——网页 rect 高会多出窗口，
     // Dock 切片锚点必须用这个，不能用 rectHeightPx（3.86.38 用错、导航栏
     // 底部约 8dp 落在图层外只剩白罩）
@@ -173,6 +171,9 @@ object NativeHomeStore {
     fun visibleNow(): Boolean =
         enabled && NativeDockStore.page == "home" && !NativeDockStore.detail &&
             rectWidthPx > 0 && rectHeightPx > 0
+
+    fun blurActive(): Boolean =
+        visibleNow() && homeLayer != null && Build.VERSION.SDK_INT >= 31
 
     fun parse(json: String) {
         try {
@@ -329,17 +330,30 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
     if (!st.enabled) return
     val vis = st.visibleNow()
     val pal = remember(st.dark) { HomePal(st.dark) }
-    // 3.86.50：原 Dock 玻璃底图层（底部条带）已删（见 store 注）——此处
-    // 只剩顶部条带图层（换源菜单玻璃底，cheng 已验不透字、原样保留）：
-    // 网页 .plat-menu 是 saturate(200%) blur(40px)：40 CSS px≈140 设备 px，
-    // 半尺寸录制下半径 70、饱和 2.0
+    // 3.86.10：主页仍在独立 ComposeView（3.86.5 结构），毛玻璃改走 3.86.8 的
+    // 图层机制——本组合内录 GraphicsLayer，Dock 侧 drawLayer 对位画出
+    // 3.86.38：实时跟随——图层改每帧录（滚动不停录），且只录底部 240dp 条、
+    // 按 0.5 缩小录进小尺寸图层（糊是低频信息，缩小看不出差别），Dock 侧
+    // 放大 2 倍画回。开销约为旧法 1/4
+    // 3.86.46（cheng 定模型，照网页 backdrop-filter 的分工）：本图层只录
+    // 清晰原图、不再挂任何模糊/饱和——模糊是迷你条/导航栏自己的事，它们
+    // 在 Dock 侧各自把自己脚下那块录进自己的 fxLayer 里糊（见 NativeDock
+    // DockBackdropSlice）。下层不糊、上层各糊各的，几何只有一份。
+    val layer = rememberGraphicsLayer()
+    // 3.86.39：顶部条带图层（换源菜单玻璃底）——网页 .plat-menu 是
+    // saturate(200%) blur(40px)：40 CSS px≈140 设备 px，半尺寸录制下半径 70、
+    // 饱和 2.0，与 Dock 图层（网页 dock 玻璃 saturate 220% 的实测落点 1.85）分开
     val layerTop = rememberGraphicsLayer()
     var layerFxSet by remember { mutableStateOf(false) }
     SideEffect {
+        st.homeLayer = layer
         st.homeLayerTop = layerTop
         if (!layerFxSet && Build.VERSION.SDK_INT >= 31) {
             layerFxSet = true
             try {
+                // 3.86.46：layer（Dock 玻璃底）不再挂模糊/饱和——已移到 Dock
+                // 各玻璃元素自己的 fxLayer（见文件头注）；此处只剩 layerTop
+                // （换源菜单玻璃底，cheng 已验不透字、原样保留）
                 layerTop.renderEffect = androidx.compose.ui.graphics.BlurEffect(
                     70f, 70f, TileMode.Decal
                 )
@@ -359,6 +373,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
         }
     }
     val listState = rememberLazyListState()
+    // 3.86.38：滚动停录已废除——图层每帧录（见下方 drawWithContent），糊实时跟随
     // 原生主页滚动驱动 Dock 收起（网页主页没在滚、它的收起值已过期）：
     // 下滚收起、上滚展开、回顶必展开
     LaunchedEffect(listState) {
@@ -396,8 +411,29 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
             Modifier
                 .fillMaxSize()
                 .drawWithContent {
-                    // 3.86.50：底部条带录制已随 Dock 玻璃图层一并删除（见
-                    // store 注）；此处只剩换源菜单的顶部条带录制。
+                    // 3.86.38：每帧录底部 240dp 条进半尺寸图层——内容坐标先平移
+                    // 到条带原点再缩 0.5；图层纹理只有条带大小，模糊开销随之骤降，
+                    // 滚动中照常录，Dock 的糊实时跟随（旧停录机制糊会冻在旧画面）
+                    if (vis) {
+                        try {
+                            val cds = this
+                            val strip = 240.dp.toPx()
+                            val fullH = size.height
+                            layer.record(
+                                IntSize(
+                                    (size.width / 2f).toInt(),
+                                    (strip / 2f).toInt()
+                                )
+                            ) {
+                                scale(0.5f, 0.5f, Offset.Zero) {
+                                    translate(0f, -(fullH - strip)) {
+                                        with(cds) { drawContent() }
+                                    }
+                                }
+                            }
+                        } catch (_: Exception) {
+                        }
+                    }
                     // 3.86.39：换源菜单打开时才录顶部 320dp 条（菜单玻璃底），
                     // 平时不录、零开销；坐标从页顶起、只需缩 0.5 不用平移
                     if (vis && st.platMenuShown) {
