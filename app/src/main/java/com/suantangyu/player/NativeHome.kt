@@ -138,6 +138,12 @@ object NativeHomeStore {
     // 3.86.10：毛玻璃换 3.86.8 的图层机制——NativeHomeRoot 录 GraphicsLayer
     // （RenderEffect 模糊+饱和），Dock 画层；不用 3.86.5 的截视图烘焙位图
     var homeLayer by mutableStateOf<GraphicsLayer?>(null)
+    // 3.86.39：主页视图的真实（截高后）高度 px——网页 rect 高会多出窗口，
+    // Dock 切片锚点必须用这个，不能用 rectHeightPx（3.86.38 用错、导航栏
+    // 底部约 8dp 落在图层外只剩白罩）
+    var viewHeightPx by mutableStateOf(0)
+    // 3.86.39：顶部条带图层（换源菜单的玻璃底；仅菜单打开时录）
+    var homeLayerTop by mutableStateOf<GraphicsLayer?>(null)
     // 快照代次：parse 成功即 +1，烘焙以它为触发键之一
     var dataVersion by mutableStateOf(0)
     // 3.86.3 ⑥：站源菜单锚点（tap 当场 rect，设备 px；-1=无，用快照 platRect 兜底）
@@ -318,9 +324,14 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
     // 按 0.5 缩小录进小尺寸图层（糊是低频信息，缩小看不出差别）；模糊半径
     // 随之减半（75 层内 px＝150 设备 px），Dock 侧放大 2 倍画回。开销约为旧法 1/4
     val layer = rememberGraphicsLayer()
+    // 3.86.39：顶部条带图层（换源菜单玻璃底）——网页 .plat-menu 是
+    // saturate(200%) blur(40px)：40 CSS px≈140 设备 px，半尺寸录制下半径 70、
+    // 饱和 2.0，与 Dock 图层（网页 dock 玻璃 saturate 220% 的实测落点 1.85）分开
+    val layerTop = rememberGraphicsLayer()
     var layerFxSet by remember { mutableStateOf(false) }
     SideEffect {
         st.homeLayer = layer
+        st.homeLayerTop = layerTop
         if (!layerFxSet && Build.VERSION.SDK_INT >= 31) {
             layerFxSet = true
             try {
@@ -334,6 +345,20 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             0.213f + 0.787f * s, 0.715f - 0.715f * s, 0.072f - 0.072f * s, 0f, 0f,
                             0.213f - 0.213f * s, 0.715f + 0.285f * s, 0.072f - 0.072f * s, 0f, 0f,
                             0.213f - 0.213f * s, 0.715f - 0.715f * s, 0.072f + 0.928f * s, 0f, 0f,
+                            0f, 0f, 0f, 1f, 0f
+                        )
+                    )
+                )
+                layerTop.renderEffect = androidx.compose.ui.graphics.BlurEffect(
+                    70f, 70f, TileMode.Decal
+                )
+                val s2 = 2.0f
+                layerTop.colorFilter = ColorFilter.colorMatrix(
+                    ColorMatrix(
+                        floatArrayOf(
+                            0.213f + 0.787f * s2, 0.715f - 0.715f * s2, 0.072f - 0.072f * s2, 0f, 0f,
+                            0.213f - 0.213f * s2, 0.715f + 0.285f * s2, 0.072f - 0.072f * s2, 0f, 0f,
+                            0.213f - 0.213f * s2, 0.715f - 0.715f * s2, 0.072f + 0.928f * s2, 0f, 0f,
                             0f, 0f, 0f, 1f, 0f
                         )
                     )
@@ -399,6 +424,25 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                     translate(0f, -(fullH - strip)) {
                                         with(cds) { drawContent() }
                                     }
+                                }
+                            }
+                        } catch (_: Exception) {
+                        }
+                    }
+                    // 3.86.39：换源菜单打开时才录顶部 320dp 条（菜单玻璃底），
+                    // 平时不录、零开销；坐标从页顶起、只需缩 0.5 不用平移
+                    if (vis && st.platMenuShown) {
+                        try {
+                            val cds2 = this
+                            val topStrip = 320.dp.toPx()
+                            layerTop.record(
+                                IntSize(
+                                    (size.width / 2f).toInt(),
+                                    (topStrip / 2f).toInt()
+                                )
+                            ) {
+                                scale(0.5f, 0.5f, Offset.Zero) {
+                                    with(cds2) { drawContent() }
                                 }
                             }
                         } catch (_: Exception) {
@@ -1151,9 +1195,35 @@ fun HomePlatMenu(onSelect: (String) -> Unit, onDismiss: () -> Unit) {
                 .width(160.dp)
                 .shadow(16.dp, RoundedCornerShape(14.dp))
                 .clip(RoundedCornerShape(14.dp))
-                // 3.86.10：菜单底随 3.86.8——实底（位图玻璃底已随烘焙机制拆除）
-                .background(if (st.dark) Color(0xE62C2C2E) else Color(0xF7FFFFFF))
         ) {
+            // 3.86.39：菜单底改真毛玻璃——网页 .plat-menu 是 backdrop 糊＋
+            // rgba(255,255,255,.72) 罩（深色 rgba(44,44,46,.72)）；画顶部条带
+            // 图层切片对位再压同值罩，图层不可用时回落实底（旧观感）
+            val topLayer = st.homeLayerTop
+            if (topLayer != null && Build.VERSION.SDK_INT >= 31) {
+                var mWinPos by remember { mutableStateOf(Offset.Zero) }
+                Box(
+                    Modifier.matchParentSize()
+                        .onGloballyPositioned { mWinPos = it.positionInWindow() }
+                        .drawWithContent {
+                            translate(
+                                left = (st.rectLeftPx - mWinPos.x),
+                                top = (st.rectTopPx - mWinPos.y)
+                            ) {
+                                scale(2f, 2f, Offset.Zero) { drawLayer(topLayer) }
+                            }
+                            drawRect(
+                                if (st.dark) Color(44, 44, 46).copy(alpha = 0.72f)
+                                else Color.White.copy(alpha = 0.72f)
+                            )
+                        }
+                )
+            } else {
+                Box(
+                    Modifier.matchParentSize()
+                        .background(if (st.dark) Color(0xE62C2C2E) else Color(0xF7FFFFFF))
+                )
+            }
             Column(Modifier.padding(6.dp)) {
             st.plats.forEach { p ->
                 Row(
@@ -1175,7 +1245,10 @@ fun HomePlatMenu(onSelect: (String) -> Unit, onDismiss: () -> Unit) {
                         fontWeight = if (p.on) FontWeight(700) else FontWeight(500)
                     )
                     androidx.compose.material3.Text(
-                        p.tail, color = pal.label3, fontSize = 11.sp
+                        // 网页实测：选中行尾标跟行名同为主题红（cheng 双图量实）
+                        p.tail,
+                        color = if (p.on) Color(0xFFFA2D48) else pal.label3,
+                        fontSize = 11.sp
                     )
                 }
             }

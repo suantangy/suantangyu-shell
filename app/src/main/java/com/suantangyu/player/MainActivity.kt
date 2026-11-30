@@ -915,6 +915,7 @@ class MainActivity : AppCompatActivity() {
                 st.rectHeightPx,
                 (parentH - st.rectTopPx).coerceAtLeast(0)
             )
+            st.viewHeightPx = targetH
             val lp = hv.layoutParams
             if (lp.width != st.rectWidthPx || lp.height != targetH) {
                 lp.width = st.rectWidthPx

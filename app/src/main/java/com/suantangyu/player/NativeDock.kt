@@ -298,9 +298,14 @@ private fun DockBackdropSlice(wash: Brush) {
                 .drawWithContent {
                     // 3.86.38：图层是主页底部 240dp 条的半尺寸录制——原点对到条带
                     // 左上角的窗口位置，再放大 2 倍画回（糊每帧实时跟随滚动）
+                    // 3.86.39：条带原点按视图真实高度算（viewHeightPx，syncHomeView
+                    // 截高后的值）；rectHeightPx 是网页报的高、会多出窗口约 8dp，
+                    // 用它锚定会把图层整体压低、导航栏底部落在图层外只剩白罩
                     translate(
                         left = (NativeHomeStore.rectLeftPx - winPos.x),
-                        top = (NativeHomeStore.rectTopPx + NativeHomeStore.rectHeightPx - stripPx - winPos.y)
+                        top = (NativeHomeStore.rectTopPx +
+                            (if (NativeHomeStore.viewHeightPx > 0) NativeHomeStore.viewHeightPx
+                            else NativeHomeStore.rectHeightPx) - stripPx - winPos.y)
                     ) {
                         scale(2f, 2f, Offset.Zero) {
                             drawLayer(homeLayer)
