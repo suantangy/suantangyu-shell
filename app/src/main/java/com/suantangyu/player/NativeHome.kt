@@ -1,6 +1,7 @@
 package com.suantangyu.player
 
 import android.os.Build
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -14,7 +15,10 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -42,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
@@ -174,6 +179,16 @@ object NativeHomeStore {
 
     fun blurActive(): Boolean =
         visibleNow() && homeLayer != null && Build.VERSION.SDK_INT >= 31
+
+    // 3.86.42：主页在场时 Dock 的玻璃底改由主页画面内自画——照网页的做法：
+    // 内容与玻璃在同一个画面、同一坐标系里合成（网页 backdrop-filter 即
+    // 如此，构造上不可能错位）。此前图层录好后跨视图贴到 Dock 底下，锚点
+    // 三版（rect 高→窗口原点→视图截窗口高）都没根治导航栏/迷你条透字。
+    // 黑胶盘玻璃几何未镜像、仍走旧切片；visibleNow 已含 home 页/非详情。
+    fun dockGlassUnderlay(): Boolean =
+        visibleNow() && NativeDockStore.enabled && !NativeDockStore.imeOpen &&
+            NativeDockStore.style != "heijiao" &&
+            Build.VERSION.SDK_INT >= 31
 
     fun parse(json: String) {
         try {
@@ -858,8 +873,192 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     Spacer(Modifier.height(12.dp))
                 }
             }
+            // 3.86.42：Dock 玻璃底改在本画面内自画（网页同构，见 store 注释）；
+            // layer 是本组合刚录好的底部条带图层，同画面同坐标系对位
+            if (st.dockGlassUnderlay()) {
+                HomeDockGlass(layer, dark = st.dark)
+            }
         }
     }
+}
+
+private val HomeDockEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+
+private fun hgLerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t
+
+/** 3.86.42：Dock 玻璃底（迷你条＋导航栏＋收起侧钮）——在主页画面内照
+ * Dock 的几何/动画镜像自画：同画面 positionInWindow 相对量对位图层条带，
+ * 再压与 Dock 切片同值的罩。Dock 侧（主视图）只剩前景与边框/阴影。 */
+@Composable
+private fun HomeDockGlass(layer: androidx.compose.ui.graphics.layer.GraphicsLayer, dark: Boolean) {
+    val dst = NativeDockStore
+    val isNetease = dst.style == "netease"
+    val colActive = dst.collapsed && !isNetease
+    val tabGrow = remember { Animatable(1f) }
+    LaunchedEffect(colActive) {
+        if (colActive) tabGrow.snapTo(0f)
+        else tabGrow.animateTo(1f, tween(800, easing = HomeDockEase))
+    }
+    val screenWDp = androidx.compose.ui.platform.LocalConfiguration.current
+        .screenWidthDp.toFloat()
+    val miniW = remember { Animatable(0f) }
+    var colMode by remember { mutableStateOf(false) }
+    LaunchedEffect(colActive) {
+        if (colActive) {
+            colMode = true
+            miniW.snapTo(120f)
+            miniW.animateTo(
+                (screenWDp - 146f).coerceAtLeast(120f),
+                tween(800, easing = HomeDockEase)
+            )
+        } else colMode = false
+    }
+    val tSideA = remember { Animatable(0f) }
+    LaunchedEffect(colActive) {
+        if (colActive) tSideA.animateTo(1f, tween(750, easing = HomeDockEase))
+        else tSideA.snapTo(0f)
+    }
+    val miniH by animateFloatAsState(
+        when {
+            !dst.hasTrack -> 0f
+            colActive -> 52f
+            else -> 56f
+        },
+        tween(if (isNetease) 600 else 800, easing = HomeDockEase),
+        label = "hgMiniH"
+    )
+    val navInset = WindowInsets.navigationBars.asPaddingValues()
+        .calculateBottomPadding().value.coerceAtMost(10f)
+    val tabBase = if (isNetease) 60f + navInset else 56f
+    val tabHFrac = min(1f, tabGrow.value * (64f / tabBase))
+    val tabH = tabBase * tabHFrac
+    val gapH = if (dst.hasTrack) 4f * tabHFrac else 0f
+    val bottomPad = if (isNetease) 0f else 4f + navInset
+    val tabStart = if (isNetease) 0f else 13f
+    val tabEnd = if (isNetease) 0f else 13f
+    val tabScale = hgLerp(0.88f, 1f, tabGrow.value)
+    val tabTyDp = hgLerp(18f, 0f, tabGrow.value)
+    val dens = androidx.compose.ui.platform.LocalDensity.current.density
+    var rootWin by remember { mutableStateOf(Offset.Zero) }
+    var rootHPx by remember { mutableStateOf(0) }
+    Box(
+        Modifier.fillMaxSize()
+            .onGloballyPositioned {
+                rootWin = it.positionInWindow(); rootHPx = it.size.height
+            }
+    ) {
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .padding(bottom = bottomPad.dp)
+        ) {
+            Box(Modifier.fillMaxWidth().height(miniH.dp)) {
+                if (miniH > 0.5f) {
+                    HomeGlassCapsule(
+                        layer,
+                        if (isNetease) RoundedCornerShape(18.dp)
+                        else RoundedCornerShape(percent = 50),
+                        shown = true, dark = dark,
+                        rootWin = rootWin, rootHPx = rootHPx,
+                        modifier = if (colMode) Modifier.width(miniW.value.dp)
+                            .height(miniH.dp).align(Alignment.Center)
+                        else Modifier.fillMaxWidth()
+                            .padding(horizontal = 13.dp).height(miniH.dp)
+                            .align(Alignment.Center)
+                    )
+                }
+                val tSide = tSideA.value
+                if (!isNetease && tSide > 0.01f) {
+                    val sc = 0.72f + 0.28f * tSide
+                    HomeGlassCapsule(
+                        layer, RoundedCornerShape(percent = 50),
+                        shown = false, dark = dark,
+                        rootWin = rootWin, rootHPx = rootHPx,
+                        modifier = Modifier.size(52.dp)
+                            .align(Alignment.CenterStart)
+                            .offset(x = 13.dp)
+                            .graphicsLayer {
+                                scaleX = sc; scaleY = sc; alpha = tSide
+                            }
+                    )
+                    HomeGlassCapsule(
+                        layer, RoundedCornerShape(percent = 50),
+                        shown = false, dark = dark,
+                        rootWin = rootWin, rootHPx = rootHPx,
+                        modifier = Modifier.size(52.dp)
+                            .align(Alignment.CenterEnd)
+                            .offset(x = (-13).dp)
+                            .graphicsLayer {
+                                scaleX = sc; scaleY = sc; alpha = tSide
+                            }
+                    )
+                }
+            }
+            if (gapH > 0.1f) Spacer(Modifier.height(gapH.dp))
+            if (tabH > 0.5f) {
+                Box(
+                    Modifier.fillMaxWidth()
+                        .padding(
+                            start = tabStart.dp,
+                            end = (tabEnd + (screenWDp - tabStart - tabEnd) *
+                                (1f - tabGrow.value)).dp
+                        )
+                        .alpha(tabGrow.value)
+                        .graphicsLayer {
+                            scaleX = tabScale; scaleY = tabScale
+                            translationY = tabTyDp * dens
+                            transformOrigin =
+                                androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+                        }
+                ) {
+                    HomeGlassCapsule(
+                        layer,
+                        when {
+                            isNetease -> RoundedCornerShape(0.dp)
+                            else -> RoundedCornerShape(28.dp)
+                        },
+                        shown = false, dark = dark,
+                        rootWin = rootWin, rootHPx = rootHPx,
+                        modifier = Modifier.fillMaxWidth().height(tabH.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 玻璃胶囊：裁形内画图层条带（同画面相对坐标对位）＋同 Dock 切片的罩 */
+@Composable
+private fun HomeGlassCapsule(
+    layer: androidx.compose.ui.graphics.layer.GraphicsLayer,
+    shape: RoundedCornerShape, shown: Boolean, dark: Boolean,
+    rootWin: Offset, rootHPx: Int, modifier: Modifier
+) {
+    var capWin by remember { mutableStateOf(Offset.Zero) }
+    val stripPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+        240.dp.toPx()
+    }
+    val wash = if (dark) {
+        val c = if (shown) Color(0xC72C2C2E) else Color(0xD11C1C1E)
+        Brush.verticalGradient(listOf(c, c))
+    } else {
+        Brush.verticalGradient(
+            listOf(Color.White.copy(0.78f), Color.White.copy(0.62f))
+        )
+    }
+    Box(
+        modifier
+            .onGloballyPositioned { capWin = it.positionInWindow() }
+            .clip(shape)
+            .drawWithContent {
+                translate(
+                    left = (rootWin.x - capWin.x),
+                    top = (rootWin.y + rootHPx - stripPx - capWin.y)
+                ) {
+                    scale(2f, 2f, Offset.Zero) { drawLayer(layer) }
+                }
+                drawRect(wash, size = size)
+            }
+    )
 }
 
 @Composable

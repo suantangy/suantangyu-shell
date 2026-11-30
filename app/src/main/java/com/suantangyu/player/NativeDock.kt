@@ -287,6 +287,12 @@ private fun DockBackdropSlice(wash: Brush) {
     var winPos by remember { mutableStateOf(Offset.Zero) }
     // 3.86.10：主页在场时改画主页录制的 GraphicsLayer（3.86.8 同款：
     // 已挂 RenderEffect 模糊+饱和），按窗口坐标对位——不再用烘焙位图/WebView 截图糊
+    // 3.86.42：主页在场时玻璃底已由主页画面内自画（HomeDockGlass），
+    // Dock 侧切片停画，只留前景/边框/阴影（黑胶盘与详情页仍走旧路径）
+    if (NativeHomeStore.dockGlassUnderlay()) {
+        Box(Modifier.fillMaxSize())
+        return
+    }
     val homeLayer = if (NativeHomeStore.blurActive()) NativeHomeStore.homeLayer else null
     if (homeLayer != null) {
         // drawLayer 是 ContentDrawScope 的成员（drawBehind 的 DrawScope 没有），
@@ -617,7 +623,9 @@ private fun DockSideBtn(
                         val sc = 0.72f + 0.28f * t
                         scaleX = sc; scaleY = sc; alpha = t
                     }
-                    .dockGlass(shape, dark, shown = false, bg = NativeDockStore.backdrop == null)
+                    .dockGlass(shape, dark, shown = false,
+                        bg = NativeDockStore.backdrop == null &&
+                            !NativeHomeStore.dockGlassUnderlay())
                     .clip(shape).dockPress(0.9f) { onClick() },
                 contentAlignment = Alignment.Center
             ) {
@@ -706,7 +714,8 @@ private fun DockMiniBar(
         DockHalo(if (isNetease) 18f else miniH / 2f, shOff, shBlur, shAlpha, shAlpha2)
         Box(
             Modifier.fillMaxSize()
-                .dockGlass(shape, dark, shown = true, bg = st.backdrop == null)
+                .dockGlass(shape, dark, shown = true,
+                    bg = st.backdrop == null && !NativeHomeStore.dockGlassUnderlay())
                 .clip(shape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
