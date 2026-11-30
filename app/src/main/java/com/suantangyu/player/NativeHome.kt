@@ -310,8 +310,11 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
     val vis = st.visibleNow()
     val pal = remember(st.dark) { HomePal(st.dark) }
     // 3.86.10：主页仍在独立 ComposeView（3.86.5 结构），毛玻璃改走 3.86.8 的
-    // 图层机制——本组合内录 GraphicsLayer（底部 240dp 条、滚动中停录、停稳补录），
-    // 挂 RenderEffect 模糊 150＋饱和 1.85，Dock 侧 drawLayer 对位画出
+    // 图层机制——本组合内录 GraphicsLayer，挂 RenderEffect 模糊＋饱和 1.85，
+    // Dock 侧 drawLayer 对位画出
+    // 3.86.38：实时跟随——图层改每帧录（滚动不停录），且只录底部 240dp 条、
+    // 按 0.5 缩小录进小尺寸图层（糊是低频信息，缩小看不出差别）；模糊半径
+    // 随之减半（75 层内 px＝150 设备 px），Dock 侧放大 2 倍画回。开销约为旧法 1/4
     val layer = rememberGraphicsLayer()
     var layerFxSet by remember { mutableStateOf(false) }
     SideEffect {
@@ -320,7 +323,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
             layerFxSet = true
             try {
                 layer.renderEffect = androidx.compose.ui.graphics.BlurEffect(
-                    150f, 150f, TileMode.Decal
+                    75f, 75f, TileMode.Decal
                 )
                 val s = 1.85f
                 layer.colorFilter = ColorFilter.colorMatrix(
@@ -338,16 +341,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
         }
     }
     val listState = rememberLazyListState()
-    // 滚动中停录图层（每帧重录是滑动掉帧主因），停稳补录一次
-    var homeScrolling by remember { mutableStateOf(false) }
-    var recordTick by remember { mutableStateOf(0) }
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.isScrollInProgress }
-            .collect { sc ->
-                homeScrolling = sc
-                if (!sc) recordTick++
-            }
-    }
+    // 3.86.38：滚动停录已废除——图层每帧录（见下方 drawWithContent），糊实时跟随
     // 原生主页滚动驱动 Dock 收起（网页主页没在滚、它的收起值已过期）：
     // 下滚收起、上滚展开、回顶必展开
     LaunchedEffect(listState) {
@@ -385,17 +379,24 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
             Modifier
                 .fillMaxSize()
                 .drawWithContent {
-                    val tick = recordTick
-                    if (vis && !homeScrolling && tick >= 0) {
+                    // 3.86.38：每帧录底部 240dp 条进半尺寸图层——内容坐标先平移
+                    // 到条带原点再缩 0.5；图层纹理只有条带大小，模糊开销随之骤降，
+                    // 滚动中照常录，Dock 的糊实时跟随（旧停录机制糊会冻在旧画面）
+                    if (vis) {
                         try {
                             val cds = this
-                            // 图层只录底部 240dp 条（Dock 只采样这一带）
                             val strip = 240.dp.toPx()
-                            layer.record {
-                                clipRect(
-                                    0f, size.height - strip, size.width, size.height
-                                ) {
-                                    with(cds) { drawContent() }
+                            val fullH = size.height
+                            layer.record(
+                                IntSize(
+                                    (size.width / 2f).toInt(),
+                                    (strip / 2f).toInt()
+                                )
+                            ) {
+                                scale(0.5f, 0.5f, Offset.Zero) {
+                                    translate(0f, -(fullH - strip)) {
+                                        with(cds) { drawContent() }
+                                    }
                                 }
                             }
                         } catch (_: Exception) {

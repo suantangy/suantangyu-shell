@@ -290,15 +290,20 @@ private fun DockBackdropSlice(wash: Brush) {
     if (homeLayer != null) {
         // drawLayer 是 ContentDrawScope 的成员（drawBehind 的 DrawScope 没有），
         // 故这一支走 drawWithContent；本 Box 无子内容，不调 drawContent 无副作用
+        val stripPx = with(LocalDensity.current) { 240.dp.toPx() }
         Box(
             Modifier.fillMaxSize()
                 .onGloballyPositioned { winPos = it.positionInWindow() }
                 .drawWithContent {
+                    // 3.86.38：图层是主页底部 240dp 条的半尺寸录制——原点对到条带
+                    // 左上角的窗口位置，再放大 2 倍画回（糊每帧实时跟随滚动）
                     translate(
                         left = (NativeHomeStore.rectLeftPx - winPos.x),
-                        top = (NativeHomeStore.rectTopPx - winPos.y)
+                        top = (NativeHomeStore.rectTopPx + NativeHomeStore.rectHeightPx - stripPx - winPos.y)
                     ) {
-                        drawLayer(homeLayer)
+                        scale(2f, 2f, Offset.Zero) {
+                            drawLayer(homeLayer)
+                        }
                     }
                     drawRect(wash, size = size)
                 }
