@@ -1,6 +1,7 @@
 package com.suantangyu.player
 
 import android.graphics.Bitmap
+import android.os.Build
 import android.util.LruCache
 import android.graphics.BlurMaskFilter
 import android.os.SystemClock
@@ -51,6 +52,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +65,10 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
@@ -287,14 +293,41 @@ private fun DockBackdropSlice(wash: Brush) {
     var winPos by remember { mutableStateOf(Offset.Zero) }
     // 3.86.10：主页在场时改画主页录制的 GraphicsLayer（3.86.8 同款：
     // 已挂 RenderEffect 模糊+饱和），按窗口坐标对位——不再用烘焙位图/WebView 截图糊
-    // 3.86.42：主页在场时玻璃底已由主页画面内自画（HomeDockGlass），
-    // Dock 侧切片停画，只留前景/边框/阴影（黑胶盘与详情页仍走旧路径）
-    if (NativeHomeStore.dockGlassUnderlay()) {
-        Box(Modifier.fillMaxSize())
-        return
-    }
     val homeLayer = if (NativeHomeStore.blurActive()) NativeHomeStore.homeLayer else null
     if (homeLayer != null) {
+        // 3.86.46（cheng 定模型，照网页 backdrop-filter 的分工）：模糊是
+        // 玻璃元素自己的事——主页图层只录清晰原图（3.86.46 起已摘掉挂在
+        // 它上面的模糊/饱和），本元素自备 fxLayer：每帧把自己脚下那块原图
+        // 录进 fxLayer、在自己这层里糊（BlurEffect 75 半分率＝150 设备 px
+        // ＋饱和 1.85，与旧版挂在主页图层上的同值），画回时只盖本元素地盘
+        // （父容器已 clip 圆角），再压 wash 罩。下层不糊、上层各糊各的，
+        // 不再有第二份几何（3.86.42–45 盖层镜像路线就此作废）。
+        // fxLayer 按半分率录、四周外扩 75 层 px（＝150 设备 px）留边，
+        // 免得糊的边缘衰减落进可见区。
+        val fxLayer = rememberGraphicsLayer()
+        var fxSet by remember { mutableStateOf(false) }
+        SideEffect {
+            if (!fxSet && Build.VERSION.SDK_INT >= 31) {
+                fxSet = true
+                try {
+                    fxLayer.renderEffect = androidx.compose.ui.graphics.BlurEffect(
+                        75f, 75f, TileMode.Decal
+                    )
+                    val s = 1.85f
+                    fxLayer.colorFilter = ColorFilter.colorMatrix(
+                        ColorMatrix(
+                            floatArrayOf(
+                                0.213f + 0.787f * s, 0.715f - 0.715f * s, 0.072f - 0.072f * s, 0f, 0f,
+                                0.213f - 0.213f * s, 0.715f + 0.285f * s, 0.072f - 0.072f * s, 0f, 0f,
+                                0.213f - 0.213f * s, 0.715f - 0.715f * s, 0.072f + 0.928f * s, 0f, 0f,
+                                0f, 0f, 0f, 1f, 0f
+                            )
+                        )
+                    )
+                } catch (_: Exception) {
+                }
+            }
+        }
         // drawLayer 是 ContentDrawScope 的成员（drawBehind 的 DrawScope 没有），
         // 故这一支走 drawWithContent；本 Box 无子内容，不调 drawContent 无副作用
         val stripPx = with(LocalDensity.current) { 240.dp.toPx() }
@@ -302,28 +335,36 @@ private fun DockBackdropSlice(wash: Brush) {
             Modifier.fillMaxSize()
                 .onGloballyPositioned { winPos = it.positionInWindow() }
                 .drawWithContent {
-                    // 3.86.38：图层是主页底部 240dp 条的半尺寸录制——原点对到条带
-                    // 左上角的窗口位置，再放大 2 倍画回（糊每帧实时跟随滚动）
-                    // 3.86.39：条带原点按视图真实高度算（viewHeightPx，syncHomeView
-                    // 截高后的值）；rectHeightPx 是网页报的高、会多出窗口约 8dp，
-                    // 用它锚定会把图层整体压低、导航栏底部落在图层外只剩白罩
-                    // 3.86.40：再正一层坐标——rect 是网页视口（内容框）坐标、
-                    // winPos 是窗口坐标，两原点差着内容框的窗口偏移（约 28dp），
-                    // 混用让图层整体上移、导航栏下半截掉出图层只剩白罩盖在锐利
-                    // 的频道名上（cheng 12:20 实测）；改用视图窗口实测原点/高度
-                    // （getLocationOnScreen，syncHomeView 回写），rect 只作回落。
-                    translate(
-                        left = ((if (NativeHomeStore.homeWinHeightPx > 0)
-                            NativeHomeStore.homeWinLeftPx
-                        else NativeHomeStore.rectLeftPx) - winPos.x),
-                        top = ((if (NativeHomeStore.homeWinHeightPx > 0)
-                            NativeHomeStore.homeWinTopPx + NativeHomeStore.homeWinHeightPx
-                        else NativeHomeStore.rectTopPx +
-                            (if (NativeHomeStore.viewHeightPx > 0) NativeHomeStore.viewHeightPx
-                            else NativeHomeStore.rectHeightPx)) - stripPx - winPos.y)
-                    ) {
-                        scale(2f, 2f, Offset.Zero) {
-                            drawLayer(homeLayer)
+                    // 对位仍用窗口实测坐标（3.86.40 定版）：left0/top0 是主页
+                    // 条带左上角相对本元素左上角的偏移（设备 px）——本元素
+                    // 在窗口中的位置减主页视图在窗口中的位置，只有这一份几何
+                    val left0 = (if (NativeHomeStore.homeWinHeightPx > 0)
+                        NativeHomeStore.homeWinLeftPx
+                    else NativeHomeStore.rectLeftPx) - winPos.x
+                    val top0 = (if (NativeHomeStore.homeWinHeightPx > 0)
+                        NativeHomeStore.homeWinTopPx + NativeHomeStore.homeWinHeightPx
+                    else NativeHomeStore.rectTopPx +
+                        (if (NativeHomeStore.viewHeightPx > 0) NativeHomeStore.viewHeightPx
+                        else NativeHomeStore.rectHeightPx)) - stripPx - winPos.y
+                    val w = size.width
+                    val h = size.height
+                    if (w > 1f && h > 1f) {
+                        try {
+                            val m = 150f // 外扩边（设备 px），fxLayer 内为 75
+                            val lw = ((w + 2f * m) / 2f).toInt().coerceAtLeast(1)
+                            val lh = ((h + 2f * m) / 2f).toInt().coerceAtLeast(1)
+                            fxLayer.record(IntSize(lw, lh)) {
+                                translate((m + left0) / 2f, (m + top0) / 2f) {
+                                    drawLayer(homeLayer)
+                                }
+                            }
+                            scale(2f, 2f, Offset.Zero) {
+                                translate(-m / 2f, -m / 2f) {
+                                    drawLayer(fxLayer)
+                                }
+                            }
+                        } catch (_: Exception) {
+                            // 录层失败：只压 wash（实底玻璃），不画锐利原图
                         }
                     }
                     drawRect(wash, size = size)
@@ -623,9 +664,7 @@ private fun DockSideBtn(
                         val sc = 0.72f + 0.28f * t
                         scaleX = sc; scaleY = sc; alpha = t
                     }
-                    .dockGlass(shape, dark, shown = false,
-                        bg = NativeDockStore.backdrop == null &&
-                            !NativeHomeStore.dockGlassUnderlay())
+                    .dockGlass(shape, dark, shown = false, bg = NativeDockStore.backdrop == null)
                     .clip(shape).dockPress(0.9f) { onClick() },
                 contentAlignment = Alignment.Center
             ) {
@@ -714,8 +753,7 @@ private fun DockMiniBar(
         DockHalo(if (isNetease) 18f else miniH / 2f, shOff, shBlur, shAlpha, shAlpha2)
         Box(
             Modifier.fillMaxSize()
-                .dockGlass(shape, dark, shown = true,
-                    bg = st.backdrop == null && !NativeHomeStore.dockGlassUnderlay())
+                .dockGlass(shape, dark, shown = true, bg = st.backdrop == null)
                 .clip(shape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
