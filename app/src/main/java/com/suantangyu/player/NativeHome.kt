@@ -493,6 +493,8 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         androidx.compose.material3.Text(
                             if (st.chView == "playlist") "热门歌单" else "频道",
                             color = pal.label, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                            // 3.86.33:标题单独顶对齐(底对齐时字比网页低 8 截图px;页签簇仍底对齐)
+                            modifier = Modifier.align(Alignment.Top),
                             letterSpacing = (-0.66).sp, lineHeight = 29.14.sp,
                             style = androidx.compose.ui.text.TextStyle(
                                 platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
@@ -644,7 +646,8 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         style = androidx.compose.ui.text.TextStyle(
                             platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
                             lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
-                                alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+                                // 3.86.33:Center 时字比网页低约 1.8,改 Proportional 贴回
+                                alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Proportional,
                                 trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both
                             )
                         ),
