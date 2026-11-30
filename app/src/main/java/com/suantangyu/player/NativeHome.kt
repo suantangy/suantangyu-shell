@@ -138,8 +138,24 @@ object NativeHomeStore {
     // 3.86.10：毛玻璃换 3.86.8 的图层机制——NativeHomeRoot 录 GraphicsLayer
     // （RenderEffect 模糊+饱和），Dock 画层；不用 3.86.5 的截视图烘焙位图
     var homeLayer by mutableStateOf<GraphicsLayer?>(null)
-    // 3.86.48（基线 3.86.37＋移植 3.86.39 已验好的换源卡片效果）：顶部条带
-    // 图层（菜单玻璃底，NativeHomeRoot 录、HomePlatMenu 画）
+    // 3.86.39：主页视图的真实（截高后）高度 px——网页 rect 高会多出窗口，
+    // Dock 切片锚点必须用这个，不能用 rectHeightPx（3.86.38 用错、导航栏
+    // 底部约 8dp 落在图层外只剩白罩）
+    var viewHeightPx by mutableStateOf(0)
+    // 3.86.40：主页视图在窗口里的真实原点/高度（getLocationOnScreen 实测，
+    // syncHomeView 布局后回写）。快照 rect 是网页视口坐标（相对内容框
+    // 原点），切片的 winPos 是窗口坐标——两套原点差着内容框的窗口偏移
+    // （他机约 28dp），3.86.39 前的锚点混用两套坐标：图层整体上移约
+    // 28dp，导航栏下半截掉出图层、只剩白罩盖在锐利的频道名上（cheng
+    // 12:20 实测栏下文字可读；同图量得糊层止于屏底上方约 28dp）。
+    // 锚点一律用窗口实测值，快照 rect 只作首帧回落。
+    var homeWinLeftPx by mutableStateOf(0)
+    var homeWinTopPx by mutableStateOf(0)
+    var homeWinHeightPx by mutableStateOf(0)
+    // 3.86.41：视图改按窗口高截（见 syncHomeView）后比旧父框截法长出的 dp 数——
+    // LazyColumn 视口同量变长，底部留白按此数扣回，滑到底末行位置不动。
+    var homeGrownDp by mutableStateOf(0f)
+    // 3.86.39：顶部条带图层（换源菜单的玻璃底；仅菜单打开时录）
     var homeLayerTop by mutableStateOf<GraphicsLayer?>(null)
     // 快照代次：parse 成功即 +1，烘焙以它为触发键之一
     var dataVersion by mutableStateOf(0)
@@ -315,11 +331,18 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
     val vis = st.visibleNow()
     val pal = remember(st.dark) { HomePal(st.dark) }
     // 3.86.10：主页仍在独立 ComposeView（3.86.5 结构），毛玻璃改走 3.86.8 的
-    // 图层机制——本组合内录 GraphicsLayer（底部 240dp 条、滚动中停录、停稳补录），
-    // 挂 RenderEffect 模糊 150＋饱和 1.85，Dock 侧 drawLayer 对位画出
+    // 图层机制——本组合内录 GraphicsLayer，Dock 侧 drawLayer 对位画出
+    // 3.86.38：实时跟随——图层改每帧录（滚动不停录），且只录底部 240dp 条、
+    // 按 0.5 缩小录进小尺寸图层（糊是低频信息，缩小看不出差别），Dock 侧
+    // 放大 2 倍画回。开销约为旧法 1/4
+    // 3.86.46（cheng 定模型，照网页 backdrop-filter 的分工）：本图层只录
+    // 清晰原图、不再挂任何模糊/饱和——模糊是迷你条/导航栏自己的事，它们
+    // 在 Dock 侧各自把自己脚下那块录进自己的 fxLayer 里糊（见 NativeDock
+    // DockBackdropSlice）。下层不糊、上层各糊各的，几何只有一份。
     val layer = rememberGraphicsLayer()
-    // 3.86.48：顶部条带图层（换源菜单玻璃底，自 3.86.39 移植）——网页
-    // .plat-menu 是 saturate(200%) blur(40px)：半尺寸录制下半径 70、饱和 2.0
+    // 3.86.39：顶部条带图层（换源菜单玻璃底）——网页 .plat-menu 是
+    // saturate(200%) blur(40px)：40 CSS px≈140 设备 px，半尺寸录制下半径 70、
+    // 饱和 2.0，与 Dock 图层（网页 dock 玻璃 saturate 220% 的实测落点 1.85）分开
     val layerTop = rememberGraphicsLayer()
     var layerFxSet by remember { mutableStateOf(false) }
     SideEffect {
@@ -328,20 +351,9 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
         if (!layerFxSet && Build.VERSION.SDK_INT >= 31) {
             layerFxSet = true
             try {
-                layer.renderEffect = androidx.compose.ui.graphics.BlurEffect(
-                    150f, 150f, TileMode.Decal
-                )
-                val s = 1.85f
-                layer.colorFilter = ColorFilter.colorMatrix(
-                    ColorMatrix(
-                        floatArrayOf(
-                            0.213f + 0.787f * s, 0.715f - 0.715f * s, 0.072f - 0.072f * s, 0f, 0f,
-                            0.213f - 0.213f * s, 0.715f + 0.285f * s, 0.072f - 0.072f * s, 0f, 0f,
-                            0.213f - 0.213f * s, 0.715f - 0.715f * s, 0.072f + 0.928f * s, 0f, 0f,
-                            0f, 0f, 0f, 1f, 0f
-                        )
-                    )
-                )
+                // 3.86.46：layer（Dock 玻璃底）不再挂模糊/饱和——已移到 Dock
+                // 各玻璃元素自己的 fxLayer（见文件头注）；此处只剩 layerTop
+                // （换源菜单玻璃底，cheng 已验不透字、原样保留）
                 layerTop.renderEffect = androidx.compose.ui.graphics.BlurEffect(
                     70f, 70f, TileMode.Decal
                 )
@@ -361,16 +373,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
         }
     }
     val listState = rememberLazyListState()
-    // 滚动中停录图层（每帧重录是滑动掉帧主因），停稳补录一次
-    var homeScrolling by remember { mutableStateOf(false) }
-    var recordTick by remember { mutableStateOf(0) }
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.isScrollInProgress }
-            .collect { sc ->
-                homeScrolling = sc
-                if (!sc) recordTick++
-            }
-    }
+    // 3.86.38：滚动停录已废除——图层每帧录（见下方 drawWithContent），糊实时跟随
     // 原生主页滚动驱动 Dock 收起（网页主页没在滚、它的收起值已过期）：
     // 下滚收起、上滚展开、回顶必展开
     LaunchedEffect(listState) {
@@ -408,25 +411,31 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
             Modifier
                 .fillMaxSize()
                 .drawWithContent {
-                    val tick = recordTick
-                    if (vis && !homeScrolling && tick >= 0) {
+                    // 3.86.38：每帧录底部 240dp 条进半尺寸图层——内容坐标先平移
+                    // 到条带原点再缩 0.5；图层纹理只有条带大小，模糊开销随之骤降，
+                    // 滚动中照常录，Dock 的糊实时跟随（旧停录机制糊会冻在旧画面）
+                    if (vis) {
                         try {
                             val cds = this
-                            // 图层只录底部 240dp 条（Dock 只采样这一带）
                             val strip = 240.dp.toPx()
-                            layer.record {
-                                clipRect(
-                                    0f, size.height - strip, size.width, size.height
-                                ) {
-                                    with(cds) { drawContent() }
+                            val fullH = size.height
+                            layer.record(
+                                IntSize(
+                                    (size.width / 2f).toInt(),
+                                    (strip / 2f).toInt()
+                                )
+                            ) {
+                                scale(0.5f, 0.5f, Offset.Zero) {
+                                    translate(0f, -(fullH - strip)) {
+                                        with(cds) { drawContent() }
+                                    }
                                 }
                             }
                         } catch (_: Exception) {
                         }
                     }
-                    // 3.86.48：换源菜单打开时才录顶部 320dp 条（菜单玻璃底，
-                    // 自 3.86.39 移植），平时不录、零开销；坐标从页顶起、
-                    // 只需缩 0.5 不用平移
+                    // 3.86.39：换源菜单打开时才录顶部 320dp 条（菜单玻璃底），
+                    // 平时不录、零开销；坐标从页顶起、只需缩 0.5 不用平移
                     if (vis && st.platMenuShown) {
                         try {
                             val cds2 = this
@@ -451,7 +460,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
             LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp,
-                    bottom = (157 + if (st.safeBWeb > 0) st.safeBWeb else st.safeBottomDp).dp) // 3.86.12：基数 130->148——cheng 双图实测 App 末行瓷砖→屏底比网页少约 18dp：壳窗口 systemBars bottom 只报约 4dp（手势栏细），浏览器 env(safe-area) 约 22，差额在此补齐
+                    bottom = (157 + (if (st.safeBWeb > 0) st.safeBWeb else st.safeBottomDp) - st.homeGrownDp).dp) // 3.86.12：基数 130->148——cheng 双图实测 App 末行瓷砖→屏底比网页少约 18dp：壳窗口 systemBars bottom 只报约 4dp（手势栏细），浏览器 env(safe-area) 约 22，差额在此补齐。3.86.41：视图按窗口高截长出的量（homeGrownDp）从留白扣回，末行位置不变
             ) {
                 // —— 双卡 ——
                 item(key = "duo") {
@@ -1192,10 +1201,9 @@ fun HomePlatMenu(onSelect: (String) -> Unit, onDismiss: () -> Unit) {
                 .shadow(16.dp, RoundedCornerShape(14.dp))
                 .clip(RoundedCornerShape(14.dp))
         ) {
-            // 3.86.48：菜单底改真毛玻璃（自 3.86.39 移植，cheng 已验不透字）
-            // ——网页 .plat-menu 是 backdrop 糊＋rgba(255,255,255,.72) 罩
-            // （深色 rgba(44,44,46,.72)）；画顶部条带图层切片对位再压同值
-            // 罩，图层不可用时回落实底（旧观感）
+            // 3.86.39：菜单底改真毛玻璃——网页 .plat-menu 是 backdrop 糊＋
+            // rgba(255,255,255,.72) 罩（深色 rgba(44,44,46,.72)）；画顶部条带
+            // 图层切片对位再压同值罩，图层不可用时回落实底（旧观感）
             val topLayer = st.homeLayerTop
             if (topLayer != null && Build.VERSION.SDK_INT >= 31) {
                 var mWinPos by remember { mutableStateOf(Offset.Zero) }
@@ -1203,9 +1211,14 @@ fun HomePlatMenu(onSelect: (String) -> Unit, onDismiss: () -> Unit) {
                     Modifier.matchParentSize()
                         .onGloballyPositioned { mWinPos = it.positionInWindow() }
                         .drawWithContent {
+                            // 3.86.40：同 Dock 切片——锚点用视图窗口实测原点，
+                            // rect（内容框坐标）与 mWinPos（窗口坐标）混用会
+                            // 让菜单糊图整体上移约 28dp，rect 只作首帧回落
                             translate(
-                                left = (st.rectLeftPx - mWinPos.x),
-                                top = (st.rectTopPx - mWinPos.y)
+                                left = ((if (st.homeWinHeightPx > 0)
+                                    st.homeWinLeftPx else st.rectLeftPx) - mWinPos.x),
+                                top = ((if (st.homeWinHeightPx > 0)
+                                    st.homeWinTopPx else st.rectTopPx) - mWinPos.y)
                             ) {
                                 scale(2f, 2f, Offset.Zero) { drawLayer(topLayer) }
                             }
@@ -1245,7 +1258,8 @@ fun HomePlatMenu(onSelect: (String) -> Unit, onDismiss: () -> Unit) {
                         // 网页真相（renderPlatMenu 源码）：尾标是 button 里的
                         // 裸文本节点、根本没套 .plat-src-hint 类（那条 11px/
                         // label-3 的 CSS 是死规则）——它就是按钮正文，与行名
-                        // 同字号同色同字重（3.86.41 定版，随卡片效果一并移植）
+                        // 同字号同色同字重。3.86.39/40 两度照死 CSS 修错，
+                        // cheng 双图实测尾标色 [71,63,55]≈行名而非灰。
                         p.tail,
                         color = if (p.on) Color(0xFFFA2D48) else pal.label,
                         fontSize = 14.sp,
