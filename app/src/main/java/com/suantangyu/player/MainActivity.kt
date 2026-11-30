@@ -909,12 +909,25 @@ class MainActivity : AppCompatActivity() {
         if (st.visibleNow()) {
             // 3.86.11：网页报的 rect 底边会伸出窗口底边外，视图照单全收则
             // LazyColumn 视口跟着出屏、底部留白大半垫在屏外——高截到窗口底
+            // 3.86.41：截的目标从父框高改成窗口高（displayMetrics）——父框在
+            // 他机比物理窗口矮约 28dp（手势栏区不算进内容框），视图截到父框
+            // 底就到不了屏底：Dock 在主视图里贴物理屏底、比主页视图低约
+            // 28dp，主页图层（视图底部条带）盖不住导航栏下半截，栏下文字
+            // 锐利透出（3.86.39/40 两版没修到这一层、实测纹丝不动）。
+            // 视图变长的量记 homeGrownDp，LazyColumn 底部留白同量扣回。
             val parentH = (hv.parent as? View)?.height?.takeIf { it > 0 }
                 ?: resources.displayMetrics.heightPixels
-            val targetH = minOf(
+            val winH = resources.displayMetrics.heightPixels
+            val oldH = minOf(
                 st.rectHeightPx,
                 (parentH - st.rectTopPx).coerceAtLeast(0)
             )
+            val targetH = minOf(
+                st.rectHeightPx,
+                (winH - st.rectTopPx).coerceAtLeast(0)
+            )
+            st.homeGrownDp = (targetH - oldH).coerceAtLeast(0) /
+                resources.displayMetrics.density
             st.viewHeightPx = targetH
             val lp = hv.layoutParams
             if (lp.width != st.rectWidthPx || lp.height != targetH) {

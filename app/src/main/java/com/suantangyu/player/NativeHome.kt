@@ -152,6 +152,9 @@ object NativeHomeStore {
     var homeWinLeftPx by mutableStateOf(0)
     var homeWinTopPx by mutableStateOf(0)
     var homeWinHeightPx by mutableStateOf(0)
+    // 3.86.41：视图改按窗口高截（见 syncHomeView）后比旧父框截法长出的 dp 数——
+    // LazyColumn 视口同量变长，底部留白按此数扣回，滑到底末行位置不动。
+    var homeGrownDp by mutableStateOf(0f)
     // 3.86.39：顶部条带图层（换源菜单的玻璃底；仅菜单打开时录）
     var homeLayerTop by mutableStateOf<GraphicsLayer?>(null)
     // 快照代次：parse 成功即 +1，烘焙以它为触发键之一
@@ -465,7 +468,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
             LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp,
-                    bottom = (157 + if (st.safeBWeb > 0) st.safeBWeb else st.safeBottomDp).dp) // 3.86.12：基数 130->148——cheng 双图实测 App 末行瓷砖→屏底比网页少约 18dp：壳窗口 systemBars bottom 只报约 4dp（手势栏细），浏览器 env(safe-area) 约 22，差额在此补齐
+                    bottom = (157 + (if (st.safeBWeb > 0) st.safeBWeb else st.safeBottomDp) - st.homeGrownDp).dp) // 3.86.12：基数 130->148——cheng 双图实测 App 末行瓷砖→屏底比网页少约 18dp：壳窗口 systemBars bottom 只报约 4dp（手势栏细），浏览器 env(safe-area) 约 22，差额在此补齐。3.86.41：视图按窗口高截长出的量（homeGrownDp）从留白扣回，末行位置不变
             ) {
                 // —— 双卡 ——
                 item(key = "duo") {
@@ -1260,14 +1263,15 @@ fun HomePlatMenu(onSelect: (String) -> Unit, onDismiss: () -> Unit) {
                         fontWeight = if (p.on) FontWeight(700) else FontWeight(500)
                     )
                     androidx.compose.material3.Text(
-                        // 网页实测：选中行尾标跟行名同为主题红（cheng 双图量实）
+                        // 网页真相（renderPlatMenu 源码）：尾标是 button 里的
+                        // 裸文本节点、根本没套 .plat-src-hint 类（那条 11px/
+                        // label-3 的 CSS 是死规则）——它就是按钮正文，与行名
+                        // 同字号同色同字重。3.86.39/40 两度照死 CSS 修错，
+                        // cheng 双图实测尾标色 [71,63,55]≈行名而非灰。
                         p.tail,
-                        color = if (p.on) Color(0xFFFA2D48) else pal.label3,
-                        // 14.5sp：网页 CSS 写 11px，但他机 WebView 字体的汉字
-                        // 墨迹约 1.12em、原生 11sp 只有约 0.84em，双图实测字形
-                        // 高 28 vs 21 文件 px（×1.33）——照实测向网页看齐
-                        // （cheng 2026-11-30 令）。
-                        fontSize = 14.5.sp
+                        color = if (p.on) Color(0xFFFA2D48) else pal.label,
+                        fontSize = 14.sp,
+                        fontWeight = if (p.on) FontWeight(700) else FontWeight(500)
                     )
                 }
             }
