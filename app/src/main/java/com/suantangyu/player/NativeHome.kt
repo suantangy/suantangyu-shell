@@ -701,6 +701,14 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                                     row.sub, color = pal.label2,
                                                     fontSize = 12.sp, maxLines = 1,
                                                     lineHeight = 15.sp,
+                                                    // 3.86.35:同歌名,关内边距 + Trim 让 15 真落
+                                                    style = androidx.compose.ui.text.TextStyle(
+                                                        platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                                                        lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                                                            alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+                                                            trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both
+                                                        )
+                                                    ),
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                             }
@@ -815,7 +823,15 @@ private fun Grid3(count: Int, cell: @Composable (Int) -> Unit) {
 // 约 30px/秒、时长 max(5s, (文宽+60)/30)
 @Composable
 private fun NsNameText(name: String, color: Color) {
-    val style = TextStyle(color = color, fontSize = 14.sp, lineHeight = 17.5.sp)
+    // 3.86.35:关字体内边距 + Trim,行高对齐网页真值 17.5(原带内边距约 19-20,整列在卡里坐得低约 2 截图px)
+    val style = TextStyle(
+        color = color, fontSize = 14.sp, lineHeight = 17.5.sp,
+        platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+        lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+            alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+            trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both
+        )
+    )
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxWidth().clipToBounds()) {
