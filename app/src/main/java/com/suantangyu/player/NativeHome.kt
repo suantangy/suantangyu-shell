@@ -1051,12 +1051,9 @@ private fun HomeGlassCapsule(
             .onGloballyPositioned { capWin = it.positionInWindow() }
             .clip(shape)
             .drawWithContent {
-                translate(
-                    left = (rootWin.x - capWin.x),
-                    top = (rootWin.y + rootHPx - stripPx - capWin.y)
-                ) {
-                    scale(2f, 2f, Offset.Zero) { drawLayer(layer) }
-                }
+                // 3.86.43 二分：先不画图层，只压罩——3.86.42 装后点主页闪退
+                // 且引擎日志无 Java 堆栈，疑同画面内 drawLayer(带糊效果的
+                // 图层)死在原生渲染层；本版验证这一刀切得准不准
                 drawRect(wash, size = size)
             }
     )
