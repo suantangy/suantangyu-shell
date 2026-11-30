@@ -1,7 +1,6 @@
 package com.suantangyu.player
 
 import android.graphics.Bitmap
-import android.os.Build
 import android.util.LruCache
 import android.graphics.BlurMaskFilter
 import android.os.SystemClock
@@ -52,7 +51,6 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,10 +63,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
@@ -76,7 +70,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.graphicsLayer
@@ -295,79 +288,17 @@ private fun DockBackdropSlice(wash: Brush) {
     // 已挂 RenderEffect 模糊+饱和），按窗口坐标对位——不再用烘焙位图/WebView 截图糊
     val homeLayer = if (NativeHomeStore.blurActive()) NativeHomeStore.homeLayer else null
     if (homeLayer != null) {
-        // 3.86.46（cheng 定模型，照网页 backdrop-filter 的分工）：模糊是
-        // 玻璃元素自己的事——主页图层只录清晰原图（3.86.46 起已摘掉挂在
-        // 它上面的模糊/饱和），本元素自备 fxLayer：每帧把自己脚下那块原图
-        // 录进 fxLayer、在自己这层里糊（BlurEffect 75 半分率＝150 设备 px
-        // ＋饱和 1.85，与旧版挂在主页图层上的同值），画回时只盖本元素地盘
-        // （父容器已 clip 圆角），再压 wash 罩。下层不糊、上层各糊各的，
-        // 不再有第二份几何（3.86.42–45 盖层镜像路线就此作废）。
-        // 3.86.47：fxLayer 改与元素严格等大（半分率）、边缘 TileMode.Clamp
-        // ——46 版给 fxLayer 外扩了 150 设备 px 留边防糊边缘衰减，结果外扩
-        // 的一圈画到了元素外头（父 clip 拦不住 GraphicsLayer 的外扩部分）：
-        // 导航栏上方露出一条没压罩的糊带、栏下拖出一层灰白（cheng 14:26
-        // 截图实锤）。等大＋Clamp 后元素外一像素都画不出去，边缘靠钳制
-        // 采样防衰减。
-        val fxLayer = rememberGraphicsLayer()
-        var fxSet by remember { mutableStateOf(false) }
-        SideEffect {
-            if (!fxSet && Build.VERSION.SDK_INT >= 31) {
-                fxSet = true
-                try {
-                    fxLayer.renderEffect = androidx.compose.ui.graphics.BlurEffect(
-                        75f, 75f, TileMode.Clamp
-                    )
-                    val s = 1.85f
-                    fxLayer.colorFilter = ColorFilter.colorMatrix(
-                        ColorMatrix(
-                            floatArrayOf(
-                                0.213f + 0.787f * s, 0.715f - 0.715f * s, 0.072f - 0.072f * s, 0f, 0f,
-                                0.213f - 0.213f * s, 0.715f + 0.285f * s, 0.072f - 0.072f * s, 0f, 0f,
-                                0.213f - 0.213f * s, 0.715f - 0.715f * s, 0.072f + 0.928f * s, 0f, 0f,
-                                0f, 0f, 0f, 1f, 0f
-                            )
-                        )
-                    )
-                } catch (_: Exception) {
-                }
-            }
-        }
         // drawLayer 是 ContentDrawScope 的成员（drawBehind 的 DrawScope 没有），
         // 故这一支走 drawWithContent；本 Box 无子内容，不调 drawContent 无副作用
-        val stripPx = with(LocalDensity.current) { 240.dp.toPx() }
         Box(
             Modifier.fillMaxSize()
                 .onGloballyPositioned { winPos = it.positionInWindow() }
                 .drawWithContent {
-                    // 对位仍用窗口实测坐标（3.86.40 定版）：left0/top0 是主页
-                    // 条带左上角相对本元素左上角的偏移（设备 px）——本元素
-                    // 在窗口中的位置减主页视图在窗口中的位置，只有这一份几何
-                    val left0 = (if (NativeHomeStore.homeWinHeightPx > 0)
-                        NativeHomeStore.homeWinLeftPx
-                    else NativeHomeStore.rectLeftPx) - winPos.x
-                    val top0 = (if (NativeHomeStore.homeWinHeightPx > 0)
-                        NativeHomeStore.homeWinTopPx + NativeHomeStore.homeWinHeightPx
-                    else NativeHomeStore.rectTopPx +
-                        (if (NativeHomeStore.viewHeightPx > 0) NativeHomeStore.viewHeightPx
-                        else NativeHomeStore.rectHeightPx)) - stripPx - winPos.y
-                    val w = size.width
-                    val h = size.height
-                    if (w > 1f && h > 1f) {
-                        try {
-                            // 3.86.47：fxLayer 与元素严格等大，不再外扩留边
-                            val lw = (w / 2f).toInt().coerceAtLeast(1)
-                            val lh = (h / 2f).toInt().coerceAtLeast(1)
-                            fxLayer.record(IntSize(lw, lh)) {
-                                translate(left0 / 2f, top0 / 2f) {
-                                    drawLayer(homeLayer)
-                                }
-                            }
-                            scale(2f, 2f, Offset.Zero) {
-                                drawLayer(fxLayer)
-                            }
-                        } catch (_: Exception) {
-                            // 录层失败：只压 wash（实底玻璃），不画锐利原图
-                        }
+                    translate(
+                        left = (NativeHomeStore.rectLeftPx - winPos.x),
+                        top = (NativeHomeStore.rectTopPx - winPos.y)
+                    ) {
+                        drawLayer(homeLayer)
                     }
                     drawRect(wash, size = size)
                 }
