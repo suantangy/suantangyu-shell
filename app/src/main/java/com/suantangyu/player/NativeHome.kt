@@ -146,6 +146,7 @@ object NativeHomeStore {
     // homeScrollPx＝主页累计滚动量（条目 offset 变化累计，设备 px），
     // homeCaptureScrollPx＝现行底图截取那一刻的滚动量；Dock 切片按两者
     // 之差平移糊图（NativeDockStore.backdropShiftPx），糊实时跟随滚动
+    // 3.86.57：滚动中只平移不重截、停稳立刻重截（见 NativeHomeRoot 收集器）
     var homeScrollPx = 0
     var homeCaptureScrollPx = 0
     // 3.86.48（基线 3.86.37＋移植 3.86.39 已验好的换源卡片效果）：顶部条带
@@ -352,7 +353,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
     }
     val listState = rememberLazyListState()
     // 3.86.55：Dock 玻璃底图（截取位图）的重截触发——滚动停稳截一次、
-    // 快照内容更新截一次（MainActivity 侧有 dirty 门控与节流，不会连截）
+    // 快照内容更新截一次（MainActivity 侧有 dirty 门控与忙碌串行，不会连截）
     LaunchedEffect(listState.isScrollInProgress) {
         if (!listState.isScrollInProgress) st.backdropCaptureRequest?.invoke()
     }
@@ -360,8 +361,12 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
         st.backdropCaptureRequest?.invoke()
     }
     // 3.86.56：滚动位移补偿——以相邻两帧共同可见条目的 offset 变化累计
-    // 滚动量（条目高度不一也准），写 Dock 切片的平移量，糊跟着页面实时
-    // 走；位移超 150px 途中重截一次（与网页糊的规则一致），停稳再截
+    // 滚动量（条目高度不一也准），写 Dock 切片的平移量，糊跟着页面实时走
+    // 3.86.57：滚动中只平移、绝不重截——56 的途中重截要在主线程现画一遍
+    // 主页视图，是甩动掉帧与延迟的源；钳位按条带几何放宽（条带 320dp、
+    // Dock 栈约 140dp：负向 ≤180dp 图不露空、正向 ≤320dp 靠切片拉伸
+    // 补位），长甩动平移不再半路冻住；停稳由上面的停滚触发立刻重截
+    val density = LocalDensity.current
     LaunchedEffect(listState) {
         var prev: Map<Any, Int> = emptyMap()
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.map { it.key to it.offset } }
@@ -373,12 +378,11 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     if (d != 0) {
                         st.homeScrollPx += d
                         if (st.visibleNow()) {
-                            val shift = (st.homeScrollPx - st.homeCaptureScrollPx)
-                                .coerceIn(-260, 340)
-                            NativeDockStore.backdropShiftPx = shift
-                            if (shift > 150 || shift < -150) {
-                                st.backdropCaptureRequest?.invoke()
-                            }
+                            val stripPx = with(density) { 320.dp.toPx() }.toInt()
+                            val negPx = with(density) { 180.dp.toPx() }.toInt()
+                            NativeDockStore.backdropShiftPx =
+                                (st.homeScrollPx - st.homeCaptureScrollPx)
+                                    .coerceIn(-negPx, stripPx)
                         }
                     }
                 }

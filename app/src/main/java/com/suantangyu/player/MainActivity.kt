@@ -995,7 +995,8 @@ class MainActivity : AppCompatActivity() {
      * 视图落定后经 NativeHomeStore.backdropCaptureRequest 与 syncHomeView 调） */
     private fun requestHomeBackdrop() {
         homeBackdropDirty = true
-        uiHandler.postDelayed({ captureHomeBackdrop() }, 90)
+        // 3.86.57：不再延迟 90ms——请求来了立刻截，压掉停稳后的等待
+        uiHandler.post { captureHomeBackdrop() }
     }
 
     /** 3.86.55：主页玻璃底图——截主页视图底部一条（0.25 缩小、与网页截取
@@ -1011,13 +1012,13 @@ class MainActivity : AppCompatActivity() {
         val hv = homeComposeView ?: return
         if (hv.width <= 0 || hv.height <= 0) return
         if (!homeBackdropDirty) return
-        val now = SystemClock.uptimeMillis()
-        if (now - lastHomeBackdropAt < 150) {
-            uiHandler.postDelayed({ captureHomeBackdrop() }, 160)
+        // 3.86.57：删 150ms 最小间隔节流——滚动中已无重截请求、风暴源
+        // 没了，它只会拖慢停稳那张；正截着时 50ms 后补一枪，不吞请求
+        if (homeBackdropBusy) {
+            uiHandler.postDelayed({ captureHomeBackdrop() }, 50)
             return
         }
-        if (homeBackdropBusy) return
-        lastHomeBackdropAt = now
+        lastHomeBackdropAt = SystemClock.uptimeMillis()
         homeBackdropBusy = true
         homeBackdropDirty = false
         try {
@@ -1053,7 +1054,10 @@ class MainActivity : AppCompatActivity() {
                             NativeDockStore.backdropShiftPx =
                                 (NativeHomeStore.homeScrollPx -
                                     NativeHomeStore.homeCaptureScrollPx)
-                                    .coerceIn(-260, 340)
+                                    .coerceIn(
+                                        -(stripPx - (140 * resources.displayMetrics.density).toInt()),
+                                        stripPx
+                                    )
                             homeBackdropActive = true
                         }
                     }
