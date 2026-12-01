@@ -1353,7 +1353,9 @@ private fun HomePlatCapsule(
         Modifier
             .offset(
                 x = with(density) { st.platRectL.toDp() },
-                y = with(density) { st.platRectT.toDp() }
+                // content center 70.1 -> 69.6dp to match the web
+                // (cheng, 2026-12-01 paired-screenshot measurement)
+                y = with(density) { st.platRectT.toDp() } - 0.5.dp
             )
             .size(
                 with(density) { st.platRectW.toDp() },
