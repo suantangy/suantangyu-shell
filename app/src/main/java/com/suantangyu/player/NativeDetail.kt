@@ -464,10 +464,14 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                                 }
                                 if (engaged) {
                                     val d = maxOf(0f, dy)
-                                    dragA.snapTo(d)
-                                    ratioA.snapTo(
-                                        maxOf(0.28f, 1f - d / viewHpx)
-                                    )
+                                    // snapTo 是外部 suspend 函数,awaitEachGesture 的
+                                    // 受限作用域里不能直接调——走页面自己的协程作用域
+                                    scope.launch {
+                                        dragA.snapTo(d)
+                                        ratioA.snapTo(
+                                            maxOf(0.28f, 1f - d / viewHpx)
+                                        )
+                                    }
                                 }
                             }
                             if (engaged) {
