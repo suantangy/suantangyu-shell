@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -667,19 +668,18 @@ private fun DetailHero(
                 oy = cy + (oy - cy) * 1.02f
                 dw *= 1.02f
                 dh *= 1.02f
-                val sx0 = ((0f - ox) / dw * iw).toInt().coerceIn(0, bmp.width - 1)
-                val sy0 = ((0f - oy) / dh * ih).toInt().coerceIn(0, bmp.height - 1)
-                val sx1 = ((w - ox) / dw * iw).toInt().coerceIn(sx0 + 1, bmp.width)
-                val sy1 = ((h - oy) / dh * ih).toInt().coerceIn(sy0 + 1, bmp.height)
                 val img = bmp.asImageBitmap()
                 val cf = ColorFilter.colorMatrix(satBrightMatrix(1.04f, 0.94f))
                 fun drawSlice(top: Float, bottom: Float, a: Float) {
                     if (a <= 0.001f) return
                     clipRect(0f, top, w, bottom) {
+                        // 3.87.5：源必须是整幅图 → 目标是整幅显示框。
+                        // 3.87.3 把「可见窗」当源、整幅框当目标，横向
+                        // 多拉了约 13%、封面变形（cheng 量图实锤）
                         drawImage(
                             image = img,
-                            srcOffset = IntOffset(sx0, sy0),
-                            srcSize = IntSize(sx1 - sx0, sy1 - sy0),
+                            srcOffset = IntOffset(0, 0),
+                            srcSize = IntSize(bmp.width, bmp.height),
                             dstOffset = IntOffset(ox.toInt(), oy.toInt()),
                             dstSize = IntSize(dw.toInt(), dh.toInt()),
                             alpha = a,
@@ -815,6 +815,9 @@ private fun DetailHero(
                 val playPressed by playSrc.collectIsPressedAsState()
                 Box(
                     Modifier
+                        // 网页 min-width:260px——3.87.0 注释写了、代码漏了，
+                        // 实测按钮只有 224dp（网页 259dp），整行都跟着偏
+                        .widthIn(min = 260.dp)
                         .height(46.dp)
                         .graphicsLayer {
                             scaleX = if (playPressed) 0.95f else 1f
