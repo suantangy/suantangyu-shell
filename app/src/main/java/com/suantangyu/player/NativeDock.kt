@@ -341,6 +341,13 @@ private fun dockWash(shown: Boolean, dark: Boolean): Brush {
     }
 }
 
+/** 3.86.59: tab-bar-only wash. Light = flat white 0.85 (cheng: as solid as the
+ * mini bar, no gradient). Dark keeps the existing dockWash(false) value. */
+private fun dockWashTab(dark: Boolean): Brush {
+    return if (dark) dockWash(false, dark)
+    else Brush.verticalGradient(listOf(Color.White.copy(0.85f), Color.White.copy(0.85f)))
+}
+
 private class DockParticle(
     val startX: Float, val endX: Float, val y0: Float, val dy: Float,
     val durMs: Long, val s0: Float, val bornAt: Long
@@ -861,7 +868,7 @@ private fun DockTabBar(
             Modifier.fillMaxSize().dockGlass(shape, dark, shown = false, bg = !hasBd)
         }
         Box(inner.clip(shape)) {
-            if (hasBd) DockBackdropSlice(dockWash(false, dark))
+            if (hasBd) DockBackdropSlice(dockWashTab(dark))
             if (isNetease) {
                 Box(
                     Modifier.fillMaxWidth().height(0.5.dp).align(Alignment.TopCenter)
