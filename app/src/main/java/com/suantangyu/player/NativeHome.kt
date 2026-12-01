@@ -1321,7 +1321,9 @@ fun HomeHeaderNative() {
                 ),
                 modifier = Modifier.offset(
                     x = with(density) { st.titleRectL.toDp() },
-                    y = with(density) { st.titleRectT.toDp() }
+                    // glyph-landing calibration (2026-12-01 measurement):
+                    // native text sat 2.7dp lower in the same rect
+                    y = with(density) { st.titleRectT.toDp() } - 2.7.dp
                 )
             )
         }
@@ -1388,29 +1390,43 @@ private fun HomePlatCapsule(
                 st.menuAnchorW = st.platRectW; st.menuAnchorH = st.platRectH
                 st.platMenuShown = true
             }
-            .padding(start = 8.dp, end = 10.dp),
-        contentAlignment = Alignment.Center
+            .padding(start = 8.dp),
+        contentAlignment = Alignment.CenterStart
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)
         ) {
-            // .plat-dot: 8dp accent disc on a 22% accent ring
-            Box(Modifier.size(12.dp), contentAlignment = Alignment.Center) {
-                Box(
-                    Modifier.size(12.dp)
-                        .clip(RoundedCornerShape(percent = 50))
-                        .background(accent.copy(alpha = 0.22f))
-                )
-                Box(
-                    Modifier.size(8.dp)
-                        .clip(RoundedCornerShape(percent = 50))
-                        .background(accent)
-                )
-            }
+            // .plat-dot: 8dp accent disc; the ring/glow is the web's
+            // box-shadow (0 0 0 2px accent 22% + 0 0 6px accent 35%),
+            // painted behind the disc - takes no layout space, soft edge
+            Box(
+                Modifier.size(8.dp)
+                    .drawBehind {
+                        val paint = android.graphics.Paint().apply {
+                            color = android.graphics.Color.argb(
+                                (0.30f * 255).toInt(),
+                                (accent.red * 255).toInt(),
+                                (accent.green * 255).toInt(),
+                                (accent.blue * 255).toInt()
+                            )
+                            maskFilter = android.graphics.BlurMaskFilter(
+                                3.dp.toPx(),
+                                android.graphics.BlurMaskFilter.Blur.NORMAL
+                            )
+                        }
+                        drawContext.canvas.nativeCanvas.drawCircle(
+                            size.width / 2f, size.height / 2f, 10.dp.toPx(), paint
+                        )
+                    }
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(accent)
+            )
             androidx.compose.material3.Text(
                 text = name,
                 maxLines = 1,
+                // glyph-landing calibration (2026-12-01): sat 0.9dp low
+                modifier = Modifier.offset(y = (-0.9).dp),
                 style = TextStyle(
                     color = pal.label,
                     fontSize = 12.5.sp,
