@@ -165,6 +165,13 @@ object NativeHomeStore {
         enabled && NativeDockStore.page == "home" && !NativeDockStore.detail &&
             rectWidthPx > 0 && rectHeightPx > 0
 
+    // 3.87.12：标题行的门——不再看 detail 标记。标题自 3.87.12 起画在
+    // 主页视图里（详情视图之下），详情打开时由详情整层物理盖住、滑开
+    // 自然露出；visibleNow 的 detail 条款只留给图层录制等内部逻辑
+    fun headerNow(): Boolean =
+        enabled && NativeDockStore.page == "home" &&
+            rectWidthPx > 0 && rectHeightPx > 0
+
     fun blurActive(): Boolean =
         visibleNow() && homeLayer != null && Build.VERSION.SDK_INT >= 31
 
@@ -1297,7 +1304,7 @@ private fun platAccentOf(plat: String): Color = when (plat) {
 @Composable
 fun HomeHeaderNative() {
     val st = NativeHomeStore
-    if (!st.hdrNative || !st.visibleNow()) return
+    if (!st.hdrNative || !st.headerNow()) return
     val pal = remember(st.dark) { HomePal(st.dark) }
     val density = LocalDensity.current
     Box(Modifier.fillMaxSize()) {
@@ -1320,10 +1327,10 @@ fun HomeHeaderNative() {
                     )
                 ),
                 modifier = Modifier.offset(
-                    x = with(density) { st.titleRectL.toDp() },
+                    x = with(density) { (st.titleRectL - st.rectLeftPx).toDp() },
                     // glyph-landing calibration (2026-12-01 measurement):
                     // native text sat 2.7dp lower in the same rect
-                    y = with(density) { st.titleRectT.toDp() } - 2.7.dp
+                    y = with(density) { (st.titleRectT - st.rectTopPx).toDp() } - 2.7.dp
                 )
             )
         }
@@ -1352,10 +1359,10 @@ private fun HomePlatCapsule(
     Box(
         Modifier
             .offset(
-                x = with(density) { st.platRectL.toDp() },
+                x = with(density) { (st.platRectL - st.rectLeftPx).toDp() },
                 // content center 70.1 -> 69.6dp to match the web
                 // (cheng, 2026-12-01 paired-screenshot measurement)
-                y = with(density) { st.platRectT.toDp() } - 0.5.dp
+                y = with(density) { (st.platRectT - st.rectTopPx).toDp() } - 0.5.dp
             )
             .size(
                 with(density) { st.platRectW.toDp() },

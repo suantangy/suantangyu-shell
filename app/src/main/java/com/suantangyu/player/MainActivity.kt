@@ -537,6 +537,9 @@ class MainActivity : AppCompatActivity() {
             NativeHomeRoot(
                 onAction = { act, arg -> homeAction(act, arg) }
             )
+            // 3.87.12：标题行搬回主页层（详情视图之下）——cheng 定：标题
+            // 本就该固定在主页层、由详情页整层盖住，不再靠开关抢藏
+            HomeHeaderNative()
         }
         addContentView(homeCv, ViewGroup.LayoutParams(1, 1))
         homeComposeView = homeCv
@@ -562,7 +565,6 @@ class MainActivity : AppCompatActivity() {
         val cv = ComposeView(this)
         cv.visibility = View.GONE
         cv.setContent {
-            HomeHeaderNative()
             if (NativeHomeStore.platMenuShown && NativeDockStore.page == "home") {
                 HomePlatMenu(
                     onSelect = { id ->
