@@ -132,6 +132,14 @@ object NativeHomeStore {
     var platRectW by mutableStateOf(0)
     var platRectH by mutableStateOf(0)
     var platMenuShown by mutableStateOf(false)
+    // 3.86.64: native header row (1_191 snapshot) - title rect/text and the
+    // flag that the web hid its own header (shell draws only then)
+    var titleRectL by mutableStateOf(0)
+    var titleRectT by mutableStateOf(0)
+    var titleRectW by mutableStateOf(0)
+    var titleRectH by mutableStateOf(0)
+    var titleText by mutableStateOf("现在就听")
+    var hdrNative by mutableStateOf(false)
     // 3.86.2 ⑦：底部安全区（dp），MainActivity 随 insets 灌入，与注入网页的值同源
     var safeBottomDp by mutableStateOf(0)
     // 3.86.3：网页实算 --safe-b（快照 safeB，CSS px）——底距公式优先用它
@@ -185,6 +193,14 @@ object NativeHomeStore {
                 platRectL = prc.optInt(0); platRectT = prc.optInt(1)
                 platRectW = prc.optInt(2); platRectH = prc.optInt(3)
             }
+            val trc = o.optJSONArray("titleRect")
+            if (trc != null && trc.length() == 4) {
+                titleRectL = trc.optInt(0); titleRectT = trc.optInt(1)
+                titleRectW = trc.optInt(2); titleRectH = trc.optInt(3)
+            }
+            val ttx = o.optString("titleText", "")
+            if (ttx.isNotEmpty()) titleText = ttx
+            hdrNative = o.optBoolean("hdrNative", false)
             safeBWeb = o.optDouble("safeB", 0.0).toInt()
             val duo = o.optJSONObject("duo")
             if (duo != null) {
@@ -1263,6 +1279,172 @@ private fun HotRow(
  * 行：站名 14/500 左、尾标与行名同字号同色同字重右；当前站粉字 700＋8% 粉底、行圆角 10）。
  * 锚点＝网页胶囊 rect（快照 platRect，设备 px），菜单在其下 6dp、右缘与胶囊齐。
  */
+
+/** Platform accent colors for the capsule, from the web syncPlatBtn map. */
+private fun platAccentOf(plat: String): Color = when (plat) {
+    "qq" -> Color(0xFF31C27C)
+    "netease" -> Color(0xFFEC4141)
+    "kuwo" -> Color(0xFFFF6A00)
+    "kugou" -> Color(0xFF2CA2F9)
+    "migu" -> Color(0xFFED4141)
+    else -> Color(0xFF8E8E93)
+}
+
+/** 3.86.64: the home header row drawn natively (pairs with web 1_191).
+ * Geometry is the page's own measured rects (titleRect/platRect, device
+ * px = window px in this layout); styling copied from .header h1 and
+ * .plat-btn. Drawn in the main overlay, under the plat menu and Dock. */
+@Composable
+fun HomeHeaderNative() {
+    val st = NativeHomeStore
+    if (!st.hdrNative || !st.visibleNow()) return
+    val pal = remember(st.dark) { HomePal(st.dark) }
+    val density = LocalDensity.current
+    Box(Modifier.fillMaxSize()) {
+        if (st.titleRectW > 0) {
+            androidx.compose.material3.Text(
+                text = st.titleText,
+                maxLines = 1,
+                style = TextStyle(
+                    color = pal.label,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.W800,
+                    letterSpacing = (-1.04).sp,
+                    lineHeight = 29.9.sp,
+                    platformStyle = androidx.compose.ui.text.PlatformTextStyle(
+                        includeFontPadding = false
+                    ),
+                    lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                        alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+                        trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both
+                    )
+                ),
+                modifier = Modifier.offset(
+                    x = with(density) { st.titleRectL.toDp() },
+                    y = with(density) { st.titleRectT.toDp() }
+                )
+            )
+        }
+        if (st.platRectW > 0) {
+            HomePlatCapsule(st, pal, density)
+        }
+    }
+}
+
+@Composable
+private fun HomePlatCapsule(
+    st: NativeHomeStore, pal: HomePal, density: androidx.compose.ui.unit.Density
+) {
+    val accent = platAccentOf(st.plat)
+    val name = st.plats.firstOrNull { it.on }?.name
+        ?: st.plats.firstOrNull { it.id == st.plat }?.name ?: "QQ"
+    val interaction = remember {
+        androidx.compose.foundation.interaction.MutableInteractionSource()
+    }
+    val pressed by interaction.collectIsPressedAsState()
+    val caretRot by animateFloatAsState(
+        targetValue = if (st.platMenuShown) 180f else 0f,
+        animationSpec = androidx.compose.animation.core.tween(220),
+        label = "platCaret"
+    )
+    Box(
+        Modifier
+            .offset(
+                x = with(density) { st.platRectL.toDp() },
+                y = with(density) { st.platRectT.toDp() }
+            )
+            .size(
+                with(density) { st.platRectW.toDp() },
+                with(density) { st.platRectH.toDp() }
+            )
+            .graphicsLayer {
+                scaleX = if (pressed) 0.94f else 1f
+                scaleY = if (pressed) 0.94f else 1f
+                alpha = if (pressed) 0.92f else 1f
+            }
+            .homeShadow(999f, 2f, 10f, 0.06f)
+            .clip(RoundedCornerShape(percent = 50))
+            .background(
+                if (st.dark) Brush.verticalGradient(
+                    listOf(
+                        Color(44, 44, 46).copy(alpha = 0.85f),
+                        Color(28, 28, 30).copy(alpha = 0.72f)
+                    )
+                ) else Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.72f),
+                        Color.White.copy(alpha = 0.48f)
+                    )
+                )
+            )
+            .border(
+                0.5.dp,
+                if (st.dark) Color.White.copy(alpha = 0.12f)
+                else Color.White.copy(alpha = 0.55f),
+                RoundedCornerShape(percent = 50)
+            )
+            .clickable(interactionSource = interaction, indication = null) {
+                st.menuAnchorL = st.platRectL; st.menuAnchorT = st.platRectT
+                st.menuAnchorW = st.platRectW; st.menuAnchorH = st.platRectH
+                st.platMenuShown = true
+            }
+            .padding(start = 8.dp, end = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)
+        ) {
+            // .plat-dot: 8dp accent disc on a 22% accent ring
+            Box(Modifier.size(12.dp), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.size(12.dp)
+                        .clip(RoundedCornerShape(percent = 50))
+                        .background(accent.copy(alpha = 0.22f))
+                )
+                Box(
+                    Modifier.size(8.dp)
+                        .clip(RoundedCornerShape(percent = 50))
+                        .background(accent)
+                )
+            }
+            androidx.compose.material3.Text(
+                text = name,
+                maxLines = 1,
+                style = TextStyle(
+                    color = pal.label,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight(650),
+                    letterSpacing = (-0.125).sp,
+                    lineHeight = 12.5.sp,
+                    platformStyle = androidx.compose.ui.text.PlatformTextStyle(
+                        includeFontPadding = false
+                    ),
+                    lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                        alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+                        trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both
+                    )
+                )
+            )
+            // .plat-caret: CSS triangle 7 x 4.5dp in the accent color,
+            // rotates 180 when the menu is open
+            Box(
+                Modifier.size(width = 7.dp, height = 4.5.dp)
+                    .graphicsLayer { rotationZ = caretRot }
+                    .drawBehind {
+                        val path = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(0f, 0f)
+                            lineTo(size.width, 0f)
+                            lineTo(size.width / 2f, size.height)
+                            close()
+                        }
+                        drawPath(path, accent.copy(alpha = 0.85f))
+                    }
+            )
+        }
+    }
+}
+
 @Composable
 fun HomePlatMenu(onSelect: (String) -> Unit, onDismiss: () -> Unit) {
     val st = NativeHomeStore

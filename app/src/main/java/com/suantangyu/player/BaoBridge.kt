@@ -487,6 +487,12 @@ class BaoBridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun hasNativeHome(): Boolean = true
 
+    /** 1_191/3.86.64: shell draws the home header row (title + plat
+     * capsule) natively; the page hides its own copies only when this
+     * method exists (old shells keep the web header) */
+    @JavascriptInterface
+    fun hasNativeHomeHeader(): Boolean = true
+
     /** 3.86.0：网页推主页快照（1_184 __aqHomePush 发起） */
     @JavascriptInterface
     fun postHomeState(json: String) {

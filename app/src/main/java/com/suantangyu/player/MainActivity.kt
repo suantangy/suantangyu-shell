@@ -539,6 +539,7 @@ class MainActivity : AppCompatActivity() {
         val cv = ComposeView(this)
         cv.visibility = View.GONE
         cv.setContent {
+            HomeHeaderNative()
             if (NativeHomeStore.platMenuShown && NativeDockStore.page == "home") {
                 HomePlatMenu(
                     onSelect = { id ->
