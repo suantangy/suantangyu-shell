@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TileMode
@@ -78,7 +79,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import kotlin.math.max
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -432,7 +435,7 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                     }
                     .background(Color(0xFF0C0C0E))
             ) {
-                val wallBmp = CoverBitmap(st.cover)
+                val wallBmp = CoverBitmap(st.cover, full = true)
                 if (wallBmp != null && Build.VERSION.SDK_INT >= 31) {
                     Box(Modifier.fillMaxSize().clipToBounds()) {
                         Box(
@@ -635,45 +638,75 @@ private fun DetailHero(
         Modifier
             .fillMaxWidth()
             .height(heroH)
+            // 网页 .detail-hero 是 overflow:hidden：封面 scale(1.02) 的
+            // 外溢必须裁掉——3.87.2 实测底部漏出一条未渐隐的亮蓝线
+            .clipToBounds()
     ) {
-        val bmp = CoverBitmap(st.cover)
+        val bmp = CoverBitmap(st.cover, full = true)
         if (bmp != null) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .drawWithContent {
-                        drawContent()
-                        // hero 封面 mask：42% 前全清，其后渐隐到全透明（融进墙）
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0f to Color.Black.copy(alpha = 1f),
-                                    0.42f to Color.Black.copy(alpha = 1f),
-                                    0.62f to Color.Black.copy(alpha = 0.78f),
-                                    0.80f to Color.Black.copy(alpha = 0.35f),
-                                    0.92f to Color.Black.copy(alpha = 0.08f),
-                                    1f to Color.Black.copy(alpha = 0f)
-                                )
-                            ),
-                            blendMode = BlendMode.DstIn
+            // 3.87.3：封面渐隐不用 BlendMode.DstIn——3.87.0-3.87.2 实测
+            // 渐隐区里墙透不上来、整片压成黑带（播放全部按钮周围发黑，
+            // Melon/综艺两张封面同病、与内容无关，亮度线性滑到纯黑）。
+            // 改分带 alpha 直画：42% 前整幅 α=1，其后 36 带按网页 mask
+            // 断点插值递减，普通 SrcOver 合成，墙自然透出、无混合模式。
+            Canvas(Modifier.fillMaxSize()) {
+                val iw = bmp.width.toFloat()
+                val ih = bmp.height.toFloat()
+                val w = size.width
+                val h = size.height
+                // object-fit: cover + object-position center 28%
+                val s0 = max(w / iw, h / ih)
+                var dw = iw * s0
+                var dh = ih * s0
+                var ox = (w - dw) * 0.5f
+                var oy = (h - dh) * 0.28f
+                // transform: scale(1.02)，transform-origin center 28%
+                val cx = w * 0.5f
+                val cy = h * 0.28f
+                ox = cx + (ox - cx) * 1.02f
+                oy = cy + (oy - cy) * 1.02f
+                dw *= 1.02f
+                dh *= 1.02f
+                val sx0 = ((0f - ox) / dw * iw).toInt().coerceIn(0, bmp.width - 1)
+                val sy0 = ((0f - oy) / dh * ih).toInt().coerceIn(0, bmp.height - 1)
+                val sx1 = ((w - ox) / dw * iw).toInt().coerceIn(sx0 + 1, bmp.width)
+                val sy1 = ((h - oy) / dh * ih).toInt().coerceIn(sy0 + 1, bmp.height)
+                val img = bmp.asImageBitmap()
+                val cf = ColorFilter.colorMatrix(satBrightMatrix(1.04f, 0.94f))
+                fun drawSlice(top: Float, bottom: Float, a: Float) {
+                    if (a <= 0.001f) return
+                    clipRect(0f, top, w, bottom) {
+                        drawImage(
+                            image = img,
+                            srcOffset = IntOffset(sx0, sy0),
+                            srcSize = IntSize(sx1 - sx0, sy1 - sy0),
+                            dstOffset = IntOffset(ox.toInt(), oy.toInt()),
+                            dstSize = IntSize(dw.toInt(), dh.toInt()),
+                            alpha = a,
+                            colorFilter = cf,
+                            filterQuality = FilterQuality.High
                         )
                     }
-            ) {
-                Image(
-                    bitmap = bmp.asImageBitmap(),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            scaleX = 1.02f
-                            scaleY = 1.02f
-                        },
-                    contentScale = ContentScale.Crop,
-                    alignment = BiasAlignment(0f, -0.44f),
-                    colorFilter = ColorFilter.colorMatrix(
-                        satBrightMatrix(1.04f, 0.94f)
-                    )
+                }
+                drawSlice(0f, h * 0.42f, 1f)
+                val stops = listOf(
+                    0.42f to 1f, 0.62f to 0.78f, 0.80f to 0.35f,
+                    0.92f to 0.08f, 1f to 0f
                 )
+                fun maskAt(f: Float): Float {
+                    for (i in 0 until stops.size - 1) {
+                        val (x0, a0) = stops[i]
+                        val (x1, a1) = stops[i + 1]
+                        if (f <= x1) return a0 + (a1 - a0) * (f - x0) / (x1 - x0)
+                    }
+                    return 0f
+                }
+                val bands = 36
+                for (i in 0 until bands) {
+                    val f0 = 0.42f + 0.58f * i / bands
+                    val f1 = 0.42f + 0.58f * (i + 1) / bands
+                    drawSlice(h * f0, h * f1, maskAt((f0 + f1) / 2f))
+                }
             }
         }
         // veil：顶部压暗渐变

@@ -122,6 +122,32 @@ object CoverCache {
         return bmp
     }
 
+    /** 全分辨率版(3.87.3):load() 的 inSampleSize=2 是给小图省内存的,
+     * 详情页 hero/墙要铺满整屏、半分辨率拉伸出发糊发毛(cheng 报背景
+     * 不丝滑,实测清晰度差一倍)。键加 |full 后缀独立缓存,只给大图用 */
+    suspend fun loadFull(url: String): Bitmap? {
+        if (url.isEmpty() || !url.startsWith("http")) return null
+        val key = "$url|full"
+        cache.get(key)?.let { return it }
+        val bmp = withContext(Dispatchers.IO) {
+            try {
+                val conn = URL(url).openConnection() as HttpURLConnection
+                conn.connectTimeout = 6000
+                conn.readTimeout = 6000
+                conn.instanceFollowRedirects = true
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36")
+                conn.inputStream.use { ins ->
+                    val bytes = ins.readBytes()
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                }
+            } catch (e: Exception) {
+                null
+            }
+        }
+        if (bmp != null) cache.put(key, bmp)
+        return bmp
+    }
+
     /** 低清版(24px):给播放页氛围底当模糊源,键加 |tiny 后缀独立缓存 */
     suspend fun loadTiny(url: String): Bitmap? {
         if (url.isEmpty() || !url.startsWith("http")) return null
@@ -233,10 +259,16 @@ object CoverCache {
 
 /** 封面 Bitmap 助手(队列/播放页共用;tiny=低清版,blurred=强模糊版) */
 @Composable
-fun CoverBitmap(url: String, tiny: Boolean = false, blurred: Boolean = false): Bitmap? {
+fun CoverBitmap(
+    url: String,
+    tiny: Boolean = false,
+    blurred: Boolean = false,
+    full: Boolean = false
+): Bitmap? {
     val key = when {
         blurred -> "$url|blur"
         tiny -> "$url|tiny"
+        full -> "$url|full"
         else -> url
     }
     var bmp by remember(key) { mutableStateOf(CoverCache.get(key)) }
@@ -245,6 +277,7 @@ fun CoverBitmap(url: String, tiny: Boolean = false, blurred: Boolean = false): B
             bmp = when {
                 blurred -> CoverCache.loadBlurred(url)
                 tiny -> CoverCache.loadTiny(url)
+                full -> CoverCache.loadFull(url)
                 else -> CoverCache.load(url)
             }
         }
