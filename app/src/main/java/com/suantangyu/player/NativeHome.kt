@@ -330,8 +330,14 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
         if (!layerFxSet && Build.VERSION.SDK_INT >= 31) {
             layerFxSet = true
             try {
+                // 3.86.60: Decal->Clamp. Decal fades the blur to transparent
+                // within one radius of the layer's edges; the tab bar sits
+                // ~14dp from the bottom edge (radius ~43dp), so its blur was
+                // semi-transparent and the sharp page ghosted through, while
+                // the mini bar (74dp+ up) got the full opaque blur. Clamp
+                // keeps the blur opaque to the edge, like backdrop-filter.
                 layer.renderEffect = androidx.compose.ui.graphics.BlurEffect(
-                    75f, 75f, TileMode.Decal
+                    75f, 75f, TileMode.Clamp
                 )
                 val s = 1.85f
                 layer.colorFilter = ColorFilter.colorMatrix(
