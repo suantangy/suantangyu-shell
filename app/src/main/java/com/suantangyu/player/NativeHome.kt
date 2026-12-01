@@ -1407,18 +1407,18 @@ private fun HomePlatCapsule(
                     .drawBehind {
                         val paint = android.graphics.Paint().apply {
                             color = android.graphics.Color.argb(
-                                (0.30f * 255).toInt(),
+                                (0.22f * 255).toInt(),
                                 (accent.red * 255).toInt(),
                                 (accent.green * 255).toInt(),
                                 (accent.blue * 255).toInt()
                             )
                             maskFilter = android.graphics.BlurMaskFilter(
-                                3.dp.toPx(),
+                                1.2.dp.toPx(),
                                 android.graphics.BlurMaskFilter.Blur.NORMAL
                             )
                         }
                         drawContext.canvas.nativeCanvas.drawCircle(
-                            size.width / 2f, size.height / 2f, 10.dp.toPx(), paint
+                            size.width / 2f, size.height / 2f, 6.dp.toPx(), paint
                         )
                     }
                     .clip(RoundedCornerShape(percent = 50))
@@ -1427,8 +1427,9 @@ private fun HomePlatCapsule(
             androidx.compose.material3.Text(
                 text = name,
                 maxLines = 1,
-                // glyph-landing calibration (2026-12-01): sat 0.9dp low
-                modifier = Modifier.offset(y = (-0.9).dp),
+                // glyph-landing calibration (2026-12-01): -0.4dp net
+                // (with the capsule's -0.5dp shift; -0.9 overshot)
+                modifier = Modifier.offset(y = (-0.4).dp),
                 style = TextStyle(
                     color = pal.label,
                     fontSize = 12.5.sp,
