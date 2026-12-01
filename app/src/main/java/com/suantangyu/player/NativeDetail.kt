@@ -647,7 +647,7 @@ private fun DetailHero(
             // 3.87.3：封面渐隐不用 BlendMode.DstIn——3.87.0-3.87.2 实测
             // 渐隐区里墙透不上来、整片压成黑带（播放全部按钮周围发黑，
             // Melon/综艺两张封面同病、与内容无关，亮度线性滑到纯黑）。
-            // 改分带 alpha 直画：42% 前整幅 α=1，其后 36 带按网页 mask
+            // 改分带 alpha 直画：42% 前整幅 α=1，其后 288 带按网页 mask
             // 断点插值递减，普通 SrcOver 合成，墙自然透出、无混合模式。
             Canvas(Modifier.fillMaxSize()) {
                 val iw = bmp.width.toFloat()
@@ -701,7 +701,7 @@ private fun DetailHero(
                     }
                     return 0f
                 }
-                val bands = 36
+                val bands = 288
                 for (i in 0 until bands) {
                     val f0 = 0.42f + 0.58f * i / bands
                     val f1 = 0.42f + 0.58f * (i + 1) / bands
