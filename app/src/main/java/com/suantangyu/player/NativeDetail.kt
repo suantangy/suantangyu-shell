@@ -209,7 +209,8 @@ private fun satBrightMatrix(s: Float, b: Float): ColorMatrix {
 
 private fun detailTextStyle(
     color: Color, size: Float, weight: FontWeight, lineHeight: Float,
-    letterSpacing: Float = 0f, align: TextAlign = TextAlign.Start
+    letterSpacing: Float = 0f, align: TextAlign = TextAlign.Start,
+    trimBoth: Boolean = true
 ): TextStyle = TextStyle(
     color = color,
     fontSize = size.sp,
@@ -220,7 +221,13 @@ private fun detailTextStyle(
     platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
     lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
         alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
-        trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both
+        // hero 三行文字网页写死 line-height（CSS 半行距、整盒高=line-height）：
+        // Trim.Both 会把行盒削成字体自然高、整摞文字下沉（标题实测低 3.1dp）
+        trim = if (trimBoth) {
+            androidx.compose.ui.text.style.LineHeightStyle.Trim.Both
+        } else {
+            androidx.compose.ui.text.style.LineHeightStyle.Trim.None
+        }
     )
 )
 
@@ -755,7 +762,8 @@ private fun DetailHero(
                 text = st.title,
                 style = detailTextStyle(
                     Color.White, 22f, FontWeight.W700, 29.04f,
-                    letterSpacing = -0.2f, align = TextAlign.Center
+                    letterSpacing = -0.2f, align = TextAlign.Center,
+                    trimBoth = false
                 ),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -766,7 +774,7 @@ private fun DetailHero(
                     text = st.sub,
                     style = detailTextStyle(
                         Color.White.copy(alpha = 0.78f), 13f, FontWeight.Normal,
-                        18.2f, align = TextAlign.Center
+                        18.2f, align = TextAlign.Center, trimBoth = false
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -778,7 +786,7 @@ private fun DetailHero(
                     text = st.desc,
                     style = detailTextStyle(
                         Color.White.copy(alpha = 0.52f), 12f, FontWeight.Normal,
-                        18.6f, align = TextAlign.Center
+                        18.6f, align = TextAlign.Center, trimBoth = false
                     ),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -949,33 +957,42 @@ private fun DetailSongRow(
                 modifier = Modifier.padding(top = 3.dp)
             )
         }
-        if (song.durSec > 0) {
+        // 网页 .detail-song-side：margin-left 4、内部 gap 0——时长盒
+        // min-width 36＋左右 padding 4（文字右缘离盒右 4），红心钮 36 贴着。
+        // 3.87.0 把时长和红心当行内两个并列项、中间吃了一道 12dp 行间隙，
+        // 时长→红心实测 23.7dp、网页约 12dp
+        Row(
+            Modifier.padding(start = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             androidx.compose.material3.Text(
-                text = "%d:%02d".format(song.durSec / 60, song.durSec % 60),
+                text = if (song.durSec > 0) {
+                    "%d:%02d".format(song.durSec / 60, song.durSec % 60)
+                } else "",
                 style = detailTextStyle(durColor, 12f, FontWeight.Normal, 16f),
                 textAlign = TextAlign.End,
-                modifier = Modifier.width(36.dp)
+                modifier = Modifier.width(36.dp).padding(horizontal = 4.dp)
             )
-        }
-        Box(
-            Modifier
-                .size(36.dp)
-                .pointerInput(index) {
-                    detectTapGestures(
-                        onPress = {
-                            lastHeartAt = System.currentTimeMillis()
-                            tryAwaitRelease()
-                        },
-                        onTap = { onAction("rowLike", index.toString()) }
-                    )
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            DetailHeart(
-                20.dp,
-                if (song.liked) accent else Color.White.copy(alpha = 0.42f),
-                filled = song.liked, strokeW = 2.15f
-            )
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .pointerInput(index) {
+                        detectTapGestures(
+                            onPress = {
+                                lastHeartAt = System.currentTimeMillis()
+                                tryAwaitRelease()
+                            },
+                            onTap = { onAction("rowLike", index.toString()) }
+                        )
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                DetailHeart(
+                    20.dp,
+                    if (song.liked) accent else Color.White.copy(alpha = 0.42f),
+                    filled = song.liked, strokeW = 2.15f
+                )
+            }
         }
     }
 }
