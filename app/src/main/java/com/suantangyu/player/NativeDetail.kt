@@ -111,14 +111,41 @@ object NativeDetailStore {
     var rootShown by mutableStateOf(false)
     var onHidden: (() -> Unit)? = null
 
+    // 3.87.1 世代锁（与网页 1_193 的 seq/openTs 对应）：已应用会话的
+    // 身份键（oid，空则标题）与打开墙钟时刻。换身份的快照只有打开
+    // 时刻更新才收，旧榜单的迟到快照整份丢弃（3.87.0 实测：打开
+    // 综艺新歌榜后页面在综艺/Melon 两榜间按 3 秒周期横跳）
+    private var appliedKey = ""
+    private var appliedOts = 0L
+    private var appliedOpen = false
+
     fun blurActive(): Boolean =
         rootShown && detailLayer != null && Build.VERSION.SDK_INT >= 31
 
     fun parse(json: String) {
         try {
             val o = JSONObject(json)
-            open = o.optBoolean("open", false)
-            title = o.optString("title", "")
+            val nOpen = o.optBoolean("open", false)
+            val nTitle = o.optString("title", "")
+            val nOid = o.optString("oid", "")
+            val nOts = o.optLong("ots", 0L)
+            val nKey = nOid.ifEmpty { nTitle }
+            // 世代锁裁决（先于一切字段写入）：以打开墙钟时刻 ots 为序，
+            // 旧会话的快照整份丢弃；同会话更新（ots 相等、身份相同）放行
+            if (nOts < appliedOts) return
+            if (nOpen) {
+                if (nOts == appliedOts && nKey != appliedKey) return
+                if (!appliedOpen && appliedOts != 0L && nOts == appliedOts) return
+                appliedKey = nKey
+                appliedOts = nOts
+                appliedOpen = true
+            } else {
+                if (nOts == appliedOts && appliedOpen && nKey != appliedKey) return
+                appliedOpen = false
+                if (nOts > appliedOts) appliedOts = nOts
+            }
+            open = nOpen
+            title = nTitle
             sub = o.optString("sub", "")
             desc = o.optString("desc", "")
             cover = o.optString("cover", "")
