@@ -457,7 +457,7 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                                 if (!engaged && !downByButton &&
                                     dy > 12.dp.toPx() &&
                                     listState.firstVisibleItemIndex == 0 &&
-                                    listState.firstVisibleItemScrollOffset <= 4.dp.toPx()
+                                    listState.firstVisibleItemScrollOffset <= 4.dp.roundToPx()
                                 ) {
                                     engaged = true
                                     dragEngaged = true
