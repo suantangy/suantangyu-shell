@@ -105,6 +105,9 @@ object NativeDetailStore {
     var sub by mutableStateOf("")
     var desc by mutableStateOf("")
     var cover by mutableStateOf("")
+    // 1_195/3.87.10：墙专用封面（打开瞬间先到、可是瓷砖图，糊完只剩
+    // 颜色）；cover 只报大图（真封面，未到时为空、大图留空不塞瓷砖）
+    var wallCover by mutableStateOf("")
     var liked by mutableStateOf(false)
     var loaded by mutableStateOf(false)
     var tip by mutableStateOf("")
@@ -154,6 +157,7 @@ object NativeDetailStore {
             sub = o.optString("sub", "")
             desc = o.optString("desc", "")
             cover = o.optString("cover", "")
+            wallCover = o.optString("wallCover", "")
             liked = o.optBoolean("liked", false)
             loaded = o.optBoolean("loaded", false)
             tip = o.optString("tip", "")
@@ -536,7 +540,7 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                     }
                     .background(Color(0xFF0C0C0E))
             ) {
-                val wallBmp = CoverBitmap(st.cover, full = true)
+                val wallBmp = CoverBitmap(st.wallCover.ifEmpty { st.cover }, full = true)
                 if (wallBmp != null && Build.VERSION.SDK_INT >= 31) {
                     Box(Modifier.fillMaxSize().clipToBounds()) {
                         Box(
