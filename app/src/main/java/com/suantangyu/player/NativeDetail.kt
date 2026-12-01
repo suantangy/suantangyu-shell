@@ -42,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
@@ -351,8 +352,11 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                     try { listState.scrollToItem(0) } catch (_: Exception) {}
                 }
             }
-            launch { enterT.animateTo(1f, tween(450, easing = DetailEase)) }
-            launch { enterA.animateTo(1f, tween(360, easing = CssEase)) }
+            // 3.87.2：等一帧再起步——shown 刚翻 true、内容还没画出来时
+            // 就开跑，450ms 的前一段会被合成吃掉、实测可见滑动只剩约
+            // 230ms，发跳不丝滑
+            launch { withFrameNanos { }; enterT.animateTo(1f, tween(450, easing = DetailEase)) }
+            launch { withFrameNanos { }; enterA.animateTo(1f, tween(360, easing = CssEase)) }
         } else if (shown) {
             if (gestureClosing) {
                 shown = false
@@ -389,7 +393,6 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
         val viewH = maxHeight
         val viewHpx = with(density) { viewH.toPx() }
         val heroH = minOf(viewH * 0.64f, 460.dp)
-        val wallShown = st.open || dragEngaged || gestureClosing
         Box(
             Modifier
                 .fillMaxSize()
@@ -422,8 +425,10 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
+                        // 3.87.2：墙永远不透明、只跟手位移（照网页：applyDrag
+                        // 只给内容层设 opacity，墙只 translateY）。3.87.0 把
+                        // ratioA 也压到墙上，下拉时墙透到 28%、主页鬼影透出
                         translationY = dragA.value
-                        alpha = if (wallShown) ratioA.value else 0f
                     }
                     .background(Color(0xFF0C0C0E))
             ) {

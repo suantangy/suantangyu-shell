@@ -410,12 +410,16 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        // 返回键：原生队列开着先收它；再网页能后退就后退，否则退出
+        // 返回键：原生队列开着先收它；播放页、详情页同理（3.87.2 补详情页
+        // 这一支——3.87.0 漏了它，返回落到 WebView 历史上不可靠、实测直接
+        // 退出 App）；再网页能后退就后退，否则退出
         onBackPressedDispatcher.addCallback(this) {
             if (NativeQueueStore.visible) {
                 NativeQueueStore.hideSignal++
             } else if (NativePlayerStore.visible) {
                 NativePlayerStore.hideSignal++
+            } else if (NativeDetailStore.open) {
+                detailAction("close", "")
             } else if (webView.canGoBack()) webView.goBack() else finish()
         }
 
@@ -954,7 +958,10 @@ class MainActivity : AppCompatActivity() {
         val st = NativeHomeStore
         // 3.87.0：详情页开在主页上时主页视图保持可见（下拉关闭时露出它，
         // 与网页版露出主页一致）；其录制块以 visibleNow 为门、详情期不空转
-        val detailOverHome = NativeDetailStore.open &&
+        // 3.87.2：Dock 的 detail 标记比详情快照先到（快照走 150ms 去抖时
+        // 更是如此），只认快照会在两推之间把主页藏掉、露出一片空白
+        // （3.87.1 实测打开详情页先白屏约 165ms）——两个信号取并集
+        val detailOverHome = (NativeDetailStore.open || NativeDockStore.detail) &&
             NativeDockStore.page == "home" && st.enabled && st.rectWidthPx > 0
         if (st.visibleNow() || detailOverHome) {
             // 3.86.11：网页报的 rect 底边会伸出窗口底边外，视图照单全收则
