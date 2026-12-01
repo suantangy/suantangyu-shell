@@ -1327,10 +1327,10 @@ fun HomeHeaderNative() {
                     )
                 ),
                 modifier = Modifier.offset(
-                    x = with(density) { (st.titleRectL - st.rectLeftPx).toDp() },
+                    x = with(density) { st.titleRectL.toDp() },
                     // glyph-landing calibration (2026-12-01 measurement):
                     // native text sat 2.7dp lower in the same rect
-                    y = with(density) { (st.titleRectT - st.rectTopPx).toDp() } - 2.7.dp
+                    y = with(density) { st.titleRectT.toDp() } - 2.7.dp
                 )
             )
         }
@@ -1359,10 +1359,10 @@ private fun HomePlatCapsule(
     Box(
         Modifier
             .offset(
-                x = with(density) { (st.platRectL - st.rectLeftPx).toDp() },
+                x = with(density) { st.platRectL.toDp() },
                 // content center 70.1 -> 69.6dp to match the web
                 // (cheng, 2026-12-01 paired-screenshot measurement)
-                y = with(density) { (st.platRectT - st.rectTopPx).toDp() } - 0.5.dp
+                y = with(density) { st.platRectT.toDp() } - 0.5.dp
             )
             .size(
                 with(density) { st.platRectW.toDp() },

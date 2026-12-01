@@ -537,12 +537,23 @@ class MainActivity : AppCompatActivity() {
             NativeHomeRoot(
                 onAction = { act, arg -> homeAction(act, arg) }
             )
-            // 3.87.12：标题行搬回主页层（详情视图之下）——cheng 定：标题
-            // 本就该固定在主页层、由详情页整层盖住，不再靠开关抢藏
-            HomeHeaderNative()
         }
         addContentView(homeCv, ViewGroup.LayoutParams(1, 1))
         homeComposeView = homeCv
+        // 3.87.13：标题行单独一层（同上游 DOM：.header 是主页上方的独立
+        // 横条、不在主页里）——夹在主页视图与详情视图之间，固定画着，
+        // 详情整层从它上面盖过/滑开，不再有任何显隐开关。3.87.12 曾把它
+        // 塞进主页视图，但主页视图的框从横条下方才开始，标题被画到框
+        // 外裁掉（cheng 截图实锤），故改独立层
+        val headerCv = ComposeView(this)
+        headerCv.setContent { HomeHeaderNative() }
+        addContentView(
+            headerCv,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
         // 3.87.0：详情页独立视图（主页之上、主盖层之下，全屏）
         val detailCv = ComposeView(this)
         detailCv.visibility = View.INVISIBLE
