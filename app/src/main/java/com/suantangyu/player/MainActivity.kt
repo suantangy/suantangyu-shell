@@ -552,7 +552,14 @@ class MainActivity : AppCompatActivity() {
                 )
             }
             NativeDockRoot(
-                onTab = { p -> runJsOnPage("window.__aqDockGo&&window.__aqDockGo('$p')") },
+                onTab = { p ->
+                    // 3.86.63: web __aqDockGo expands a collapsed dock on any
+                    // tab/side-button tap; mirror it shell-side - onDockState
+                    // ignores the web's collapsed value while the native
+                    // home is up, which also swallowed that tap-expand
+                    NativeDockStore.collapsed = false
+                    runJsOnPage("window.__aqDockGo&&window.__aqDockGo('$p')")
+                },
                 onToggle = { nativePlayerToggle() },
                 onNext = { nativePlayerStep(next = true) },
                 onOpenPlayer = {

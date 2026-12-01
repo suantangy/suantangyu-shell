@@ -411,25 +411,80 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
     // 糊逐帧跟随；不滚不动、零开销。48 的 recordTick 只在停稳 +1、
     // 滚动中停录，是 48 糊冻住的根，本版整套移除
     var recordFrame by remember { mutableStateOf(0) }
-    // 原生主页滚动驱动 Dock 收起（网页主页没在滚、它的收起值已过期）：
-    // 下滚收起、上滚展开、回顶必展开
+    // 3.86.63: collapse rule ported from the web verbatim (bindPageScroll):
+    // a decaying accumulator decides - acc = acc*0.85 + dyDp per sample,
+    // collapse when acc > 140, expand when acc < -100, 520ms lockout after
+    // a toggle, absolute scroll under 48dp always expands, |dy| < 2dp
+    // ignored. Gentle scrolls saturate the accumulator far below the
+    // threshold and never collapse; only sustained speed does. The old
+    // rule (per-sample delta > 28 device px on an index*100000+offset
+    // total) collapsed on any scroll and jumped at item boundaries; dy
+    // is now integrated across boundaries from item sizes, and absolute
+    // Y is calibrated whenever the first visible item is index 0.
+    val densityF = LocalDensity.current.density
     LaunchedEffect(listState) {
-        var lastTotal = -1
+        var lastIndex = -1
+        var lastOffset = 0
+        var lastFirstSize = 0
+        var absYpx = 0f
+        var acc = 0f
+        var lastToggleAt = 0L
         snapshotFlow {
-            listState.firstVisibleItemIndex * 100000 + listState.firstVisibleItemScrollOffset
-        }.collect { total ->
+            listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+        }.collect { (index, offset) ->
             if (NativeHomeStore.visibleNow()) {
-                if (listState.firstVisibleItemIndex == 0 &&
-                    listState.firstVisibleItemScrollOffset <= 4
-                ) {
-                    NativeDockStore.collapsed = false
-                } else if (lastTotal >= 0) {
-                    val d = total - lastTotal
-                    if (d > 28) NativeDockStore.collapsed = true
-                    else if (d < -28) NativeDockStore.collapsed = false
+                val firstSize = listState.layoutInfo.visibleItemsInfo
+                    .firstOrNull { it.index == index }?.size ?: lastFirstSize
+                if (lastIndex < 0) {
+                    if (index == 0) absYpx = offset.toFloat()
+                } else {
+                    val dyPx: Int? = when (index - lastIndex) {
+                        0 -> offset - lastOffset
+                        1 -> (lastFirstSize - lastOffset) + offset
+                        -1 -> -(lastOffset + (firstSize - offset))
+                        else -> null
+                    }
+                    if (index == 0) {
+                        absYpx = offset.toFloat()
+                    } else if (dyPx != null) {
+                        absYpx += dyPx
+                    }
+                    if (absYpx / densityF < 48f) {
+                        acc = 0f
+                        if (NativeDockStore.collapsed) {
+                            NativeDockStore.collapsed = false
+                        }
+                    } else if (dyPx == null) {
+                        acc = 0f
+                    } else {
+                        val dyDp = dyPx / densityF
+                        if (kotlin.math.abs(dyDp) >= 2f) {
+                            acc = acc * 0.85f + dyDp
+                            val now = android.os.SystemClock.uptimeMillis()
+                            if (now - lastToggleAt >= 520) {
+                                if (acc > 140f) {
+                                    acc = 0f
+                                    lastToggleAt = now
+                                    if (!NativeDockStore.collapsed) {
+                                        NativeDockStore.collapsed = true
+                                    }
+                                } else if (acc < -100f) {
+                                    acc = 0f
+                                    lastToggleAt = now
+                                    if (NativeDockStore.collapsed) {
+                                        NativeDockStore.collapsed = false
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
+                lastIndex = index
+                lastOffset = offset
+                lastFirstSize = firstSize
+            } else {
+                lastIndex = -1
             }
-            lastTotal = total
             recordFrame++
         }
     }
