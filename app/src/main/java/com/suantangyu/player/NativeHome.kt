@@ -51,6 +51,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
@@ -296,6 +297,37 @@ private fun Modifier.homePress(scaleTo: Float = 0.97f, onClick: () -> Unit): Mod
 }
 
 @Composable
+/** 3.86.62: web box-shadow, hand-drawn like the Dock's DockHalo (approved
+ * convention): main layer (offY, blur, alpha) + near layer (offY/5, blur/6,
+ * alpha2), BlurMaskFilter at blur/2. Must sit BEFORE the element's clip in
+ * the modifier chain so the shadow itself is not clipped. */
+private fun Modifier.homeShadow(
+    radiusDp: Float, offYDp: Float, blurDp: Float, alpha: Float, alpha2: Float = 0f
+): Modifier = this.drawBehind {
+    val r = radiusDp.dp.toPx()
+    val oy = offYDp.dp.toPx()
+    val paint = android.graphics.Paint().apply {
+        color = android.graphics.Color.argb(
+            (alpha * 255).toInt().coerceIn(0, 255), 0, 0, 0
+        )
+        maskFilter = android.graphics.BlurMaskFilter(
+            blurDp.dp.toPx() / 2f, android.graphics.BlurMaskFilter.Blur.NORMAL
+        )
+    }
+    drawContext.canvas.nativeCanvas.drawRoundRect(0f, oy, size.width, size.height + oy, r, r, paint)
+    if (alpha2 > 0f) {
+        val p2 = android.graphics.Paint().apply {
+            color = android.graphics.Color.argb(
+                (alpha2 * 255).toInt().coerceIn(0, 255), 0, 0, 0
+            )
+            maskFilter = android.graphics.BlurMaskFilter(
+                blurDp.dp.toPx() / 6f, android.graphics.BlurMaskFilter.Blur.NORMAL
+            )
+        }
+        drawContext.canvas.nativeCanvas.drawRoundRect(0f, oy / 5f, size.width, size.height + oy / 5f, r, r, p2)
+    }
+}
+
 private fun HomeCover(url: String, modifier: Modifier, radius: androidx.compose.ui.unit.Dp, bg: Color) {
     val bmp = CoverBitmap(url)
     Box(modifier.clip(RoundedCornerShape(radius)).background(bg)) {
@@ -604,7 +636,8 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                     c.cover,
                                     Modifier
                                         .fillMaxWidth()
-                                        .aspectRatio(1f),
+                                        .aspectRatio(1f)
+                                        .homeShadow(12f, 4f, 12f, 0.08f),
                                     12.dp, pal.surface2
                                 )
                                 Spacer(Modifier.height(6.dp))
@@ -635,6 +668,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                     Modifier
                                         .fillMaxWidth()
                                         .aspectRatio(1f)
+                                        .homeShadow(14f, 6f, 18f, 0.12f)
                                         .clip(RoundedCornerShape(14.dp))
                                         .background(
                                             Brush.linearGradient(
@@ -821,6 +855,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                         Modifier
                                             .fillMaxWidth()
                                             .aspectRatio(1f)
+                                            .homeShadow(14f, 8f, 22f, 0.08f, 0.04f)
                                     ) {
                                         HomeCover(
                                             c.cover, Modifier.fillMaxSize(), 14.dp,
@@ -946,7 +981,7 @@ private fun NsNameText(name: String, color: Color) {
 @Composable
 private fun ChTab(text: String, on: Boolean, pal: HomePal, onClick: () -> Unit) {
     Box(
-        Modifier
+        (if (on) Modifier.homeShadow(8f, 1f, 4f, 0.08f) else Modifier)
             .clip(RoundedCornerShape(8.dp))
             .background(
                 if (on) {
@@ -1013,6 +1048,7 @@ private fun DuoCard(
 ) {
     Box(
         modifier
+            .homeShadow(16f, 8f, 24f, 0.08f, 0.04f)
             .height(176.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(if (pal.bg == Color.Black) Color(0xFF2C2C2E) else Color(0xFFE8E8ED))
