@@ -350,8 +350,13 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         )
                     )
                 )
+                // 3.86.61: same Decal->Clamp fix as the dock layer (3.86.60).
+                // The menu card hangs near the recorded top strip's bottom
+                // edge (320dp) and the view's right edge, inside Decal's
+                // one-radius fade zone, so its blur was semi-transparent
+                // and page content ghosted through the lower rows.
                 layerTop.renderEffect = androidx.compose.ui.graphics.BlurEffect(
-                    70f, 70f, TileMode.Decal
+                    70f, 70f, TileMode.Clamp
                 )
                 val s2 = 2.0f
                 layerTop.colorFilter = ColorFilter.colorMatrix(
