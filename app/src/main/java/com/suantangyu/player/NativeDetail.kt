@@ -252,7 +252,9 @@ private fun DetailHeart(size: androidx.compose.ui.unit.Dp, color: Color, filled:
             drawPath(
                 path, color,
                 style = Stroke(
-                    width = strokeW / k,
+                    // 3.87.6：描边宽是 viewBox 单位（网页 stroke-width:2），
+                    // 3.87.0 误除 k 后只剩 2 设备 px、图标显瘦显小
+                    width = strokeW,
                     cap = androidx.compose.ui.graphics.StrokeCap.Round,
                     join = androidx.compose.ui.graphics.StrokeJoin.Round
                 )
@@ -282,7 +284,7 @@ private fun DetailShuffleIcon(size: androidx.compose.ui.unit.Dp, color: Color) {
                 drawPath(
                     PathParser().parsePathString(d).toPath(), color,
                     style = Stroke(
-                        width = 2f / k,
+                        width = 2f,
                         cap = androidx.compose.ui.graphics.StrokeCap.Round,
                         join = androidx.compose.ui.graphics.StrokeJoin.Round
                     )
