@@ -313,6 +313,7 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
     val ratioA = remember { Animatable(1f) }
     var dragEngaged by remember { mutableStateOf(false) }
     var gestureClosing by remember { mutableStateOf(false) }
+    var rootHpx by remember { mutableStateOf(0f) }
     val listState = rememberLazyListState()
     var recordFrame by remember { mutableStateOf(0) }
 
@@ -370,6 +371,13 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
             // 230ms，发跳不丝滑
             launch { withFrameNanos { }; enterT.animateTo(1f, tween(450, easing = DetailEase)) }
             launch { withFrameNanos { }; enterA.animateTo(1f, tween(360, easing = CssEase)) }
+            // 关闭动画中途又被打开（极快连点）：把滑出量收回来
+            if (dragA.value != 0f) {
+                launch { dragA.animateTo(0f, tween(250, easing = DetailEase)) }
+            }
+            if (ratioA.value != 1f) {
+                launch { ratioA.animateTo(1f, tween(200, easing = CssEase)) }
+            }
         } else if (shown) {
             if (gestureClosing) {
                 shown = false
@@ -377,9 +385,15 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                 gestureClosing = false
                 st.onHidden?.invoke()
             } else {
-                launch { enterT.animateTo(0f, tween(380, easing = DetailEase)) }
-                launch { enterA.animateTo(0f, tween(300, easing = CssEase)) }
-                delay(395)
+                // 3.87.9：返回关复用下拉松手那套（滑满整页高＋淡出）——
+                // 网页两种关法终点动作相同（.closing 也是整页滑走＋
+                // opacity 0）；原先倒放打开动画只沉 10% 页高，看着不
+                // 像滑走（cheng 指出）。enterT/enterA 保持 1，位移与
+                // 透明度全走 dragA/ratioA，和手势关同一条路
+                val target = if (rootHpx > 0f) rootHpx else 4000f
+                launch { dragA.animateTo(target, tween(360, easing = DetailEase)) }
+                launch { ratioA.animateTo(0f, tween(300, easing = CssEase)) }
+                delay(375)
                 if (!st.open) {
                     shown = false
                     st.rootShown = false
@@ -401,6 +415,7 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                 val p = it.positionInWindow()
                 st.winLeftPx = p.x.toInt()
                 st.winTopPx = p.y.toInt()
+                rootHpx = it.size.height.toFloat()
             }
     ) {
         val viewH = maxHeight
