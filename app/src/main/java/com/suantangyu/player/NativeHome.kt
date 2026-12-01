@@ -296,7 +296,6 @@ private fun Modifier.homePress(scaleTo: Float = 0.97f, onClick: () -> Unit): Mod
         .clickable(interactionSource = src, indication = null, onClick = onClick)
 }
 
-@Composable
 /** 3.86.62: web box-shadow, hand-drawn like the Dock's DockHalo (approved
  * convention): main layer (offY, blur, alpha) + near layer (offY/5, blur/6,
  * alpha2), BlurMaskFilter at blur/2. Must sit BEFORE the element's clip in
@@ -328,6 +327,7 @@ private fun Modifier.homeShadow(
     }
 }
 
+@Composable
 private fun HomeCover(url: String, modifier: Modifier, radius: androidx.compose.ui.unit.Dp, bg: Color) {
     val bmp = CoverBitmap(url)
     Box(modifier.clip(RoundedCornerShape(radius)).background(bg)) {
