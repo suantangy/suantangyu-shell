@@ -285,6 +285,27 @@ private fun DockHalo(radiusDp: Float, offYDp: Float, blurDp: Float, alpha: Float
 private fun DockBackdropSlice(wash: Brush) {
     val st = NativeDockStore
     var winPos by remember { mutableStateOf(Offset.Zero) }
+    // 3.87.0：详情页在场时优先画详情视图录制的 GraphicsLayer——与主页
+    // 同一方案（逐帧半尺寸录、糊+饱和挂图层），按窗口坐标对位
+    val detailLayer = if (NativeDetailStore.blurActive()) {
+        NativeDetailStore.detailLayer
+    } else null
+    if (detailLayer != null) {
+        Box(
+            Modifier.fillMaxSize()
+                .onGloballyPositioned { winPos = it.positionInWindow() }
+                .drawWithContent {
+                    translate(
+                        left = (NativeDetailStore.winLeftPx - winPos.x),
+                        top = (NativeDetailStore.winTopPx - winPos.y)
+                    ) {
+                        scale(2f, 2f, Offset.Zero) { drawLayer(detailLayer) }
+                    }
+                    drawRect(wash, size = size)
+                }
+        )
+        return
+    }
     // 3.86.10：主页在场时改画主页录制的 GraphicsLayer（3.86.8 同款：
     // 已挂 RenderEffect 模糊+饱和），按窗口坐标对位——不再用烘焙位图/WebView 截图糊
     val homeLayer = if (NativeHomeStore.blurActive()) NativeHomeStore.homeLayer else null

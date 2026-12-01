@@ -499,6 +499,17 @@ class BaoBridge(private val activity: MainActivity) {
         activity.onHomeState(json)
     }
 
+    /** 1_192/3.87.0: shell draws the detail page natively; the page
+     * hides its own detail DOM only when this method exists */
+    @JavascriptInterface
+    fun hasNativeDetail(): Boolean = true
+
+    /** 3.87.0：网页推详情页快照（1_192 __aqDetailPush 发起） */
+    @JavascriptInterface
+    fun postDetailState(json: String) {
+        activity.onDetailState(json)
+    }
+
     /** 3.86.3：1_187 起带胶囊当场 rect（设备 px），菜单锚点不再吃快照旧值 */
     @JavascriptInterface
     fun postHomePlatTap(x: Int, y: Int, w: Int, h: Int) {

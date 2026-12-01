@@ -536,6 +536,25 @@ class MainActivity : AppCompatActivity() {
         }
         addContentView(homeCv, ViewGroup.LayoutParams(1, 1))
         homeComposeView = homeCv
+        // 3.87.0：详情页独立视图（主页之上、主盖层之下，全屏）
+        val detailCv = ComposeView(this)
+        detailCv.visibility = View.INVISIBLE
+        detailCv.setContent {
+            NativeDetailRoot(
+                onAction = { act, arg -> detailAction(act, arg) }
+            )
+        }
+        addContentView(
+            detailCv,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        detailComposeView = detailCv
+        NativeDetailStore.onHidden = {
+            detailComposeView?.visibility = View.INVISIBLE
+        }
         val cv = ComposeView(this)
         cv.visibility = View.GONE
         cv.setContent {
@@ -910,11 +929,34 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** 3.87.0 原生详情页：详情独立视图（主页视图之上、主盖层之下） */
+    private var detailComposeView: ComposeView? = null
+
+    /** 3.87.0：网页推详情快照（桥线程进来，切主线程落状态） */
+    fun onDetailState(json: String) {
+        runOnUiThread {
+            NativeDetailStore.parse(json)
+            if (NativeDetailStore.open) {
+                detailComposeView?.visibility = View.VISIBLE
+            }
+            syncHomeView()
+        }
+    }
+
+    /** 3.87.0：详情页点击回线到网页 __aqDetailAction */
+    private fun detailAction(act: String, arg: String) {
+        runJsOnPage("window.__aqDetailAction&&window.__aqDetailAction('$act','$arg')")
+    }
+
     /** 3.86.5：主页独立视图的显隐与位置（跟快照 rect 走；INVISIBLE 保住滚动状态） */
     private fun syncHomeView() {
         val hv = homeComposeView ?: return
         val st = NativeHomeStore
-        if (st.visibleNow()) {
+        // 3.87.0：详情页开在主页上时主页视图保持可见（下拉关闭时露出它，
+        // 与网页版露出主页一致）；其录制块以 visibleNow 为门、详情期不空转
+        val detailOverHome = NativeDetailStore.open &&
+            NativeDockStore.page == "home" && st.enabled && st.rectWidthPx > 0
+        if (st.visibleNow() || detailOverHome) {
             // 3.86.11：网页报的 rect 底边会伸出窗口底边外，视图照单全收则
             // LazyColumn 视口跟着出屏、底部留白大半垫在屏外——高截到窗口底
             val parentH = (hv.parent as? View)?.height?.takeIf { it > 0 }
