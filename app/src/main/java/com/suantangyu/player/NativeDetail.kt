@@ -410,78 +410,6 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
             Modifier
                 .fillMaxSize()
                 .clipToBounds()
-                .drawWithContent {
-                    val frame = recordFrame
-                    if (frame >= 0) {
-                        try {
-                            val cds = this
-                            val strip = 240.dp.toPx()
-                            val fw = size.width
-                            val fh = size.height
-                            layer.record(
-                                IntSize((fw / 2f).toInt(), (fh / 2f).toInt())
-                            ) {
-                                scale(0.5f, 0.5f, Offset.Zero) {
-                                    clipRect(0f, fh - strip, fw, fh) {
-                                        with(cds) { drawContent() }
-                                    }
-                                }
-                            }
-                        } catch (_: Exception) {
-                        }
-                    }
-                    drawContent()
-                }
-        ) {
-            // —— 模糊墙（打开即整幅在位、无过渡；关闭瞬间撤） ——
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        // 3.87.2：墙永远不透明、只跟手位移（照网页：applyDrag
-                        // 只给内容层设 opacity，墙只 translateY）。3.87.0 把
-                        // ratioA 也压到墙上，下拉时墙透到 28%、主页鬼影透出
-                        translationY = dragA.value
-                    }
-                    .background(Color(0xFF0C0C0E))
-            ) {
-                val wallBmp = CoverBitmap(st.cover, full = true)
-                if (wallBmp != null && Build.VERSION.SDK_INT >= 31) {
-                    Box(Modifier.fillMaxSize().clipToBounds()) {
-                        Box(
-                            Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    scaleX = 1.44f
-                                    scaleY = 1.32f
-                                    renderEffect = androidx.compose.ui.graphics.BlurEffect(
-                                        112f, 112f, TileMode.Clamp
-                                    )
-                                }
-                        ) {
-                            Image(
-                                bitmap = wallBmp.asImageBitmap(),
-                                contentDescription = null,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop,
-                                alignment = BiasAlignment(0f, -0.44f),
-                                colorFilter = ColorFilter.colorMatrix(
-                                    satBrightMatrix(1.45f, 0.58f)
-                                )
-                            )
-                        }
-                    }
-                }
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f)))
-            }
-            // —— 内容层（开：上移 10%→0＋淡入；关：反向滑出） ——
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        translationY = (1f - enterT.value) * 0.10f * viewHpx + dragA.value
-                        alpha = enterA.value * ratioA.value
-                    }
                     .pointerInput(listState) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
@@ -556,6 +484,81 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                             }
                         }
                     }
+                .drawWithContent {
+                    val frame = recordFrame
+                    if (frame >= 0) {
+                        try {
+                            val cds = this
+                            val strip = 240.dp.toPx()
+                            val fw = size.width
+                            val fh = size.height
+                            layer.record(
+                                IntSize((fw / 2f).toInt(), (fh / 2f).toInt())
+                            ) {
+                                scale(0.5f, 0.5f, Offset.Zero) {
+                                    clipRect(0f, fh - strip, fw, fh) {
+                                        with(cds) { drawContent() }
+                                    }
+                                }
+                            }
+                        } catch (_: Exception) {
+                        }
+                    }
+                    drawContent()
+                }
+        ) {
+            // —— 模糊墙（打开即整幅在位、无过渡；关闭瞬间撤） ——
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        // 网页 applyDrag：墙和页面一起位移、一起变透明
+                        // （同一个 ratio）。3.87.2 时我把网页代码读反了、
+                        // 把墙改成全程不透明，下拉就没有网页那种透出
+                        // 后面主页的效果——3.87.8 改回跟随 ratioA
+                        translationY = dragA.value
+                        alpha = ratioA.value
+                    }
+                    .background(Color(0xFF0C0C0E))
+            ) {
+                val wallBmp = CoverBitmap(st.cover, full = true)
+                if (wallBmp != null && Build.VERSION.SDK_INT >= 31) {
+                    Box(Modifier.fillMaxSize().clipToBounds()) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = 1.44f
+                                    scaleY = 1.32f
+                                    renderEffect = androidx.compose.ui.graphics.BlurEffect(
+                                        112f, 112f, TileMode.Clamp
+                                    )
+                                }
+                        ) {
+                            Image(
+                                bitmap = wallBmp.asImageBitmap(),
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop,
+                                alignment = BiasAlignment(0f, -0.44f),
+                                colorFilter = ColorFilter.colorMatrix(
+                                    satBrightMatrix(1.45f, 0.58f)
+                                )
+                            )
+                        }
+                    }
+                }
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f)))
+            }
+            // —— 内容层（开：上移 10%→0＋淡入；关：反向滑出） ——
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        translationY = (1f - enterT.value) * 0.10f * viewHpx + dragA.value
+                        alpha = enterA.value * ratioA.value
+                    }
+
             ) {
                 LazyColumn(
                     state = listState,
@@ -569,6 +572,14 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                         DetailHero(
                             heroH = heroH, safeTop = safeTop, accent = accent,
                             onAction = onAction
+                        )
+                    }
+                    // 网页 .detail-song-list 有 padding-top:4px——播放全部
+                    // 按钮到第一首歌封面的间距因此是 36dp，原生漏了这 4dp
+                    // 只有 32dp（cheng 实测指出）
+                    item(key = "gapTop") {
+                        androidx.compose.foundation.layout.Spacer(
+                            Modifier.height(4.dp)
                         )
                     }
                     if (st.songs.isEmpty()) {
@@ -786,7 +797,8 @@ private fun DetailHero(
                     text = st.desc,
                     style = detailTextStyle(
                         Color.White.copy(alpha = 0.52f), 12f, FontWeight.Normal,
-                        18.6f, align = TextAlign.Center, trimBoth = false
+                        18.6f, letterSpacing = -0.25f,
+                        align = TextAlign.Center, trimBoth = false
                     ),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
