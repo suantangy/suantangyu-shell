@@ -513,7 +513,13 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                     // 在位时的糊底，直到详情完全关掉才切回下层页面。
                     // 3.90.3 曾改成收回时让 Dock 换吃主页图层，Dock 的
                     // 糊底中途跳变，cheng 判不对、定此冻结法
-                    if (frame >= 0 && dragA.value == 0f &&
+                    // 3.90.6：冻结起点钉在「离开信号」本身——open 一翻
+                    // false 就停录。3.90.4 只看 dragA/ratioA 有个洞：关闭
+                    // 快照先把数据清空（歌单/标题置空），动画第一步还没
+                    // 踩下时根会先画一帧空页、又满足在位条件被录进去，
+                    // Dock 吃到的就成了透明帧（3.90.5 真机视频实锤：
+                    // 页面刚走、迷你条透底约 0.4 秒）
+                    if (frame >= 0 && st.open && dragA.value == 0f &&
                         ratioA.value == 1f
                     ) {
                         try {
