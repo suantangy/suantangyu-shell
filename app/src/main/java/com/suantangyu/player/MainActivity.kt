@@ -418,8 +418,16 @@ class MainActivity : AppCompatActivity() {
                 NativeQueueStore.hideSignal++
             } else if (NativePlayerStore.visible) {
                 NativePlayerStore.hideSignal++
+            } else if (NativeSearchStore.sheetIndex >= 0) {
+                // 3.88.7：原生操作卡开着先关卡（3.88.1 借网页卡片时返回
+                // 落到 WebView 历史、实测直接退出 App，cheng 录屏实锤）
+                NativeSearchStore.sheetIndex = -1
             } else if (NativeDetailStore.open) {
                 detailAction("close", "")
+            } else if (NativeDockStore.page == "search" && NativeSearchStore.received) {
+                // 3.88.7：搜索页返回先回主页页签，不直接退出
+                NativeDockStore.collapsed = false
+                runJsOnPage("window.__aqDockGo&&window.__aqDockGo('home')")
             } else if (webView.canGoBack()) webView.goBack() else finish()
         }
 
@@ -660,6 +668,11 @@ class MainActivity : AppCompatActivity() {
                 onMove = { key, to -> nativeQueueMove(key, to) },
                 onLoadMore = { nativeQueueEdit("loadmore", "", 0) },
                 onHidden = { syncNativeComposeVisibility() }
+            )
+            // 3.88.7：搜索长按操作卡（原生）——盖层最末，压住 Dock 与
+            // 标题行，同网页遮罩语义
+            NativeSearchSheet(
+                onAction = { act, a, b -> searchAction(act, a, b) }
             )
         }
         addContentView(
@@ -1014,13 +1027,12 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    /** 3.88.0：搜索视图显隐（INVISIBLE 保住滚动与输入状态）
-     * 3.88.1：网页歌曲操作卡开着时也让位——卡画在 WebView 里，搜索
-     * 视图盖着它就看不见、点不到（快照 sheet 标记驱动） */
+    /** 3.88.0：搜索视图显隐（INVISIBLE 保住滚动与输入状态）。
+     * 3.88.7：长按操作卡改原生画在总盖层上，搜索视图不再让位
+     * （3.88.1 的让位逻辑连同 sheetOpen 一并废除） */
     private fun syncSearchView() {
         val sv = searchComposeView ?: return
-        val show = NativeSearchStore.received && NativeDockStore.page == "search" &&
-            !NativeSearchStore.sheetOpen
+        val show = NativeSearchStore.received && NativeDockStore.page == "search"
         if (show) {
             if (sv.visibility != View.VISIBLE) sv.visibility = View.VISIBLE
             NativeSearchStore.rootShown = true

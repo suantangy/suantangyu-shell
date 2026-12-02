@@ -171,8 +171,6 @@ object NativeHomeStore {
     fun headerNow(): Boolean =
         enabled && (NativeDockStore.page == "home" ||
             (NativeDockStore.page == "search" && NativeSearchStore.received)) &&
-            // 3.88.1：网页操作卡开着时标题行也让位（网页里遮罩盖住标题行）
-            !NativeSearchStore.sheetOpen &&
             rectWidthPx > 0 && rectHeightPx > 0
 
     fun blurActive(): Boolean =

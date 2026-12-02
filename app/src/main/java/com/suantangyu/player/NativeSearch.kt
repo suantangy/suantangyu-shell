@@ -1,8 +1,15 @@
 package com.suantangyu.player
 
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -121,9 +128,13 @@ object NativeSearchStore {
     var loading by mutableStateOf(false)
     var rows by mutableStateOf<List<SearchRow>>(emptyList())
     var singerPage by mutableStateOf<SearchSingerPage?>(null)
-    // 1_201：网页歌曲操作卡（播放/喜欢/下载）开着——它画在 WebView 里，
-    // 原生搜索视图/Dock/标题行都得让位它才看得见、点得到
-    var sheetOpen by mutableStateOf(false)
+    // 3.88.7：长按操作卡改原生画（总盖层上，遮罩盖住 Dock 与标题行，
+    // 同网页语义）。3.88.1 借网页卡片的路子要把整面原生层藏起来，
+    // 底下是内容被门控藏空的 WebView，卡片背景全白（cheng 录屏实锤），
+    // 且返回关卡依赖 WebView 历史、实测直接退出 App，一并废除。
+    // sheetIndex＝当前列表下标（歌手内页时 sheetSinger 为真），-1 为关
+    var sheetIndex by mutableStateOf(-1)
+    var sheetSinger by mutableStateOf(false)
     var dataVersion by mutableStateOf(0)
     var searchLayer by mutableStateOf<GraphicsLayer?>(null)
     var winLeftPx by mutableStateOf(0)
@@ -187,7 +198,6 @@ object NativeSearchStore {
                     }
                 )
             }
-            sheetOpen = o.optBoolean("sheet", false)
             received = true
             dataVersion++
         } catch (_: Exception) {
@@ -528,13 +538,20 @@ fun NativeSearchRoot(onAction: (String, String, String) -> Unit) {
                 }
                 .background(pal.bg)
         ) {
-            LazyColumn(
-                state = listState,
-                contentPadding = PaddingValues(
-                    start = 20.dp, end = 20.dp,
-                    top = topInset, bottom = bottomInset
-                )
-            ) {
+            // 3.88.6：滚动视口从标题行下缘开始（同网页：.header 固定、
+            // #p-search 的可视区在它下方，内容滑到页顶就被裁掉）。
+            // 原先 LazyColumn 占满全屏、topInset 只是首项内边距，滑动时
+            // 内容一路滑进标题区、钻到状态栏底下与标题重叠（cheng 录屏）
+            Column(Modifier.fillMaxSize()) {
+                Spacer(Modifier.height(topInset))
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(
+                        start = 20.dp, end = 20.dp,
+                        top = 0.dp, bottom = bottomInset
+                    )
+                ) {
                 // —— 搜索框（top 55 = 页顶 51 + margin 4；高 44.57） ——
                 item(key = "field") {
                     Row(
@@ -703,7 +720,10 @@ fun NativeSearchRoot(onAction: (String, String, String) -> Unit) {
                             sp.songs[i], i == sp.songs.size - 1, pal, dark,
                             onRow = { onAction("row", i.toString(), "") },
                             onLike = { onAction("like", i.toString(), "") },
-                            onLong = { onAction("rowLong", i.toString(), "") }
+                            onLong = {
+                                st.sheetIndex = i
+                                st.sheetSinger = true
+                            }
                         )
                     }
                     if (sp.moreText.isNotEmpty()) {
@@ -831,11 +851,15 @@ fun NativeSearchRoot(onAction: (String, String, String) -> Unit) {
                                 st.rows[i], i == st.rows.size - 1, pal, dark,
                                 onRow = { onAction("row", i.toString(), "") },
                                 onLike = { onAction("like", i.toString(), "") },
-                                onLong = { onAction("rowLong", i.toString(), "") }
+                                onLong = {
+                                    st.sheetIndex = i
+                                    st.sheetSinger = false
+                                }
                             )
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -997,5 +1021,115 @@ private fun SearchAlbumBlock(
         }
         // 网页 .album-block 的 border-bottom 无 :last-child 例外，每块都有
         SearchHairline(pal)
+    }
+}
+
+/** 3.88.7：搜索歌曲长按操作卡（原生复刻网页 .sheet）：
+ * 遮罩 rgba(0,0,0,0.45) 淡入/淡出 .36s；卡左右 margin 12、底 16＋safe-b、
+ * 圆角 18、底色白 0.94（暗色 44,44,46 0.94）、边框 0.5 白 .55（暗 .12）；
+ * 三钮各高 55（录屏实测卡总高 165）、字 17 居中、发丝线分隔；
+ * 上滑/下滑 .45s cubic-bezier(0.32,0.72,0,1)。钮义同网页 openSheet：
+ * 先关卡再执行——播放＝row、喜欢/取消喜欢＝like、下载＝download（1_202）。
+ * 画在总盖层，压住 Dock 与标题行，同网页遮罩语义。 */
+@Composable
+fun NativeSearchSheet(onAction: (String, String, String) -> Unit) {
+    val st = NativeSearchStore
+    val dark = NativeDockStore.dark
+    val pal = remember(dark) { SearchPal(dark) }
+    // req 保留最近一次打开的 (下标, 是否歌手内页, 打开时喜欢态)，供关卡
+    // 动画期间继续画内容；sheetIndex 回 -1 只翻 visible、不清 req
+    var req by remember { mutableStateOf<Triple<Int, Boolean, Boolean>?>(null) }
+    LaunchedEffect(st.sheetIndex) {
+        if (st.sheetIndex >= 0) {
+            val i = st.sheetIndex
+            val row = if (st.sheetSinger) {
+                st.singerPage?.songs?.getOrNull(i)
+            } else {
+                st.rows.getOrNull(i)
+            }
+            req = Triple(i, st.sheetSinger, row?.liked ?: false)
+        }
+    }
+    val open = st.sheetIndex >= 0 && req != null
+    val ease = remember { CubicBezierEasing(0.32f, 0.72f, 0f, 1f) }
+    val safeB = if (NativeHomeStore.safeBWeb > 0) {
+        NativeHomeStore.safeBWeb
+    } else {
+        NativeHomeStore.safeBottomDp
+    }
+    Box(Modifier.fillMaxSize()) {
+        AnimatedVisibility(
+            visible = open,
+            enter = fadeIn(tween(360)),
+            exit = fadeOut(tween(360))
+        ) {
+            Box(
+                Modifier.fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { st.sheetIndex = -1 }
+            )
+        }
+        AnimatedVisibility(
+            visible = open,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically(tween(450, easing = ease)) { it } +
+                fadeIn(tween(360)),
+            exit = slideOutVertically(tween(450, easing = ease)) { it } +
+                fadeOut(tween(360))
+        ) {
+            val r = req
+            if (r != null) {
+                val idx = r.first.toString()
+                Column(
+                    Modifier.fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, bottom = (16 + safeB).dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(
+                            if (dark) Color(44, 44, 46).copy(alpha = 0.94f)
+                            else Color.White.copy(alpha = 0.94f)
+                        )
+                        .border(
+                            0.5.dp,
+                            if (dark) Color.White.copy(alpha = 0.12f)
+                            else Color.White.copy(alpha = 0.55f),
+                            RoundedCornerShape(18.dp)
+                        )
+                ) {
+                    SearchSheetButton("播放", pal) {
+                        st.sheetIndex = -1
+                        onAction("row", idx, "")
+                    }
+                    SearchHairline(pal)
+                    SearchSheetButton(if (r.third) "取消喜欢" else "喜欢", pal) {
+                        st.sheetIndex = -1
+                        onAction("like", idx, "")
+                    }
+                    SearchHairline(pal)
+                    SearchSheetButton("下载", pal) {
+                        st.sheetIndex = -1
+                        onAction("download", idx, "")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchSheetButton(
+    label: String, pal: SearchPal, onClick: () -> Unit
+) {
+    Box(
+        Modifier.fillMaxWidth().height(55.dp)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, style = searchTextStyle(17f, 22.57f, pal.label))
     }
 }
