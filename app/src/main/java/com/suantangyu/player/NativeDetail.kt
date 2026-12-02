@@ -427,6 +427,18 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
         val viewH = maxHeight
         val viewHpx = with(density) { viewH.toPx() }
         val heroH = minOf(viewH * 0.64f, 460.dp)
+        // 3.90.9：dragA/ratioA 包裹层——罩在录制框外侧（3.90.8 装
+        // 反了：包裹层套在录制框里面，录制画的正是包裹层、活引用
+        // 照样漏进指令单，Dock 照样跟着页面透明）。录制框在本层
+        // 里面，它录到的只有墙＋内容，不带这对引用
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    translationY = dragA.value
+                    alpha = ratioA.value
+                }
+        ) {
         Box(
             Modifier
                 .fillMaxSize()
@@ -519,6 +531,9 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                     // 踩下时根会先画一帧空页、又满足在位条件被录进去，
                     // Dock 吃到的就成了透明帧（3.90.5 真机视频实锤：
                     // 页面刚走、迷你条透底约 0.4 秒）
+                    // 3.90.9：录制框已在 dragA/ratioA 包裹层内侧（见
+                    // 录制框上方注释）——录到的内容不带这对活引用，
+                    // Dock 回放不再跟随页面位移/透明
                     if (frame >= 0 && st.open && dragA.value == 0f &&
                         ratioA.value == 1f
                     ) {
@@ -542,22 +557,6 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                     drawContent()
                 }
         ) {
-            // 3.90.8：dragA/ratioA 这对公共因子提到包裹层、录制框在
-            // 包裹层里面。原先墙/内容各自挂着 dragA/ratioA 的
-            // graphicsLayer，录制是把绘制指令存进图层、回放时引用
-            // 的还是那两个活图层——页面一拖/一关，Dock 回放录制时
-            // 跟着当下的 ratioA 一起变透明（cheng 质问「dock 为什么
-            // 要跟着详情页透明」，网页版不跟）。录制框移进包裹层后，
-            // 录到的内容不带这对引用，Dock 吃到的永远是录下那一刻
-            // 的样子；页面自身的合成等价（over 结合律），外观不变
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        translationY = dragA.value
-                        alpha = ratioA.value
-                    }
-            ) {
             // —— 模糊墙（打开即整幅在位、无过渡；关闭瞬间撤） ——
             Box(
                 Modifier
@@ -691,8 +690,8 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                         .background(Color.White.copy(alpha = 0.28f))
                 )
             }
-            // 3.90.8：包裹层在此收尾（墙＋内容层都在层内）
-            }
+        }
+        // 3.90.9：包裹层在此收尾（录制框在层内，见录制框上方注释）
         }
     }
 }
