@@ -645,6 +645,9 @@ class MainActivity : AppCompatActivity() {
         NativeDetailStore.onHidden = {
             detailComposeView?.visibility = View.INVISIBLE
             // 3.90.5：详情完全关掉，放行 Dock 退出详情形态
+            // 3.90.7：放行前先置 snap 标记——Dock 的形态回归一步到位，
+            // 与页面消失同帧完成（网页是回归被滑走的页面挡着跑完）
+            NativeDockStore.detailSnapReturn = true
             NativeDockStore.detail = NativeDockStore.detailWeb
         }
         val cv = ComposeView(this)

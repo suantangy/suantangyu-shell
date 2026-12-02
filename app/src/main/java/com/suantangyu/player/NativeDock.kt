@@ -9,6 +9,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -116,6 +117,10 @@ object NativeDockStore {
     // 退出详情形态，等详情 onHidden 才放行（cheng 定：收回全程 Dock
     // 保持没滑动之前的状态）
     var detailWeb by mutableStateOf(false)
+    // 3.90.7：详情页隐藏那一刻由 MainActivity 置位——Dock 的 detail
+    // 形态回归走 snap 一步到位（网页是页面一消失 Dock 已是正常样，
+    // 回归动画在页面滑走时被挡着跑完）；detailT 到 0 后由 Dock 清除
+    var detailSnapReturn by mutableStateOf(false)
     var style by mutableStateOf("liuli")
     var dark by mutableStateOf(false)
     var accent by mutableStateOf(Color(0xFFFA2D48))
@@ -290,67 +295,61 @@ private fun DockHalo(radiusDp: Float, offYDp: Float, blurDp: Float, alpha: Float
 private fun DockBackdropSlice(wash: Brush) {
     val st = NativeDockStore
     var winPos by remember { mutableStateOf(Offset.Zero) }
-    // 3.87.0：详情页在场时优先画详情视图录制的 GraphicsLayer——与主页
-    // 同一方案（逐帧半尺寸录、糊+饱和挂图层），按窗口坐标对位
+    // 图层优先级：详情 > 搜索 > 主页（3.87.0/3.88.0 定版）
     // 3.90.4：详情收回途中仍吃详情图层——它在详情侧已被冻结为在位
     // 时的最后一帧（见 NativeDetail 录制处），Dock 保持在位状态；
     // 3.90.3 曾在此跳过详情图层改吃下层，糊底中途跳变，已撤
-    val detailLayer = if (NativeDetailStore.blurActive()) {
-        NativeDetailStore.detailLayer
-    } else null
-    if (detailLayer != null) {
-        Box(
-            Modifier.fillMaxSize()
-                .onGloballyPositioned { winPos = it.positionInWindow() }
-                .drawWithContent {
-                    translate(
-                        left = (NativeDetailStore.winLeftPx - winPos.x),
-                        top = (NativeDetailStore.winTopPx - winPos.y)
-                    ) {
-                        scale(2f, 2f, Offset.Zero) { drawLayer(detailLayer) }
-                    }
-                    drawRect(wash, size = size)
-                }
-        )
-        return
+    val activeKind = when {
+        NativeDetailStore.blurActive() -> 1
+        NativeSearchStore.blurActive() -> 2
+        NativeHomeStore.blurActive() -> 3
+        else -> 0
     }
-    // 3.88.0：搜索页在场时画搜索视图录制的 GraphicsLayer（详情同方案，
-    // 优先级：详情 > 搜索 > 主页）
-    val searchLayer = if (NativeSearchStore.blurActive()) {
-        NativeSearchStore.searchLayer
-    } else null
-    if (searchLayer != null) {
-        Box(
-            Modifier.fillMaxSize()
-                .onGloballyPositioned { winPos = it.positionInWindow() }
-                .drawWithContent {
-                    translate(
-                        left = (NativeSearchStore.winLeftPx - winPos.x),
-                        top = (NativeSearchStore.winTopPx - winPos.y)
-                    ) {
-                        scale(2f, 2f, Offset.Zero) { drawLayer(searchLayer) }
-                    }
-                    drawRect(wash, size = size)
-                }
-        )
-        return
+    // 3.90.7（cheng 定：从开始离开到关闭这期间 Dock 全程吃没离开
+    // 之前的状态）：交接不断供——记住最后一个在供的图层，当前没
+    // 有图层在供、且 Dock 还在同一页时，继续吃它，直到下一个图层
+    // 真正上线。3.90.6 前详情图层在页面隐藏瞬间停供、主页图层要
+    // 等 detail 放行＋重组＋重录才接上，中间约 0.2–0.4 秒无图层、
+    // 只剩白色罩，页面原样透出（cheng 真机视频逐帧实锤）
+    var heldKind by remember { mutableStateOf(0) }
+    var heldPage by remember { mutableStateOf("") }
+    androidx.compose.runtime.SideEffect {
+        if (activeKind != 0) {
+            heldKind = activeKind
+            heldPage = st.page
+        }
     }
-    // 3.86.10：主页在场时改画主页录制的 GraphicsLayer（3.86.8 同款：
-    // 已挂 RenderEffect 模糊+饱和），按窗口坐标对位——不再用烘焙位图/WebView 截图糊
-    val homeLayer = if (NativeHomeStore.blurActive()) NativeHomeStore.homeLayer else null
-    if (homeLayer != null) {
-        // drawLayer 是 ContentDrawScope 的成员（drawBehind 的 DrawScope 没有），
-        // 故这一支走 drawWithContent；本 Box 无子内容，不调 drawContent 无副作用
+    val kind = if (activeKind != 0) activeKind
+        else if (heldPage == st.page) heldKind else 0
+    val layer = when (kind) {
+        1 -> NativeDetailStore.detailLayer
+        2 -> NativeSearchStore.searchLayer
+        3 -> NativeHomeStore.homeLayer
+        else -> null
+    }
+    if (layer != null) {
+        val leftPx = when (kind) {
+            1 -> NativeDetailStore.winLeftPx
+            2 -> NativeSearchStore.winLeftPx
+            else -> NativeHomeStore.rectLeftPx
+        }
+        val topPx = when (kind) {
+            1 -> NativeDetailStore.winTopPx
+            2 -> NativeSearchStore.winTopPx
+            else -> NativeHomeStore.rectTopPx
+        }
+        // drawLayer 是 ContentDrawScope 的成员（drawBehind 的 DrawScope
+        // 没有），故走 drawWithContent；本 Box 无子内容，不调
+        // drawContent 无副作用。图层均为半尺寸录制，放大 2 倍画回原位
         Box(
             Modifier.fillMaxSize()
                 .onGloballyPositioned { winPos = it.positionInWindow() }
                 .drawWithContent {
                     translate(
-                        left = (NativeHomeStore.rectLeftPx - winPos.x),
-                        top = (NativeHomeStore.rectTopPx - winPos.y)
+                        left = (leftPx - winPos.x),
+                        top = (topPx - winPos.y)
                     ) {
-                        // 3.86.58：图层半尺寸录制，放大 2 倍画回原位
-                        scale(2f, 2f, Offset.Zero) { drawLayer(homeLayer) }
+                        scale(2f, 2f, Offset.Zero) { drawLayer(layer) }
                     }
                     drawRect(wash, size = size)
                 }
@@ -1095,9 +1094,18 @@ private fun DockRootContent(
     }
     val tSide = tSideA.value
     val collapseT = tSide
+    // 3.90.7：详情页隐藏放行 detail 时（detailSnapReturn 已置位）回归
+    // 走 snap 一步到位——网页那边回归是在页面滑走途中被页面挡着跑
+    // 完的，页面一消失 Dock 已是正常样；原生 Dock 在页面上层挡不
+    // 住，600ms 淡入全露在主页上（3.90.6 视频实锤导航栏关后仍透）
     val detailT by animateFloatAsState(
-        if (st.detail) 1f else 0f, tween(600, easing = DockEase), label = "dkDet"
+        if (st.detail) 1f else 0f,
+        if (st.detailSnapReturn) snap() else tween(600, easing = DockEase),
+        label = "dkDet"
     )
+    LaunchedEffect(detailT) {
+        if (detailT == 0f && st.detailSnapReturn) st.detailSnapReturn = false
+    }
     val navInset = WindowInsets.navigationBars.asPaddingValues()
         .calculateBottomPadding().value.coerceAtMost(10f)
     // —— 几何（网页 CSS 级联终局，单位 dp=CSS px）——
@@ -1108,7 +1116,8 @@ private fun DockRootContent(
             colActive -> 52f
             else -> 56f
         },
-        if (isLiuli) tween(800, easing = DockEase)
+        if (st.detailSnapReturn) snap()
+        else if (isLiuli) tween(800, easing = DockEase)
         else tween(600, easing = DockEase),
         label = "dkMiniH"
     )
