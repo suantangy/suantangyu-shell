@@ -231,7 +231,8 @@ private fun SearchHairline(pal: SearchPal) {
 
 private fun searchTextStyle(
     size: Float, lineHeight: Float, color: Color,
-    weight: FontWeight = FontWeight.W400
+    weight: FontWeight = FontWeight.W400,
+    clip: Boolean = false
 ): TextStyle = TextStyle(
     color = color,
     fontSize = size.sp,
@@ -240,7 +241,9 @@ private fun searchTextStyle(
     platformStyle = PlatformTextStyle(includeFontPadding = false),
     lineHeightStyle = LineHeightStyle(
         alignment = LineHeightStyle.Alignment.Center,
-        trim = LineHeightStyle.Trim.None
+        // clip＝CSS 行盒语义：行高小于字体自然行高时照样裁到行高
+        // （Trim.None 不裁、盒被撑大，见 3.88.3/3.88.4/3.88.5 实测）
+        trim = if (clip) LineHeightStyle.Trim.Both else LineHeightStyle.Trim.None
     )
 )
 
@@ -931,24 +934,29 @@ private fun SearchAlbumBlock(
                             }
                             row.tracks.forEachIndexed { ti, t ->
                                 Row(
+                                    // 3.88.5：行高写死 58.9（网页 10＋19.8＋3＋
+                                    // 16.1＋10）＋文字 clip 裁行盒——原先名行高
+                                    // 19.8＜15sp 自然行高、副行高 16.1＜16.36，
+                                    // Trim.None 不裁把每行撑高约 0.45，逐行
+                                    // 累积（cheng 双图实测第 7 行低 3.13）
                                     Modifier.fillMaxWidth()
                                         .clickable(
                                             interactionSource = remember { MutableInteractionSource() },
                                             indication = null
                                         ) { onAction("albumTrack", idx.toString(), ti.toString()) }
-                                        .padding(vertical = 10.dp),
+                                        .height(58.9.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)
                                 ) {
                                     Column(Modifier.weight(1f)) {
                                         Text(
                                             t.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                            style = searchTextStyle(15f, 19.8f, pal.label, FontWeight.W500)
+                                            style = searchTextStyle(15f, 19.8f, pal.label, FontWeight.W500, clip = true)
                                         )
                                         Text(
                                             t.sub, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.padding(top = 3.dp),
-                                            style = searchTextStyle(12f, 16.1f, pal.label3)
+                                            style = searchTextStyle(12f, 16.1f, pal.label3, clip = true)
                                         )
                                     }
                                     if (t.dur.isNotEmpty()) {
