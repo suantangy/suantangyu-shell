@@ -76,6 +76,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -354,12 +355,31 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
     }
     LaunchedEffect(st.dataVersion) { recordFrame++ }
 
+    // 3.90.10：页面的拖动位移/淡出改由系统搬动整个详情视图来做
+    // （translationY/alpha，合成器级变换）：拖动时页面内容一帧都不
+    // 用重画（比图层方案更顺），且页面内部从此不存在 dragA/ratioA
+    // 图层——录制框录到的内容物理上不可能带这对活引用，Dock 的
+    // 糊底不再跟随页面透明（3.90.8/3.90.9 在页面内部挪图层都没
+    // 断干净：3.90.9 还因录制框进了活动层、拖动时整页逐帧重画
+    // 而发涩）。宿主视图就是 detailComposeView（LocalView）
+    val hostView = LocalView.current
+    LaunchedEffect(Unit) {
+        snapshotFlow { dragA.value to ratioA.value }.collect { (d, r) ->
+            hostView.translationY = d
+            hostView.alpha = r
+        }
+    }
+
     LaunchedEffect(st.open) {
         if (st.open) {
             gestureClosing = false
             if (!shown) {
                 shown = true
                 st.rootShown = true
+                // 3.90.10：视图变换同步复位——不等 snapshotFlow 绕
+                // 一圈，防重开时墙晚一帧才出现
+                hostView.translationY = 0f
+                hostView.alpha = 1f
                 enterT.snapTo(0f)
                 enterA.snapTo(0f)
                 dragA.snapTo(0f)
@@ -419,26 +439,18 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
             .fillMaxSize()
             .onGloballyPositioned {
                 val p = it.positionInWindow()
-                st.winLeftPx = p.x.toInt()
-                st.winTopPx = p.y.toInt()
+                // 3.90.10：Dock 切片的对位锚只认完全在位时的窗口
+                // 位置——视图被拖动/淡出时不更新，糊底钉在原位
+                if (dragA.value == 0f && ratioA.value == 1f) {
+                    st.winLeftPx = p.x.toInt()
+                    st.winTopPx = p.y.toInt()
+                }
                 rootHpx = it.size.height.toFloat()
             }
     ) {
         val viewH = maxHeight
         val viewHpx = with(density) { viewH.toPx() }
         val heroH = minOf(viewH * 0.64f, 460.dp)
-        // 3.90.9：dragA/ratioA 包裹层——罩在录制框外侧（3.90.8 装
-        // 反了：包裹层套在录制框里面，录制画的正是包裹层、活引用
-        // 照样漏进指令单，Dock 照样跟着页面透明）。录制框在本层
-        // 里面，它录到的只有墙＋内容，不带这对引用
-        Box(
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    translationY = dragA.value
-                    alpha = ratioA.value
-                }
-        ) {
         Box(
             Modifier
                 .fillMaxSize()
@@ -531,9 +543,6 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                     // 踩下时根会先画一帧空页、又满足在位条件被录进去，
                     // Dock 吃到的就成了透明帧（3.90.5 真机视频实锤：
                     // 页面刚走、迷你条透底约 0.4 秒）
-                    // 3.90.9：录制框已在 dragA/ratioA 包裹层内侧（见
-                    // 录制框上方注释）——录到的内容不带这对活引用，
-                    // Dock 回放不再跟随页面位移/透明
                     if (frame >= 0 && st.open && dragA.value == 0f &&
                         ratioA.value == 1f
                     ) {
@@ -561,9 +570,9 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    // 3.90.8：墙的位移/透明改由外层包裹层统一提供
-                    // （3.87.8 定墙跟随 ratioA 的行为不变，只是换了
-                    // 承载层，见包裹层注释）
+                    // 3.90.10：墙的位移/透明由详情视图本身的变换
+                    // 提供（3.87.8 定墙跟随 ratioA 的行为不变，承载
+                    // 层换成视图，见根部视图变换注释）
                     .background(Color(0xFF0C0C0E))
             ) {
                 val wallBmp = CoverBitmap(st.wallCover.ifEmpty { st.cover }, full = true)
@@ -600,8 +609,8 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        // 3.90.8：只留开场自身的位移/淡入；dragA 与
-                        // ratioA 改由外层包裹层统一提供（乘积等价）
+                        // 3.90.10：只留开场自身的位移/淡入；dragA 与
+                        // ratioA 由详情视图本身的变换提供（乘积等价）
                         translationY = (1f - enterT.value) * 0.10f * viewHpx
                         alpha = enterA.value
                     }
@@ -690,8 +699,6 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                         .background(Color.White.copy(alpha = 0.28f))
                 )
             }
-        }
-        // 3.90.9：包裹层在此收尾（录制框在层内，见录制框上方注释）
         }
     }
 }
