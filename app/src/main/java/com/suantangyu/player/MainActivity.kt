@@ -39,6 +39,17 @@ import java.net.HttpURLConnection
 import java.net.URL
 import androidx.activity.addCallback
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import kotlin.math.roundToInt
 import android.view.ViewGroup
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
@@ -418,10 +429,10 @@ class MainActivity : AppCompatActivity() {
                 NativeQueueStore.hideSignal++
             } else if (NativePlayerStore.visible) {
                 NativePlayerStore.hideSignal++
-            } else if (NativeSearchStore.sheetIndex >= 0) {
-                // 3.88.7：原生操作卡开着先关卡（3.88.1 借网页卡片时返回
-                // 落到 WebView 历史、实测直接退出 App，cheng 录屏实锤）
-                NativeSearchStore.sheetIndex = -1
+            } else if (NativeSongSheetStore.visible) {
+                // 操作卡开着先关卡（3.88.7 搜索卡立的规矩，3.89.0 起
+                // 共用卡同此）——不落 WebView 历史、不穿透退出
+                NativeSongSheetStore.close()
             } else if (NativeDetailStore.open) {
                 detailAction("close", "")
             } else if (NativeDockStore.page == "search" && NativeSearchStore.received) {
@@ -605,75 +616,130 @@ class MainActivity : AppCompatActivity() {
         val cv = ComposeView(this)
         cv.visibility = View.GONE
         cv.setContent {
-            if (NativeHomeStore.platMenuShown &&
-                (NativeDockStore.page == "home" || NativeDockStore.page == "search")
+            // 3.89.0：共用操作卡的真糊第二层——卡打开期间把卡以下内容
+            // （菜单/Dock/播放页/队列）录成糊图层供卡片切（Dock 玻璃同
+            // 配方：半尺寸、BlurEffect 75 Clamp、饱和 1.85）；平时不录
+            val underLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+            var underFxSet by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+            androidx.compose.runtime.SideEffect {
+                NativeSongSheetStore.underLayer = underLayer
+                if (!underFxSet && Build.VERSION.SDK_INT >= 31) {
+                    underFxSet = true
+                    try {
+                        underLayer.renderEffect = androidx.compose.ui.graphics.BlurEffect(
+                            75f, 75f, androidx.compose.ui.graphics.TileMode.Clamp
+                        )
+                        val sat = 1.85f
+                        underLayer.colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(
+                            androidx.compose.ui.graphics.ColorMatrix(
+                                floatArrayOf(
+                                    0.213f + 0.787f * sat, 0.715f - 0.715f * sat, 0.072f - 0.072f * sat, 0f, 0f,
+                                    0.213f - 0.213f * sat, 0.715f + 0.285f * sat, 0.072f - 0.072f * sat, 0f, 0f,
+                                    0.213f - 0.213f * sat, 0.715f - 0.715f * sat, 0.072f + 0.928f * sat, 0f, 0f,
+                                    0f, 0f, 0f, 1f, 0f
+                                )
+                            )
+                        )
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+            androidx.compose.foundation.layout.Box(
+                Modifier
+                    .fillMaxSize()
+                    .onGloballyPositioned {
+                        val pos = it.positionInWindow()
+                        NativeSongSheetStore.underLeftPx = pos.x.roundToInt()
+                        NativeSongSheetStore.underTopPx = pos.y.roundToInt()
+                    }
+                    .drawWithContent {
+                        if (NativeSongSheetStore.visible && Build.VERSION.SDK_INT >= 31) {
+                            val cds = this
+                            try {
+                                underLayer.record(
+                                    androidx.compose.ui.unit.IntSize(
+                                        (size.width / 2f).toInt(),
+                                        (size.height / 2f).toInt()
+                                    )
+                                ) {
+                                    scale(0.5f, 0.5f, Offset.Zero) {
+                                        with(cds) { drawContent() }
+                                    }
+                                }
+                            } catch (_: Exception) {
+                            }
+                        }
+                        drawContent()
+                    }
             ) {
-                HomePlatMenu(
-                    onSelect = { id ->
-                        NativeHomeStore.platMenuShown = false
-                        runJsOnPage("window.__aqSetPlat&&window.__aqSetPlat('$id')")
+                if (NativeHomeStore.platMenuShown &&
+                    (NativeDockStore.page == "home" || NativeDockStore.page == "search")
+                ) {
+                    HomePlatMenu(
+                        onSelect = { id ->
+                            NativeHomeStore.platMenuShown = false
+                            runJsOnPage("window.__aqSetPlat&&window.__aqSetPlat('$id')")
+                        },
+                        onDismiss = {
+                            NativeHomeStore.platMenuShown = false
+                            runJsOnPage("window.__aqPlatMenuClosed&&window.__aqPlatMenuClosed()")
+                        }
+                    )
+                }
+                NativeDockRoot(
+                    onTab = { p ->
+                        // 3.86.63: web __aqDockGo expands a collapsed dock on any
+                        // tab/side-button tap; mirror it shell-side - onDockState
+                        // ignores the web's collapsed value while the native
+                        // home is up, which also swallowed that tap-expand
+                        NativeDockStore.collapsed = false
+                        runJsOnPage("window.__aqDockGo&&window.__aqDockGo('$p')")
                     },
-                    onDismiss = {
-                        NativeHomeStore.platMenuShown = false
-                        runJsOnPage("window.__aqPlatMenuClosed&&window.__aqPlatMenuClosed()")
+                    onToggle = { nativePlayerToggle() },
+                    onNext = { nativePlayerStep(next = true) },
+                    onOpenPlayer = {
+                        showNativePlayer(NativeDockStore.dark, NativeDockStore.accentHex)
+                    },
+                    onQueue = {
+                        showNativeQueue(NativeDockStore.dark, NativeDockStore.accentHex)
                     }
                 )
+                NativePlayerRoot(
+                    onClose = { onNativePlayerHidden() },
+                    onToggle = { nativePlayerToggle() },
+                    onPrev = { nativePlayerStep(next = false) },
+                    onNext = { nativePlayerStep(next = true) },
+                    onSeek = { pos -> nativePlayerSeek(pos) },
+                    onMode = { runJsOnPage("window.__aqPlayerCmd&&window.__aqPlayerCmd('mode')") },
+                    onFav = { runJsOnPage("window.__aqPlayerCmd&&window.__aqPlayerCmd('fav')") },
+                    onRate = { r -> nativePlayerRate(r) },
+                    onSleep = { mins, after, label -> nativePlayerSleep(mins, after, label) },
+                    onQueue = { showNativeQueue(playerLastDark, playerLastAccent) },
+                    onOpenWeb = {
+                        NativePlayerStore.hideSignal++
+                        runJsOnPage("window.__aqOpenWebPlayer&&window.__aqOpenWebPlayer()")
+                    },
+                    onTool = { tool ->
+                        NativePlayerStore.hideSignal++
+                        runJsOnPage("window.__aqOpenWebPlayer&&window.__aqOpenWebPlayer()")
+                        playerPollHandler.postDelayed({
+                            runJsOnPage(
+                                "window.__aqPlayerCmd&&window.__aqPlayerCmd('tool:$tool')"
+                            )
+                        }, 750)
+                    },
+                )
+                NativeQueueRoot(
+                    onPlay = { key -> nativeQueuePlay(key) },
+                    onRemove = { key -> nativeQueueRemove(key) },
+                    onMove = { key, to -> nativeQueueMove(key, to) },
+                    onLoadMore = { nativeQueueEdit("loadmore", "", 0) },
+                    onHidden = { syncNativeComposeVisibility() }
+                )
             }
-            NativeDockRoot(
-                onTab = { p ->
-                    // 3.86.63: web __aqDockGo expands a collapsed dock on any
-                    // tab/side-button tap; mirror it shell-side - onDockState
-                    // ignores the web's collapsed value while the native
-                    // home is up, which also swallowed that tap-expand
-                    NativeDockStore.collapsed = false
-                    runJsOnPage("window.__aqDockGo&&window.__aqDockGo('$p')")
-                },
-                onToggle = { nativePlayerToggle() },
-                onNext = { nativePlayerStep(next = true) },
-                onOpenPlayer = {
-                    showNativePlayer(NativeDockStore.dark, NativeDockStore.accentHex)
-                },
-                onQueue = {
-                    showNativeQueue(NativeDockStore.dark, NativeDockStore.accentHex)
-                }
-            )
-            NativePlayerRoot(
-                onClose = { onNativePlayerHidden() },
-                onToggle = { nativePlayerToggle() },
-                onPrev = { nativePlayerStep(next = false) },
-                onNext = { nativePlayerStep(next = true) },
-                onSeek = { pos -> nativePlayerSeek(pos) },
-                onMode = { runJsOnPage("window.__aqPlayerCmd&&window.__aqPlayerCmd('mode')") },
-                onFav = { runJsOnPage("window.__aqPlayerCmd&&window.__aqPlayerCmd('fav')") },
-                onRate = { r -> nativePlayerRate(r) },
-                onSleep = { mins, after, label -> nativePlayerSleep(mins, after, label) },
-                onQueue = { showNativeQueue(playerLastDark, playerLastAccent) },
-                onOpenWeb = {
-                    NativePlayerStore.hideSignal++
-                    runJsOnPage("window.__aqOpenWebPlayer&&window.__aqOpenWebPlayer()")
-                },
-                onTool = { tool ->
-                    NativePlayerStore.hideSignal++
-                    runJsOnPage("window.__aqOpenWebPlayer&&window.__aqOpenWebPlayer()")
-                    playerPollHandler.postDelayed({
-                        runJsOnPage(
-                            "window.__aqPlayerCmd&&window.__aqPlayerCmd('tool:$tool')"
-                        )
-                    }, 750)
-                },
-            )
-            NativeQueueRoot(
-                onPlay = { key -> nativeQueuePlay(key) },
-                onRemove = { key -> nativeQueueRemove(key) },
-                onMove = { key, to -> nativeQueueMove(key, to) },
-                onLoadMore = { nativeQueueEdit("loadmore", "", 0) },
-                onHidden = { syncNativeComposeVisibility() }
-            )
-            // 3.88.7：搜索长按操作卡（原生）——盖层最末，压住 Dock 与
-            // 标题行，同网页遮罩语义
-            NativeSearchSheet(
-                onAction = { act, a, b -> searchAction(act, a, b) }
-            )
+            // 3.89.0：全 App 共用歌曲操作卡（3.88.7 的搜索卡推广）——
+            // 盖层最末，压住 Dock 与标题行，同网页遮罩语义
+            NativeSongSheet()
         }
         addContentView(
             cv,

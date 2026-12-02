@@ -928,7 +928,11 @@ private fun DetailSongRow(
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(if (pressed) Color.White.copy(alpha = 0.08f) else Color.Transparent)
+            // 3.89.0：按压改整行淡到 0.72（全 App 歌曲行统一值，网页
+            // .detail-song-row:active 同步改）；原先压一层白 0.08 罩是
+            // 网页自加、上游没有。长按改弹共用原生卡——原先转发网页
+            // openSheet，卡画在 WebView 里被原生详情层压住看不见
+            .graphicsLayer { alpha = if (pressed) 0.72f else 1f }
             .pointerInput(index) {
                 detectTapGestures(
                     onPress = {
@@ -943,7 +947,12 @@ private fun DetailSongRow(
                     },
                     onLongPress = {
                         if (System.currentTimeMillis() - lastHeartAt > 600) {
-                            onAction("rowLong", index.toString())
+                            NativeSongSheetStore.show(
+                                liked = song.liked,
+                                onPlay = { onAction("row", index.toString()) },
+                                onLike = { onAction("rowLike", index.toString()) },
+                                onDownload = { onAction("download", index.toString()) }
+                            )
                         }
                     }
                 )

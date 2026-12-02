@@ -6,6 +6,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -856,10 +858,16 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                         .padding(top = 0.86.dp, bottom = 0.85.dp)
                                 ) {
                                     rows.forEachIndexed { ri, row ->
+                                        val nsSrc = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                                        val nsPressed by nsSrc.collectIsPressedAsState()
                                         Row(
                                             Modifier
                                                 .fillMaxWidth()
-                                                .clickable {
+                                                .graphicsLayer { alpha = if (nsPressed) 0.72f else 1f }
+                                                .clickable(
+                                                    interactionSource = nsSrc,
+                                                    indication = null
+                                                ) {
                                                     onAction("ns", (myBase + ri).toString())
                                                 }
                                                 .padding(horizontal = 14.dp, vertical = 11.dp),
@@ -906,7 +914,15 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         st.hot.forEachIndexed { i, s ->
                             HotRow(s, pal, i == st.hot.lastIndex,
                                 onClick = { onAction("hot", i.toString()) },
-                                onLike = { onAction("hotLike", i.toString()) })
+                                onLike = { onAction("hotLike", i.toString()) },
+                                onLong = {
+                                    NativeSongSheetStore.show(
+                                        liked = s.fav,
+                                        onPlay = { onAction("hot", i.toString()) },
+                                        onLike = { onAction("hotLike", i.toString()) },
+                                        onDownload = { onAction("hotDownload", i.toString()) }
+                                    )
+                                })
                         }
                     }
                     Spacer(Modifier.height(28.dp))
@@ -1194,13 +1210,33 @@ private fun DuoCard(
 @Composable
 private fun HotRow(
     s: HomeHot, pal: HomePal, isLast: Boolean,
-    onClick: () -> Unit, onLike: () -> Unit
+    onClick: () -> Unit, onLike: () -> Unit, onLong: () -> Unit
 ) {
+    // 3.89.0：按压整行瞬间淡到 0.72（网页 .song:active，全 App 歌曲行
+    // 统一）；长按弹共用操作卡。手势分工照搜索/详情行：红心按下打点，
+    // 行点击/长按按时间窗避开它。此前是默认 clickable 的水波纹＋无长按
+    var lastHeartAt by remember { mutableStateOf(0L) }
+    var pressed by remember { mutableStateOf(false) }
     Column {
         Row(
             Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onClick)
+                .graphicsLayer { alpha = if (pressed) 0.72f else 1f }
+                .pointerInput(s) {
+                    detectTapGestures(
+                        onPress = {
+                            pressed = true
+                            tryAwaitRelease()
+                            pressed = false
+                        },
+                        onTap = {
+                            if (System.currentTimeMillis() - lastHeartAt > 60) onClick()
+                        },
+                        onLongPress = {
+                            if (System.currentTimeMillis() - lastHeartAt > 600) onLong()
+                        }
+                    )
+                }
                 .padding(vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1250,8 +1286,15 @@ private fun HotRow(
             Box(
                 Modifier
                     .size(34.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onLike),
+                    .pointerInput(s) {
+                        detectTapGestures(
+                            onPress = {
+                                lastHeartAt = System.currentTimeMillis()
+                                tryAwaitRelease()
+                            },
+                            onTap = { onLike() }
+                        )
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 val heartPath = remember { PathParser().parsePathString(HEART_PATH).toPath() }
@@ -1520,8 +1563,32 @@ fun HomePlatMenu(onSelect: (String) -> Unit, onDismiss: () -> Unit) {
             // ——网页 .plat-menu 是 backdrop 糊＋rgba(255,255,255,.72) 罩
             // （深色 rgba(44,44,46,.72)）；画顶部条带图层切片对位再压同值
             // 罩，图层不可用时回落实底（旧观感）
+            // 3.89.0：搜索页在场时改切搜索视图的图层（DockBackdropSlice 同
+            // 源）——此前只有主页条带一支，主页隐藏时不录图，菜单在搜索
+            // 页只剩 0.72 白罩压在清晰内容上、没有糊（cheng 截图实锤）
+            val searchLayer = if (NativeSearchStore.blurActive()) {
+                NativeSearchStore.searchLayer
+            } else null
             val topLayer = st.homeLayerTop
-            if (topLayer != null && Build.VERSION.SDK_INT >= 31) {
+            if (searchLayer != null && Build.VERSION.SDK_INT >= 31) {
+                var mWinPos by remember { mutableStateOf(Offset.Zero) }
+                Box(
+                    Modifier.matchParentSize()
+                        .onGloballyPositioned { mWinPos = it.positionInWindow() }
+                        .drawWithContent {
+                            translate(
+                                left = (NativeSearchStore.winLeftPx - mWinPos.x),
+                                top = (NativeSearchStore.winTopPx - mWinPos.y)
+                            ) {
+                                scale(2f, 2f, Offset.Zero) { drawLayer(searchLayer) }
+                            }
+                            drawRect(
+                                if (st.dark) Color(44, 44, 46).copy(alpha = 0.72f)
+                                else Color.White.copy(alpha = 0.72f)
+                            )
+                        }
+                )
+            } else if (topLayer != null && Build.VERSION.SDK_INT >= 31) {
                 var mWinPos by remember { mutableStateOf(Offset.Zero) }
                 Box(
                     Modifier.matchParentSize()
