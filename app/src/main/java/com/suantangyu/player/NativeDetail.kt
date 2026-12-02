@@ -76,6 +76,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -354,6 +355,19 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
     }
     LaunchedEffect(st.dataVersion) { recordFrame++ }
 
+    // 3.90.12：页面的淡出（ratioA）改由详情视图本身的 alpha 承担，
+    // 位移（dragA）留在页面内的墙/内容图层上。原先两者同挂页面
+    // 图层，Dock 的糊底是录制回放、回放引用活图层——墙一淡糊底
+    // 跟着淡，底下锐的主页鬼影透出（cheng 复看后定：跟着墙实时
+    // 糊是对的、跟着透明不对；网页版迷你条全程不透明）。ratioA
+    // 搬到视图层后，录制内容里再无这对引用：糊底继续实时跟随墙
+    // 的位移，浓度永远是在位时的样子。页面自身外观不变（视图
+    // alpha 与图层 alpha 乘积等价）
+    val hostView = LocalView.current
+    LaunchedEffect(Unit) {
+        snapshotFlow { ratioA.value }.collect { hostView.alpha = it }
+    }
+
     LaunchedEffect(st.open) {
         if (st.open) {
             gestureClosing = false
@@ -364,6 +378,8 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                 enterA.snapTo(0f)
                 dragA.snapTo(0f)
                 ratioA.snapTo(1f)
+                // 3.90.12：视图 alpha 同步复位，防重开时墙晚一帧
+                hostView.alpha = 1f
                 if (listState.firstVisibleItemIndex != 0 ||
                     listState.firstVisibleItemScrollOffset != 0
                 ) {
@@ -536,9 +552,10 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                         // 网页 applyDrag：墙和页面一起位移、一起变透明
                         // （同一个 ratio）。3.87.2 时我把网页代码读反了、
                         // 把墙改成全程不透明，下拉就没有网页那种透出
-                        // 后面主页的效果——3.87.8 改回跟随 ratioA
+                        // 后面主页的效果——3.87.8 改回跟随 ratioA。
+                        // 3.90.12：位移仍在此（Dock 糊底要实时跟随），
+                        // 透明改由详情视图的 alpha 承担（见根部注释）
                         translationY = dragA.value
-                        alpha = ratioA.value
                     }
                     .background(Color(0xFF0C0C0E))
             ) {
@@ -577,7 +594,8 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                     .fillMaxSize()
                     .graphicsLayer {
                         translationY = (1f - enterT.value) * 0.10f * viewHpx + dragA.value
-                        alpha = enterA.value * ratioA.value
+                        // 3.90.12：ratioA 改由详情视图 alpha 承担
+                        alpha = enterA.value
                     }
 
             ) {

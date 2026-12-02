@@ -111,6 +111,8 @@ object NativeDockStore {
     var page by mutableStateOf("home")
     var collapsed by mutableStateOf(false)
     var detail by mutableStateOf(false)
+    // 3.90.12：网页推来的 detail 原值；生效 detail 在详情在场期间被 rootShown 顶住、等 onHidden 才释放（网页版导航栏等页面走完才回来）
+    var detailWeb by mutableStateOf(false)
     var style by mutableStateOf("liuli")
     var dark by mutableStateOf(false)
     var accent by mutableStateOf(Color(0xFFFA2D48))

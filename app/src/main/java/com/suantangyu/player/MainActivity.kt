@@ -644,6 +644,9 @@ class MainActivity : AppCompatActivity() {
         detailComposeView = detailCv
         NativeDetailStore.onHidden = {
             detailComposeView?.visibility = View.INVISIBLE
+            // 3.90.12：详情页真正关完，此刻才释放 Dock 的 detail
+            // 状态，导航栏的回位动画从这里开始跑（对齐网页时序）
+            NativeDockStore.detail = NativeDockStore.detailWeb
         }
         val cv = ComposeView(this)
         cv.visibility = View.GONE
@@ -934,7 +937,12 @@ class MainActivity : AppCompatActivity() {
                 val oldCollapsed = NativeDockStore.collapsed
                 val oldDetail = NativeDockStore.detail
                 NativeDockStore.page = o.optString("page", "home")
-                NativeDockStore.detail = o.optBoolean("detail")
+                // 3.90.12：detail 先存原值；生效值在详情页在场期间
+                // 顶住不放——网页关闭一开始就推 detail=false，若立刻
+                // 生效，导航栏会在页面还没走完时半透明长回来（网页版
+                // 是页面走完导航栏才回来）；释放点在 onHidden
+                NativeDockStore.detailWeb = o.optBoolean("detail")
+                NativeDockStore.detail = NativeDockStore.detailWeb || NativeDetailStore.rootShown
                 // 3.86.0：原生主页在场时，收起由主页滚动驱动（网页主页没在滚、
                 // 它推的收起值已过期），不采网页值
                 if (!NativeHomeStore.visibleNow()) {
