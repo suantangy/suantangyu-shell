@@ -554,6 +554,24 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         )
+        // 3.88.0：搜索页独立视图（标题层之上、详情视图之下，全屏）——
+        // 详情页（专辑/歌单点开）盖在它上面，标题行（headerCv）压在
+        // 它之上与主页共用同一组件
+        val searchCv = ComposeView(this)
+        searchCv.visibility = View.INVISIBLE
+        searchCv.setContent {
+            NativeSearchRoot(
+                onAction = { act, a, b -> searchAction(act, a, b) }
+            )
+        }
+        addContentView(
+            searchCv,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        searchComposeView = searchCv
         // 3.87.0：详情页独立视图（主页之上、主盖层之下，全屏）
         val detailCv = ComposeView(this)
         detailCv.visibility = View.INVISIBLE
@@ -576,7 +594,9 @@ class MainActivity : AppCompatActivity() {
         val cv = ComposeView(this)
         cv.visibility = View.GONE
         cv.setContent {
-            if (NativeHomeStore.platMenuShown && NativeDockStore.page == "home") {
+            if (NativeHomeStore.platMenuShown &&
+                (NativeDockStore.page == "home" || NativeDockStore.page == "search")
+            ) {
                 HomePlatMenu(
                     onSelect = { id ->
                         NativeHomeStore.platMenuShown = false
@@ -837,6 +857,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 refreshNativeDock()
                 syncHomeView()
+                syncSearchView()
                 if (NativeDockStore.collapsed != oldCollapsed ||
                     NativeDockStore.detail != oldDetail
                 ) {
@@ -963,6 +984,44 @@ class MainActivity : AppCompatActivity() {
     /** 3.87.0：详情页点击回线到网页 __aqDetailAction */
     private fun detailAction(act: String, arg: String) {
         runJsOnPage("window.__aqDetailAction&&window.__aqDetailAction('$act','$arg')")
+    }
+
+    /** 3.88.0：搜索页独立视图（标题层之上、详情视图之下） */
+    private var searchComposeView: ComposeView? = null
+
+    /** 3.88.0：网页推搜索页快照（桥线程进来，切主线程落状态） */
+    fun onSearchState(json: String) {
+        runOnUiThread {
+            NativeSearchStore.parse(json)
+            syncSearchView()
+        }
+    }
+
+    /** 3.88.0：搜索页输入/点击回线到网页 __aqSearchAction（参数含用户
+     * 输入的原文，必须转义后再拼 JS 字符串） */
+    private fun searchAction(act: String, a: String, b: String) {
+        fun esc(s: String): String = s
+            .replace("\\", "\\\\")
+            .replace("'", "\\'")
+            .replace("\n", "\\n")
+            .replace("\r", "")
+        runJsOnPage(
+            "window.__aqSearchAction&&window.__aqSearchAction(" +
+                "'${esc(act)}','${esc(a)}','${esc(b)}')"
+        )
+    }
+
+    /** 3.88.0：搜索视图显隐（INVISIBLE 保住滚动与输入状态） */
+    private fun syncSearchView() {
+        val sv = searchComposeView ?: return
+        val show = NativeSearchStore.received && NativeDockStore.page == "search"
+        if (show) {
+            if (sv.visibility != View.VISIBLE) sv.visibility = View.VISIBLE
+            NativeSearchStore.rootShown = true
+        } else {
+            if (sv.visibility != View.INVISIBLE) sv.visibility = View.INVISIBLE
+            NativeSearchStore.rootShown = false
+        }
     }
 
     /** 3.86.5：主页独立视图的显隐与位置（跟快照 rect 走；INVISIBLE 保住滚动状态） */

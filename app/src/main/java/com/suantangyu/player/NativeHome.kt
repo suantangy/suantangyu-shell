@@ -169,7 +169,8 @@ object NativeHomeStore {
     // 主页视图里（详情视图之下），详情打开时由详情整层物理盖住、滑开
     // 自然露出；visibleNow 的 detail 条款只留给图层录制等内部逻辑
     fun headerNow(): Boolean =
-        enabled && NativeDockStore.page == "home" &&
+        enabled && (NativeDockStore.page == "home" ||
+            (NativeDockStore.page == "search" && NativeSearchStore.received)) &&
             rectWidthPx > 0 && rectHeightPx > 0
 
     fun blurActive(): Boolean =
@@ -1310,7 +1311,15 @@ fun HomeHeaderNative() {
     Box(Modifier.fillMaxSize()) {
         if (st.titleRectW > 0) {
             androidx.compose.material3.Text(
-                text = st.titleText,
+                // 3.88.0：搜索页共用这行标题，文案以搜索快照的为准
+                // （搜索/AI搜索，网页 syncAiSearchUI 维护）
+                text = if (NativeDockStore.page == "search" &&
+                    NativeSearchStore.hdrTitle.isNotEmpty()
+                ) {
+                    NativeSearchStore.hdrTitle
+                } else {
+                    st.titleText
+                },
                 maxLines = 1,
                 style = TextStyle(
                     color = pal.label,

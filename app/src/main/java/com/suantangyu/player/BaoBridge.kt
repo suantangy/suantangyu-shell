@@ -510,6 +510,17 @@ class BaoBridge(private val activity: MainActivity) {
         activity.onDetailState(json)
     }
 
+    /** 1_199/3.88.0: shell draws the search page natively; the page
+     * hides its own search DOM only when this method exists */
+    @JavascriptInterface
+    fun hasNativeSearch(): Boolean = true
+
+    /** 3.88.0：网页推搜索页快照（1_199 __aqSearchPush 发起） */
+    @JavascriptInterface
+    fun postSearch(json: String) {
+        activity.onSearchState(json)
+    }
+
     /** 3.86.3：1_187 起带胶囊当场 rect（设备 px），菜单锚点不再吃快照旧值 */
     @JavascriptInterface
     fun postHomePlatTap(x: Int, y: Int, w: Int, h: Int) {
