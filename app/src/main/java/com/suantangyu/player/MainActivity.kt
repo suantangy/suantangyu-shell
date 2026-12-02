@@ -24,6 +24,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import org.json.JSONObject
+import android.view.MotionEvent
 import android.view.View
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -531,6 +532,37 @@ class MainActivity : AppCompatActivity() {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         scriptFileLauncher.launch(intent)
+    }
+
+    // 3.90.0：换源菜单的触摸对齐上游——上游菜单没有遮罩层，卡外任何
+    // 手势（点按钮、点页签、开始滑动）都直接落到页面上生效，菜单只是
+    // 顺手关掉。此前壳里菜单根上铺了全屏 clickable 吞掉卡外触摸：
+    // 点外面只关菜单、那一下到不了下面的按钮，滑动也被吞。
+    // 改法：菜单不再拦截（见 HomePlatMenu 拆遮罩），Activity 在事件
+    // 分发入口看一眼——菜单开着且按下点不在卡片、不在胶囊上，就把
+    // 菜单关掉（同步通知网页），事件本身原样放行、绝不消费。
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN &&
+            NativeHomeStore.platMenuShown
+        ) {
+            val st = NativeHomeStore
+            val x = ev.rawX
+            val y = ev.rawY
+            val inCard = st.menuCardW > 0 &&
+                x >= st.menuCardL && x < st.menuCardL + st.menuCardW &&
+                y >= st.menuCardT && y < st.menuCardT + st.menuCardH
+            val aL = if (st.menuAnchorW > 0) st.menuAnchorL else st.platRectL
+            val aT = if (st.menuAnchorW > 0) st.menuAnchorT else st.platRectT
+            val aW = if (st.menuAnchorW > 0) st.menuAnchorW else st.platRectW
+            val aH = if (st.menuAnchorW > 0) st.menuAnchorH else st.platRectH
+            val inCapsule = aW > 0 &&
+                x >= aL && x < aL + aW && y >= aT && y < aT + aH
+            if (!inCard && !inCapsule) {
+                st.platMenuShown = false
+                runJsOnPage("window.__aqPlatMenuClosed&&window.__aqPlatMenuClosed()")
+            }
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onDestroy() {

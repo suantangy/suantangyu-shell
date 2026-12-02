@@ -77,6 +77,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.IntOffset
@@ -126,6 +127,10 @@ object NativeHomeStore {
     var hot by mutableStateOf<List<HomeHot>>(emptyList())
     var hotRefresh by mutableStateOf(false)
     var rankMsg by mutableStateOf("")
+    // 3.90.0：热门歌单网格的空态文案（网页 #homePlGrid .empty，如
+    // 「换一批…」「加载歌单…」）与换一批进行中标记（按钮变淡）
+    var plMsg by mutableStateOf("")
+    var plRefresh by mutableStateOf(false)
     var ranks by mutableStateOf<List<HomeCard>>(emptyList())
     // 3.86.2 ⑥：站源菜单数据（快照 plats/platRect）与原生菜单开关（壳本地状态）
     var plats by mutableStateOf<List<HomePlat>>(emptyList())
@@ -134,6 +139,12 @@ object NativeHomeStore {
     var platRectW by mutableStateOf(0)
     var platRectH by mutableStateOf(0)
     var platMenuShown by mutableStateOf(false)
+    // 3.90.0：菜单卡片的窗口矩形（设备 px，HomePlatMenu 布局时回写）——
+    // MainActivity.dispatchTouchEvent 靠它区分卡内/卡外按下
+    var menuCardL by mutableStateOf(0)
+    var menuCardT by mutableStateOf(0)
+    var menuCardW by mutableStateOf(0)
+    var menuCardH by mutableStateOf(0)
     // 3.86.64: native header row (1_191 snapshot) - title rect/text and the
     // flag that the web hid its own header (shell draws only then)
     var titleRectL by mutableStateOf(0)
@@ -237,6 +248,8 @@ object NativeHomeStore {
                 val c = plArr!!.optJSONObject(i) ?: JSONObject()
                 HomeCard(c.optString("cover"), c.optString("name"), c.optString("src"))
             }
+            plMsg = o.optString("plMsg", "")
+            plRefresh = o.optBoolean("plRefresh", false)
             hotRefresh = o.optBoolean("hotRefresh", false)
             nsMsg = o.optString("nsMsg", "")
             val nsArr = o.optJSONArray("nsCards")
@@ -683,6 +696,9 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                 "换一批", color = NativeDockStore.accent, fontSize = 17.sp,
                                 fontWeight = FontWeight(600),
                                 modifier = Modifier
+                                    // 3.90.0：换一批进行中按钮变淡，对齐网页
+                                    // .ch-refresh-text.spin 的 opacity .55
+                                    .alpha(if (st.plRefresh) 0.55f else 1f)
                                     .clip(RoundedCornerShape(8.dp))
                                     .clickable { onAction("chRefresh", "") }
                                     .padding(horizontal = 6.dp, vertical = 2.dp)
@@ -705,7 +721,18 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     }
                 }
                 item(key = "chGrid") {
-                    if (st.chView == "playlist") {
+                    if (st.chView == "playlist" && st.playlists.isEmpty() &&
+                        st.plMsg.isNotEmpty()
+                    ) {
+                        // 3.90.0：网页 #homePlGrid 的 .empty 占位（换一批…/
+                        // 加载歌单…）——此前快照不带这个状态，原生只看到
+                        // 空列表、整段塌掉（cheng 双录屏对比实锤）；画法与
+                        // nsMsg/rankMsg 两处空态同款
+                        androidx.compose.material3.Text(
+                            st.plMsg, color = pal.label3, fontSize = 13.sp,
+                            modifier = Modifier.padding(vertical = 16.dp)
+                        )
+                    } else if (st.chView == "playlist") {
                         Grid3(st.playlists.size) { i ->
                             val c = st.playlists[i]
                             Column(
@@ -1541,21 +1568,31 @@ fun HomePlatMenu(onSelect: (String) -> Unit, onDismiss: () -> Unit) {
         (screenWPx - (aL + aW)).toDp()
     }
     val topDp = with(density) { (aT + aH).toDp() } + 6.dp
+    // 3.90.0：菜单离场时清卡片矩形（dispatchTouchEvent 的卡内判定靠它）
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            st.menuCardL = 0; st.menuCardT = 0
+            st.menuCardW = 0; st.menuCardH = 0
+        }
+    }
     if (st.plats.isEmpty() || aW <= 0) return
+    // 3.90.0：拆掉原来的全屏遮罩 Box——它带 clickable 吞掉一切卡外
+    // 触摸（点外面只关菜单、按钮收不到、页面滑不动），与上游不符。
+    // 上游菜单无遮罩：卡外手势归页面，关闭由 MainActivity 在分发
+    // 入口看 ACTION_DOWN 代劳。根 Box 无任何手势处理，不消费事件。
     Box(Modifier.fillMaxSize()) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .clickable(
-                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                    indication = null
-                ) { onDismiss() }
-        )
         Box(
             Modifier
                 .align(Alignment.TopEnd)
                 .padding(top = topDp, end = endDp)
                 .width(160.dp)
+                .onGloballyPositioned {
+                    val pos = it.positionInWindow()
+                    st.menuCardL = pos.x.roundToInt()
+                    st.menuCardT = pos.y.roundToInt()
+                    st.menuCardW = it.size.width
+                    st.menuCardH = it.size.height
+                }
                 .shadow(16.dp, RoundedCornerShape(14.dp))
                 .clip(RoundedCornerShape(14.dp))
         ) {
@@ -1636,14 +1673,16 @@ fun HomePlatMenu(onSelect: (String) -> Unit, onDismiss: () -> Unit) {
                         fontWeight = if (p.on) FontWeight(700) else FontWeight(500)
                     )
                     androidx.compose.material3.Text(
-                        // 网页真相（renderPlatMenu 源码）：尾标是 button 里的
-                        // 裸文本节点、根本没套 .plat-src-hint 类（那条 11px/
-                        // label-3 的 CSS 是死规则）——它就是按钮正文，与行名
-                        // 同字号同色同字重（3.86.41 定版，随卡片效果一并移植）
+                        // 3.90.0 尾标向上游看齐（cheng 拍板）：上游
+                        // .plat-src-hint 是 11px/label-3 灰/400 的独立小字，
+                        // 选中行也不变红。我们网页 renderPlatMenu 曾把尾标
+                        // 写成裸文本节点、同名同色（自家那条同款 CSS 因此
+                        // 成了死规则），原生照着错版抄成了同字号同色；
+                        // 本版两边一并改正：网页补回 span 类，壳按上游值画
                         p.tail,
-                        color = if (p.on) Color(0xFFFA2D48) else pal.label,
-                        fontSize = 14.sp,
-                        fontWeight = if (p.on) FontWeight(700) else FontWeight(500)
+                        color = pal.label3,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight(400)
                     )
                 }
             }
