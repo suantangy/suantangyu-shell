@@ -219,6 +219,16 @@ private fun srcColorOf(plat: String, dark: Boolean): Color = when (plat) {
     else -> SEARCH_PINK
 }
 
+/** 网页分隔线是 1 设备像素的发丝线（真值行高 80.29＝80＋0.29）；
+ * 0.5dp 每行多 0.21、逐行累积成肉眼可见的漂移（3.88.4 双图实测） */
+@Composable
+private fun SearchHairline(pal: SearchPal) {
+    HorizontalDivider(
+        thickness = with(LocalDensity.current) { 1.toDp() },
+        color = pal.separator
+    )
+}
+
 private fun searchTextStyle(
     size: Float, lineHeight: Float, color: Color,
     weight: FontWeight = FontWeight.W400
@@ -361,7 +371,7 @@ private fun SearchSongRow(
                 }
             }
         }
-        if (!last) HorizontalDivider(thickness = 0.5.dp, color = pal.separator)
+        if (!last) SearchHairline(pal)
     }
 }
 
@@ -659,7 +669,7 @@ fun NativeSearchRoot(onAction: (String, String, String) -> Unit) {
                                 }
                             }
                         }
-                        HorizontalDivider(thickness = 0.5.dp, color = pal.separator)
+                        SearchHairline(pal)
                     }
                 }
                 // —— 内容 ——
@@ -733,11 +743,16 @@ fun NativeSearchRoot(onAction: (String, String, String) -> Unit) {
                 } else {
                     if (st.count.isNotEmpty()) {
                         item(key = "count") {
-                            Text(
-                                st.count, maxLines = 1,
-                                modifier = Modifier.padding(top = 8.dp, bottom = 6.dp),
-                                style = searchTextStyle(12f, 16.1f, pal.label3)
-                            )
+                            // 3.88.4：盒高写死 30（网页真值）——原先行高
+                            // 16.1＜12sp 自然行高 16.36，Trim.None 不裁，
+                            // 盒被撑到 30.36，歌曲行起点跟着低下去
+                            Box(Modifier.fillMaxWidth().height(30.dp)) {
+                                Text(
+                                    st.count, maxLines = 1,
+                                    modifier = Modifier.padding(top = 8.dp),
+                                    style = searchTextStyle(12f, 16.1f, pal.label3)
+                                )
+                            }
                         }
                     }
                     when (st.tab) {
@@ -772,7 +787,7 @@ fun NativeSearchRoot(onAction: (String, String, String) -> Unit) {
                                     )
                                 }
                                 // 网页 .singer-row 无 :last-child 去线规则，每行都有
-                                HorizontalDivider(thickness = 0.5.dp, color = pal.separator)
+                                SearchHairline(pal)
                             }
                         }
                         "playlist" -> items(st.rows.size, key = { "pl$it" }) { i ->
@@ -802,7 +817,7 @@ fun NativeSearchRoot(onAction: (String, String, String) -> Unit) {
                                     }
                                 }
                                 // 网页 .pl-row 同样无 :last-child 去线规则
-                                HorizontalDivider(thickness = 0.5.dp, color = pal.separator)
+                                SearchHairline(pal)
                             }
                         }
                         "album" -> items(st.rows.size, key = { "al$it" }) { i ->
@@ -973,6 +988,6 @@ private fun SearchAlbumBlock(
             }
         }
         // 网页 .album-block 的 border-bottom 无 :last-child 例外，每块都有
-        HorizontalDivider(thickness = 0.5.dp, color = pal.separator)
+        SearchHairline(pal)
     }
 }
