@@ -76,7 +76,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -355,31 +354,12 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
     }
     LaunchedEffect(st.dataVersion) { recordFrame++ }
 
-    // 3.90.10：页面的拖动位移/淡出改由系统搬动整个详情视图来做
-    // （translationY/alpha，合成器级变换）：拖动时页面内容一帧都不
-    // 用重画（比图层方案更顺），且页面内部从此不存在 dragA/ratioA
-    // 图层——录制框录到的内容物理上不可能带这对活引用，Dock 的
-    // 糊底不再跟随页面透明（3.90.8/3.90.9 在页面内部挪图层都没
-    // 断干净：3.90.9 还因录制框进了活动层、拖动时整页逐帧重画
-    // 而发涩）。宿主视图就是 detailComposeView（LocalView）
-    val hostView = LocalView.current
-    LaunchedEffect(Unit) {
-        snapshotFlow { dragA.value to ratioA.value }.collect { (d, r) ->
-            hostView.translationY = d
-            hostView.alpha = r
-        }
-    }
-
     LaunchedEffect(st.open) {
         if (st.open) {
             gestureClosing = false
             if (!shown) {
                 shown = true
                 st.rootShown = true
-                // 3.90.10：视图变换同步复位——不等 snapshotFlow 绕
-                // 一圈，防重开时墙晚一帧才出现
-                hostView.translationY = 0f
-                hostView.alpha = 1f
                 enterT.snapTo(0f)
                 enterA.snapTo(0f)
                 dragA.snapTo(0f)
@@ -439,12 +419,8 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
             .fillMaxSize()
             .onGloballyPositioned {
                 val p = it.positionInWindow()
-                // 3.90.10：Dock 切片的对位锚只认完全在位时的窗口
-                // 位置——视图被拖动/淡出时不更新，糊底钉在原位
-                if (dragA.value == 0f && ratioA.value == 1f) {
-                    st.winLeftPx = p.x.toInt()
-                    st.winTopPx = p.y.toInt()
-                }
+                st.winLeftPx = p.x.toInt()
+                st.winTopPx = p.y.toInt()
                 rootHpx = it.size.height.toFloat()
             }
     ) {
@@ -531,21 +507,7 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                     }
                 .drawWithContent {
                     val frame = recordFrame
-                    // 3.90.4（cheng 定）：详情页只要离开完全在位的状态
-                    // （手指拖下、松手冲出、按返回关），就冻结录给 Dock
-                    // 的这张图、不再录正在变淡/位移的帧——Dock 全程保持
-                    // 在位时的糊底，直到详情完全关掉才切回下层页面。
-                    // 3.90.3 曾改成收回时让 Dock 换吃主页图层，Dock 的
-                    // 糊底中途跳变，cheng 判不对、定此冻结法
-                    // 3.90.6：冻结起点钉在「离开信号」本身——open 一翻
-                    // false 就停录。3.90.4 只看 dragA/ratioA 有个洞：关闭
-                    // 快照先把数据清空（歌单/标题置空），动画第一步还没
-                    // 踩下时根会先画一帧空页、又满足在位条件被录进去，
-                    // Dock 吃到的就成了透明帧（3.90.5 真机视频实锤：
-                    // 页面刚走、迷你条透底约 0.4 秒）
-                    if (frame >= 0 && st.open && dragA.value == 0f &&
-                        ratioA.value == 1f
-                    ) {
+                    if (frame >= 0) {
                         try {
                             val cds = this
                             val strip = 240.dp.toPx()
@@ -570,9 +532,14 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    // 3.90.10：墙的位移/透明由详情视图本身的变换
-                    // 提供（3.87.8 定墙跟随 ratioA 的行为不变，承载
-                    // 层换成视图，见根部视图变换注释）
+                    .graphicsLayer {
+                        // 网页 applyDrag：墙和页面一起位移、一起变透明
+                        // （同一个 ratio）。3.87.2 时我把网页代码读反了、
+                        // 把墙改成全程不透明，下拉就没有网页那种透出
+                        // 后面主页的效果——3.87.8 改回跟随 ratioA
+                        translationY = dragA.value
+                        alpha = ratioA.value
+                    }
                     .background(Color(0xFF0C0C0E))
             ) {
                 val wallBmp = CoverBitmap(st.wallCover.ifEmpty { st.cover }, full = true)
@@ -609,10 +576,8 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        // 3.90.10：只留开场自身的位移/淡入；dragA 与
-                        // ratioA 由详情视图本身的变换提供（乘积等价）
-                        translationY = (1f - enterT.value) * 0.10f * viewHpx
-                        alpha = enterA.value
+                        translationY = (1f - enterT.value) * 0.10f * viewHpx + dragA.value
+                        alpha = enterA.value * ratioA.value
                     }
 
             ) {
@@ -685,8 +650,6 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                     }
                 }
                 // grab 条：36×5 白 28%，top=10+safe-t，随滚动上移（网页原样）
-                // 3.90.8 注：grab 条在内容层内、本就随内容层一起动，
-                // 包裹层改造对它无影响（仍在内容层里）
                 val scrollOff = if (listState.firstVisibleItemIndex == 0) {
                     with(density) { listState.firstVisibleItemScrollOffset.toDp() }
                 } else 400.dp
