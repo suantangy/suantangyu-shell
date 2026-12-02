@@ -1474,9 +1474,23 @@ private fun HomePlatCapsule(
                 RoundedCornerShape(percent = 50)
             )
             .clickable(interactionSource = interaction, indication = null) {
-                st.menuAnchorL = st.platRectL; st.menuAnchorT = st.platRectT
-                st.menuAnchorW = st.platRectW; st.menuAnchorH = st.platRectH
-                st.platMenuShown = true
+                // 3.90.1：胶囊必须是切换（网页 togglePlatMenu 同理）。
+                // 此前只置 true 不关——3.90.0 之前关靠的是菜单遮罩抢先
+                // 接住点在胶囊位置的那一下（dismiss），3.90.0 拆遮罩后
+                // 这下真正落到胶囊上、只重开不关闭，菜单就关不掉了
+                // （cheng 实测）。关时与其它关闭路径一致通知网页。
+                if (st.platMenuShown) {
+                    st.platMenuShown = false
+                    try {
+                        MainActivity.instance?.runJsOnPage(
+                            "window.__aqPlatMenuClosed&&window.__aqPlatMenuClosed()"
+                        )
+                    } catch (_: Exception) {}
+                } else {
+                    st.menuAnchorL = st.platRectL; st.menuAnchorT = st.platRectT
+                    st.menuAnchorW = st.platRectW; st.menuAnchorH = st.platRectH
+                    st.platMenuShown = true
+                }
             }
             .padding(start = 8.dp),
         contentAlignment = Alignment.CenterStart
