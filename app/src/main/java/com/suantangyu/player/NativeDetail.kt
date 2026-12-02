@@ -542,18 +542,29 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                     drawContent()
                 }
         ) {
-            // —— 模糊墙（打开即整幅在位、无过渡；关闭瞬间撤） ——
+            // 3.90.8：dragA/ratioA 这对公共因子提到包裹层、录制框在
+            // 包裹层里面。原先墙/内容各自挂着 dragA/ratioA 的
+            // graphicsLayer，录制是把绘制指令存进图层、回放时引用
+            // 的还是那两个活图层——页面一拖/一关，Dock 回放录制时
+            // 跟着当下的 ratioA 一起变透明（cheng 质问「dock 为什么
+            // 要跟着详情页透明」，网页版不跟）。录制框移进包裹层后，
+            // 录到的内容不带这对引用，Dock 吃到的永远是录下那一刻
+            // 的样子；页面自身的合成等价（over 结合律），外观不变
             Box(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        // 网页 applyDrag：墙和页面一起位移、一起变透明
-                        // （同一个 ratio）。3.87.2 时我把网页代码读反了、
-                        // 把墙改成全程不透明，下拉就没有网页那种透出
-                        // 后面主页的效果——3.87.8 改回跟随 ratioA
                         translationY = dragA.value
                         alpha = ratioA.value
                     }
+            ) {
+            // —— 模糊墙（打开即整幅在位、无过渡；关闭瞬间撤） ——
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    // 3.90.8：墙的位移/透明改由外层包裹层统一提供
+                    // （3.87.8 定墙跟随 ratioA 的行为不变，只是换了
+                    // 承载层，见包裹层注释）
                     .background(Color(0xFF0C0C0E))
             ) {
                 val wallBmp = CoverBitmap(st.wallCover.ifEmpty { st.cover }, full = true)
@@ -590,8 +601,10 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        translationY = (1f - enterT.value) * 0.10f * viewHpx + dragA.value
-                        alpha = enterA.value * ratioA.value
+                        // 3.90.8：只留开场自身的位移/淡入；dragA 与
+                        // ratioA 改由外层包裹层统一提供（乘积等价）
+                        translationY = (1f - enterT.value) * 0.10f * viewHpx
+                        alpha = enterA.value
                     }
 
             ) {
@@ -664,6 +677,8 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                     }
                 }
                 // grab 条：36×5 白 28%，top=10+safe-t，随滚动上移（网页原样）
+                // 3.90.8 注：grab 条在内容层内、本就随内容层一起动，
+                // 包裹层改造对它无影响（仍在内容层里）
                 val scrollOff = if (listState.firstVisibleItemIndex == 0) {
                     with(density) { listState.firstVisibleItemScrollOffset.toDp() }
                 } else 400.dp
@@ -675,6 +690,8 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                         .clip(RoundedCornerShape(3.dp))
                         .background(Color.White.copy(alpha = 0.28f))
                 )
+            }
+            // 3.90.8：包裹层在此收尾（墙＋内容层都在层内）
             }
         }
     }
