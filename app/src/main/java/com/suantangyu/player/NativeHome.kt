@@ -726,11 +726,18 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     ) {
                         // 3.90.0：网页 #homePlGrid 的 .empty 占位（换一批…/
                         // 加载歌单…）——此前快照不带这个状态，原生只看到
-                        // 空列表、整段塌掉（cheng 双录屏对比实锤）；画法与
-                        // nsMsg/rankMsg 两处空态同款
+                        // 空列表、整段塌掉（cheng 双录屏对比实锤）
+                        // 3.90.2：位置/字号向网页看齐（cheng 双图实锤）——
+                        // 这个网格的 .empty 内联只有 padding:20px，字号走
+                        // .empty 类默认 15px、text-align center；新歌/榜单
+                        // 网格的 .empty 内联带 font-size:13px，是另一套，
+                        // 3.90.0 错套了 nsMsg 的 13sp 左对齐
                         androidx.compose.material3.Text(
-                            st.plMsg, color = pal.label3, fontSize = 13.sp,
-                            modifier = Modifier.padding(vertical = 16.dp)
+                            st.plMsg, color = pal.label3, fontSize = 15.sp,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 20.dp)
                         )
                     } else if (st.chView == "playlist") {
                         Grid3(st.playlists.size) { i ->
