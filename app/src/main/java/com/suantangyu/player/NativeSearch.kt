@@ -592,6 +592,11 @@ fun NativeSearchRoot(onAction: (String, String, String) -> Unit) {
                         ) {
                             st.chips.forEachIndexed { idx, word ->
                                 Box(
+                                    // 3.88.3：胶囊高写死 25——原先靠字行高 15＋上下
+                                    // padding 5 拼，Compose 的 Trim.None 不裁行盒，
+                                    // 12sp 字体自然行高 16.36 把胶囊撑到 26.36，
+                                    // 两行累计 +2.7、页签以下整体低 3.13（cheng
+                                    // 双图实测）；写死高＋居中后与网页一致
                                     Modifier.clip(RoundedCornerShape(14.dp))
                                         .background(pal.fieldBg)
                                         .clickable(
@@ -601,7 +606,9 @@ fun NativeSearchRoot(onAction: (String, String, String) -> Unit) {
                                             query = word
                                             onAction("chip", idx.toString(), "")
                                         }
-                                        .padding(horizontal = 11.dp, vertical = 5.dp)
+                                        .height(25.dp)
+                                        .padding(horizontal = 11.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         word, maxLines = 1,
