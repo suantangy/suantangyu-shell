@@ -7,6 +7,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,6 +68,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -119,6 +121,9 @@ object NativeSearchStore {
     var loading by mutableStateOf(false)
     var rows by mutableStateOf<List<SearchRow>>(emptyList())
     var singerPage by mutableStateOf<SearchSingerPage?>(null)
+    // 1_201：网页歌曲操作卡（播放/喜欢/下载）开着——它画在 WebView 里，
+    // 原生搜索视图/Dock/标题行都得让位它才看得见、点得到
+    var sheetOpen by mutableStateOf(false)
     var dataVersion by mutableStateOf(0)
     var searchLayer by mutableStateOf<GraphicsLayer?>(null)
     var winLeftPx by mutableStateOf(0)
@@ -182,6 +187,7 @@ object NativeSearchStore {
                     }
                 )
             }
+            sheetOpen = o.optBoolean("sheet", false)
             received = true
             dataVersion++
         } catch (_: Exception) {
@@ -273,15 +279,25 @@ private fun SearchArt(url: String, size: androidx.compose.ui.unit.Dp, radius: an
 @Composable
 private fun SearchSongRow(
     row: SearchRow, last: Boolean, pal: SearchPal, dark: Boolean,
-    onRow: () -> Unit, onLike: () -> Unit
+    onRow: () -> Unit, onLike: () -> Unit, onLong: () -> Unit
 ) {
+    // 长按弹操作卡（3.88.1）：手势分工照详情页 DetailSongRow 已验的
+    // 写法——红心的按下时刻打点，行点击/长按按时间窗避开它，防喜欢
+    // 误触播放、长按误弹卡
+    var lastHeartAt by remember { mutableStateOf(0L) }
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth()
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) { onRow() }
+                .pointerInput(row) {
+                    detectTapGestures(
+                        onTap = {
+                            if (System.currentTimeMillis() - lastHeartAt > 60) onRow()
+                        },
+                        onLongPress = {
+                            if (System.currentTimeMillis() - lastHeartAt > 600) onLong()
+                        }
+                    )
+                }
                 .padding(vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -330,10 +346,15 @@ private fun SearchSongRow(
                 }
                 Box(
                     Modifier.size(34.dp)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { onLike() },
+                        .pointerInput(row) {
+                            detectTapGestures(
+                                onPress = {
+                                    lastHeartAt = System.currentTimeMillis()
+                                    tryAwaitRelease()
+                                },
+                                onTap = { onLike() }
+                            )
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     SearchHeart(20.dp, row.liked, pal)
@@ -661,7 +682,8 @@ fun NativeSearchRoot(onAction: (String, String, String) -> Unit) {
                         SearchSongRow(
                             sp.songs[i], i == sp.songs.size - 1, pal, dark,
                             onRow = { onAction("row", i.toString(), "") },
-                            onLike = { onAction("like", i.toString(), "") }
+                            onLike = { onAction("like", i.toString(), "") },
+                            onLong = { onAction("rowLong", i.toString(), "") }
                         )
                     }
                     if (sp.moreText.isNotEmpty()) {
@@ -783,7 +805,8 @@ fun NativeSearchRoot(onAction: (String, String, String) -> Unit) {
                             SearchSongRow(
                                 st.rows[i], i == st.rows.size - 1, pal, dark,
                                 onRow = { onAction("row", i.toString(), "") },
-                                onLike = { onAction("like", i.toString(), "") }
+                                onLike = { onAction("like", i.toString(), "") },
+                                onLong = { onAction("rowLong", i.toString(), "") }
                             )
                         }
                     }

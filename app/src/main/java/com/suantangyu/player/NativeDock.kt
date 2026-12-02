@@ -971,6 +971,9 @@ fun NativeDockRoot(
 ) {
     val st = NativeDockStore
     if (!st.enabled || st.imeOpen) return
+    // 3.88.1：网页歌曲操作卡（WebView 层）开着时 Dock 让位——网页里
+    // 卡的遮罩本就盖住 Dock，原生 Dock 不让位会压住卡的下半截
+    if (NativeSearchStore.sheetOpen) return
     if (st.detail && !st.hasTrack) return
     DockRootContent(onTab, onToggle, onNext, onOpenPlayer, onQueue)
 }

@@ -1011,10 +1011,13 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    /** 3.88.0：搜索视图显隐（INVISIBLE 保住滚动与输入状态） */
+    /** 3.88.0：搜索视图显隐（INVISIBLE 保住滚动与输入状态）
+     * 3.88.1：网页歌曲操作卡开着时也让位——卡画在 WebView 里，搜索
+     * 视图盖着它就看不见、点不到（快照 sheet 标记驱动） */
     private fun syncSearchView() {
         val sv = searchComposeView ?: return
-        val show = NativeSearchStore.received && NativeDockStore.page == "search"
+        val show = NativeSearchStore.received && NativeDockStore.page == "search" &&
+            !NativeSearchStore.sheetOpen
         if (show) {
             if (sv.visibility != View.VISIBLE) sv.visibility = View.VISIBLE
             NativeSearchStore.rootShown = true
