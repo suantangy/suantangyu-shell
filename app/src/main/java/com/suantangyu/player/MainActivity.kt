@@ -540,23 +540,11 @@ class MainActivity : AppCompatActivity() {
         }
         addContentView(homeCv, ViewGroup.LayoutParams(1, 1))
         homeComposeView = homeCv
-        // 3.87.13：标题行单独一层（同上游 DOM：.header 是主页上方的独立
-        // 横条、不在主页里）——夹在主页视图与详情视图之间，固定画着，
-        // 详情整层从它上面盖过/滑开，不再有任何显隐开关。3.87.12 曾把它
-        // 塞进主页视图，但主页视图的框从横条下方才开始，标题被画到框
-        // 外裁掉（cheng 截图实锤），故改独立层
-        val headerCv = ComposeView(this)
-        headerCv.setContent { HomeHeaderNative() }
-        addContentView(
-            headerCv,
-            ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        )
-        // 3.88.0：搜索页独立视图（标题层之上、详情视图之下，全屏）——
-        // 详情页（专辑/歌单点开）盖在它上面，标题行（headerCv）压在
-        // 它之上与主页共用同一组件
+        // 3.88.0：搜索页独立视图（主页之上、标题层之下、详情视图之下，
+        // 全屏）——标题行（headerCv）压在它之上与主页共用同一组件，
+        // 详情页（专辑/歌单点开）再盖在最上面。3.88.2 教训：addContentView
+        // 后加的压在上层，3.88.0 把本块写在 headerCv 之后，搜索视图的
+        // 不透明底把标题行整行埋在下面（cheng 截图：搜索页无标题无胶囊）
         val searchCv = ComposeView(this)
         searchCv.visibility = View.INVISIBLE
         searchCv.setContent {
@@ -572,6 +560,21 @@ class MainActivity : AppCompatActivity() {
             )
         )
         searchComposeView = searchCv
+        // 3.87.13：标题行单独一层（同上游 DOM：.header 是主页上方的独立
+        // 横条、不在主页里）——夹在主页视图与详情视图之间，固定画着，
+        // 详情整层从它上面盖过/滑开，不再有任何显隐开关。3.87.12 曾把它
+        // 塞进主页视图，但主页视图的框从横条下方才开始，标题被画到框
+        // 外裁掉（cheng 截图实锤），故改独立层。3.88.2：搜索视图插在它
+        // 与主页视图之间（先于它 addContentView，标题行压在搜索之上）
+        val headerCv = ComposeView(this)
+        headerCv.setContent { HomeHeaderNative() }
+        addContentView(
+            headerCv,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
         // 3.87.0：详情页独立视图（主页之上、主盖层之下，全屏）
         val detailCv = ComposeView(this)
         detailCv.visibility = View.INVISIBLE
