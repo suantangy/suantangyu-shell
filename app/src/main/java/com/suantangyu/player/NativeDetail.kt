@@ -118,13 +118,6 @@ object NativeDetailStore {
     var winTopPx by mutableStateOf(0)
     var rootShown by mutableStateOf(false)
     var onHidden: (() -> Unit)? = null
-    // 3.90.3：详情页收回途中（下拉拖动离位或透明度已降、关闭动画进行
-    // 中）——整页带着透明度走，它录给 Dock 的底部图层跟着一起淡，
-    // Dock 糊底还吃这张图就会跟着变透（cheng 双视频实锤：收回时迷你
-    // 条/导航栏变透，网页版实时 backdrop-filter 无此问题）。收回途中
-    // 置 true，Dock 改吃下层页面（主页/搜索）的图层；完全在位
-    // （dragA=0 且 ratioA=1）时为 false
-    var retracting by mutableStateOf(false)
 
     // 3.87.1 世代锁（与网页 1_193 的 seq/openTs 对应）：已应用会话的
     // 身份键（oid，空则标题）与打开墙钟时刻。换身份的快照只有打开
@@ -361,17 +354,6 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
     }
     LaunchedEffect(st.dataVersion) { recordFrame++ }
 
-    // 3.90.3：收回途中标记——dragA 离位或 ratioA 低于 1 即算收回途中
-    // （下拉拖动、松手冲出、返回关三条路全覆盖）；详情未在场时恒 false
-    LaunchedEffect(shown) {
-        if (!shown) {
-            st.retracting = false
-        } else {
-            snapshotFlow { dragA.value > 0f || ratioA.value < 1f }
-                .collect { st.retracting = it }
-        }
-    }
-
     LaunchedEffect(st.open) {
         if (st.open) {
             gestureClosing = false
@@ -525,7 +507,15 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                     }
                 .drawWithContent {
                     val frame = recordFrame
-                    if (frame >= 0) {
+                    // 3.90.4（cheng 定）：详情页只要离开完全在位的状态
+                    // （手指拖下、松手冲出、按返回关），就冻结录给 Dock
+                    // 的这张图、不再录正在变淡/位移的帧——Dock 全程保持
+                    // 在位时的糊底，直到详情完全关掉才切回下层页面。
+                    // 3.90.3 曾改成收回时让 Dock 换吃主页图层，Dock 的
+                    // 糊底中途跳变，cheng 判不对、定此冻结法
+                    if (frame >= 0 && dragA.value == 0f &&
+                        ratioA.value == 1f
+                    ) {
                         try {
                             val cds = this
                             val strip = 240.dp.toPx()

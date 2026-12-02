@@ -287,12 +287,10 @@ private fun DockBackdropSlice(wash: Brush) {
     var winPos by remember { mutableStateOf(Offset.Zero) }
     // 3.87.0：详情页在场时优先画详情视图录制的 GraphicsLayer——与主页
     // 同一方案（逐帧半尺寸录、糊+饱和挂图层），按窗口坐标对位
-    // 3.90.3：详情收回途中不用它的图层——图层正随整页一起变淡，Dock
-    // 吃它会跟着变透；落到下层页面（搜索/主页）的图层上，收回全程
-    // Dock 保持实底（对齐网页 backdrop-filter 实时糊下层页面的效果）
-    val detailLayer = if (NativeDetailStore.blurActive() &&
-        !NativeDetailStore.retracting
-    ) {
+    // 3.90.4：详情收回途中仍吃详情图层——它在详情侧已被冻结为在位
+    // 时的最后一帧（见 NativeDetail 录制处），Dock 保持在位状态；
+    // 3.90.3 曾在此跳过详情图层改吃下层，糊底中途跳变，已撤
+    val detailLayer = if (NativeDetailStore.blurActive()) {
         NativeDetailStore.detailLayer
     } else null
     if (detailLayer != null) {
