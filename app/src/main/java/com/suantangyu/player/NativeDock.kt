@@ -111,6 +111,11 @@ object NativeDockStore {
     var page by mutableStateOf("home")
     var collapsed by mutableStateOf(false)
     var detail by mutableStateOf(false)
+    // 3.90.5：网页推的 detail 原始值。生效的 detail 还要并上详情根在场
+    // （MainActivity.onDockState 处合成）：详情没完全关掉前 Dock 不许
+    // 退出详情形态，等详情 onHidden 才放行（cheng 定：收回全程 Dock
+    // 保持没滑动之前的状态）
+    var detailWeb by mutableStateOf(false)
     var style by mutableStateOf("liuli")
     var dark by mutableStateOf(false)
     var accent by mutableStateOf(Color(0xFFFA2D48))
