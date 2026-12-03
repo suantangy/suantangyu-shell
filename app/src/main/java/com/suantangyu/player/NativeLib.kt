@@ -8,6 +8,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -106,6 +107,19 @@ object NativeLibStore {
 
     fun active(): Boolean = received && NativeDockStore.page == "lib"
 
+    // 3.91.2：展开/收起本地预演——旧链路点击先转发网页、等快照回
+    // 推（桥去抖 150ms）才开动，起步晚一拍。点击当场先翻本地开合
+    // 态立即开动，快照回来再对齐（值同即确认；值不同且预演已超
+    // 600ms 以快照为准，防网页侧异常时挂死在预演态）
+    var optimisticOpen by mutableStateOf<String?>(null)
+    var optimisticAt by mutableStateOf(0L)
+
+    fun displayOpenKey(): String {
+        val o = optimisticOpen
+        if (o != null && System.currentTimeMillis() - optimisticAt > 1500) return openKey
+        return o ?: openKey
+    }
+
     // 3.91.1：糊底闸去掉 rootShown 中间闩、直判 active（收到快照且
     // 当前页签是资料库）——3.90.17 Dock 无故消失的教训：单发闩锁死
     // 没有自愈路径。视图显隐本身由 syncLibView 按同一条件管，两边
@@ -135,6 +149,12 @@ object NativeLibStore {
             }
             blocks = list
             openKey = o.optString("openKey", "")
+            val optOpen = optimisticOpen
+            if (optOpen != null &&
+                (openKey == optOpen || System.currentTimeMillis() - optimisticAt > 600)
+            ) {
+                optimisticOpen = null
+            }
             removeMode = o.optBoolean("removeMode", false)
             if (openKey.isNotEmpty()) {
                 val rowsArr = o.optJSONArray("rows")
@@ -267,17 +287,21 @@ private fun LibBlockIcon(key: String, accent: Color) {
 
 @Composable
 private fun LibChevron(color: Color, rot: Float) {
+    // 3.91.2：占位盒改回网页字形的盒（4.94 宽 × 16 高）——旧版用
+    // 16×16 盒实占位，把计数往左顶了约 11；墨迹按网页字形实测
+    // 墨迹画（宽 3.6/高 5.8/笔画约 1.1，右贴盒右、垂直居中），
+    // 展开旋转绕盒中心，墨迹自然溢出盒外，与网页 transform 一致
     Canvas(
-        Modifier.size(16.dp)
+        Modifier.width(4.94.dp).height(16.dp)
             .graphicsLayer { rotationZ = rot }
     ) {
-        val cx = size.width / 2f
         val cy = size.height / 2f
-        val dx = size.width * (4.94f / 16f) / 2f
-        val dy = size.height * (9f / 16f) / 2f
-        val w = 1.6.dp.toPx()
-        drawLine(color, Offset(cx - dx, cy - dy), Offset(cx + dx, cy), strokeWidth = w, cap = StrokeCap.Round)
-        drawLine(color, Offset(cx + dx, cy), Offset(cx - dx, cy + dy), strokeWidth = w, cap = StrokeCap.Round)
+        val apexX = 3.8.dp.toPx()
+        val endX = 1.3.dp.toPx()
+        val dy = 2.9.dp.toPx()
+        val w = 1.1.dp.toPx()
+        drawLine(color, Offset(endX, cy - dy), Offset(apexX, cy), strokeWidth = w, cap = StrokeCap.Round)
+        drawLine(color, Offset(apexX, cy), Offset(endX, cy + dy), strokeWidth = w, cap = StrokeCap.Round)
     }
 }
 
@@ -298,7 +322,8 @@ private fun libPanelContentH(key: String, d: LibPanelData): Float {
 @Composable
 private fun LibSongRow(
     row: LibRow, simple: Boolean, pal: LibPal, dark: Boolean,
-    onRow: () -> Unit, onLike: () -> Unit, onLong: () -> Unit, onRm: () -> Unit
+    onRow: () -> Unit, onLike: () -> Unit, onLong: () -> Unit, onRm: () -> Unit,
+    showLine: Boolean = true
 ) {
     var lastHeartAt by remember { mutableStateOf(0L) }
     // 按压反馈照网页 .song:active：整行瞬间 0.72、无过渡（全 App 统一）
@@ -370,7 +395,10 @@ private fun LibSongRow(
                     if (row.dur.isNotEmpty()) {
                         Text(
                             row.dur,
-                            modifier = Modifier.widthIn(min = 36.dp).padding(horizontal = 2.dp),
+                            // 3.91.2：右内距 2→4——时间墨迹左移约 2，
+                            // 与心的间距补到网页的 12.1（心位置实测无差）
+                            modifier = Modifier.widthIn(min = 36.dp)
+                                .padding(start = 2.dp, end = 4.dp),
                             textAlign = TextAlign.Right,
                             style = searchTextStyle(12f, 16.1f, pal.label3)
                         )
@@ -396,7 +424,11 @@ private fun LibSongRow(
                 if (row.rm) {
                     Text(
                         "移除",
-                        Modifier.clickable { onRm() }
+                        // 3.91.2：网页 .local-rm-btn 无 :active 回馈，去灰块
+                        Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onRm() }
                             .padding(horizontal = 6.dp, vertical = 8.dp),
                         style = searchTextStyle(
                             13f, 17f, NativeDockStore.accent, FontWeight.W600
@@ -405,7 +437,9 @@ private fun LibSongRow(
                 }
             }
         }
-        LibHairline(pal)
+        // 3.91.2：网页 .song:last-child 无底线——面板最后一行不画，
+        // 只留段块自己的底边（旧版每行都画，展开时末行下成双线）
+        if (showLine) LibHairline(pal)
     }
 }
 
@@ -413,7 +447,11 @@ private fun LibSongRow(
 private fun LibTailRow(tail: String, pal: LibPal, onAction: (String, String, String) -> Unit) {
     Row(
         Modifier.fillMaxWidth()
-            .clickable { onAction("tail", "", "") }
+            // 3.91.2：网页尾行无 :active 回馈，去灰块
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { onAction("tail", "", "") }
             .padding(vertical = 16.dp),
         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
@@ -457,20 +495,31 @@ private fun LibBlockSection(
     val st = NativeLibStore
     val data = st.panelOf(blk.key)
     val contentH = libPanelContentH(blk.key, data)
+    val displayOpen = st.displayOpenKey() == blk.key
     val animH by animateFloatAsState(
-        targetValue = if (blk.open) contentH else 0f,
+        targetValue = if (displayOpen) contentH else 0f,
         animationSpec = tween(durationMillis = 350, easing = LibEase),
         label = "libPanelH"
     )
     val chevRot by animateFloatAsState(
-        targetValue = if (blk.open) 90f else 0f,
+        targetValue = if (displayOpen) 90f else 0f,
         animationSpec = tween(durationMillis = 280, easing = LibEase),
         label = "libChev"
     )
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().height(56.dp)
-                .clickable { onAction("toggle", blk.key, "") },
+                // 3.91.2：网页 .lib-item 无 :active 回馈，去灰块；
+                // 点击当场先翻预演态（动画立即起步），再转发网页
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {
+                    st.optimisticOpen =
+                        if (st.displayOpenKey() == blk.key) "" else blk.key
+                    st.optimisticAt = System.currentTimeMillis()
+                    onAction("toggle", blk.key, "")
+                },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)
         ) {
@@ -494,6 +543,7 @@ private fun LibBlockSection(
                     data.rows.forEachIndexed { i, row ->
                         val inRemove = blk.key == "local" && data.removeMode
                         LibSongRow(
+                            showLine = !(i == data.rows.lastIndex && data.tail.isEmpty()),
                             row = row,
                             simple = blk.key == "favPl",
                             pal = pal, dark = dark,
