@@ -574,6 +574,21 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    // 3.90.17：回前台重对 Dock 状态。Dock 显隐是单发事件驱动（网页
+    // 加载时推一次、之后靠 DOM 变更再推），壳这边原先回前台从不
+    // 对账——某个闸（enabled/detail/hasTrack）在后台期间锁死就
+    // 一直缺席（cheng 视频实锤：从灵动岛回 App、主页正常、Dock
+    // 整组不出现，滚动刷新都不回来）。回前台时向网页重取一次推
+    // 送、并从服务刷新一遍曲目快照，闸按现状重新对齐。首次启动
+    // pageReady 未到时跳过（加载自带 kick，不重复）
+    override fun onResume() {
+        super.onResume()
+        if (!pageReady || !::webView.isInitialized) return
+        runJsOnPage("window.__aqDockPush&&window.__aqDockPush()")
+        if (NativeDockStore.enabled) refreshNativeDock()
+        syncNativeComposeVisibility()
+    }
+
     // ===== 3.80.0 原生队列（一期试点）=====
     private var queueComposeView: ComposeView? = null
     // 3.86.5：主页独立 ComposeView（糊图走 View.draw 截它）
