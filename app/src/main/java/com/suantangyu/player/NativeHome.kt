@@ -1421,7 +1421,35 @@ fun HomeHeaderNative() {
     if (!st.hdrNative || !st.headerNow()) return
     val pal = remember(st.dark) { HomePal(st.dark) }
     val density = LocalDensity.current
+    // 3.92.3：设置页网页弹窗在场时，标题行自身成图 ×0.55 压暗（与 Dock
+    // 同一套图层色彩缩放，只压标题/胶囊画出的像素，不碰周围页面）；
+    // 触摸由后面的透明带吃掉
+    val setDimF by animateFloatAsState(
+        if (NativeDockStore.page == "set" &&
+            NativeSetStore.overlay.isNotEmpty()
+        ) 0.55f else 1f,
+        tween(300), label = "hdrSetDim"
+    )
+    val setDimLayer = rememberGraphicsLayer()
     Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier.fillMaxSize()
+                .drawWithContent {
+                    if (setDimF >= 0.999f) {
+                        drawContent()
+                    } else {
+                        setDimLayer.record {
+                            this@drawWithContent.drawContent()
+                        }
+                        setDimLayer.colorFilter = ColorFilter.colorMatrix(
+                            ColorMatrix().apply {
+                                setToScale(setDimF, setDimF, setDimF, 1f)
+                            }
+                        )
+                        drawLayer(setDimLayer)
+                    }
+                }
+        ) {
         if (st.titleRectW > 0) {
             androidx.compose.material3.Text(
                 // 3.88.0：搜索页共用这行标题，文案以搜索快照的为准
@@ -1466,15 +1494,11 @@ fun HomeHeaderNative() {
         if (st.platRectW > 0) {
             HomePlatCapsule(st, pal, density)
         }
-        // 3.92.2：设置页网页弹窗在场时给标题行补黑 0.45 罩（网页整屏罩
-        // 连标题行一起压暗；Dock 的罩在 NativeDock 里）并吃掉触摸
-        val setScrimA by animateFloatAsState(
-            if (NativeDockStore.page == "set" &&
-                NativeSetStore.overlay.isNotEmpty()
-            ) 0.45f else 0f,
-            tween(300), label = "hdrSetScrim"
-        )
-        if (setScrimA > 0.01f) {
+        }
+        // 设置页网页弹窗在场时，标题行带的触摸由这层透明盒吃掉
+        if (NativeDockStore.page == "set" &&
+            NativeSetStore.overlay.isNotEmpty()
+        ) {
             val bandPx = maxOf(
                 st.titleRectT + st.titleRectH,
                 st.platRectT + st.platRectH
@@ -1482,7 +1506,6 @@ fun HomeHeaderNative() {
             Box(
                 Modifier.fillMaxWidth()
                     .height(with(density) { bandPx.toDp() })
-                    .background(Color.Black.copy(alpha = setScrimA))
                     .clickable(
                         interactionSource = remember {
                             MutableInteractionSource()

@@ -1178,6 +1178,14 @@ class MainActivity : AppCompatActivity() {
     /** 3.92.0：设置页独立视图（资料库层之上、标题层之下） */
     private var setComposeView: ComposeView? = null
 
+    // 3.92.3：设置页弹窗关闭后，原生页等网页罩淡完（约 300ms）再回来，
+    // 免得罩还压着时整页一步亮起；期间有新弹窗打开则取消等待立刻让位
+    private var setReshowPending = false
+    private val setReshowRunnable = Runnable {
+        setReshowPending = false
+        syncSetView()
+    }
+
     /** 3.88.0：网页推搜索页快照（桥线程进来，切主线程落状态） */
     fun onSearchState(json: String) {
         runOnUiThread {
@@ -1214,7 +1222,14 @@ class MainActivity : AppCompatActivity() {
         runOnUiThread {
             val wasOverlay = NativeSetStore.overlay
             NativeSetStore.parse(json)
+            if (wasOverlay.isNotEmpty() && NativeSetStore.overlay.isEmpty()) {
+                setReshowPending = true
+                setComposeView?.removeCallbacks(setReshowRunnable)
+                setComposeView?.postDelayed(setReshowRunnable, 300)
+            }
             if (wasOverlay.isEmpty() && NativeSetStore.overlay.isNotEmpty()) {
+                setReshowPending = false
+                setComposeView?.removeCallbacks(setReshowRunnable)
                 // 原生列表与网页 #p-set 同从标题行下缘起滚，偏移同义；
                 // 3.92.1：scrollPx 是设备像素，scrollTop 按 CSS 像素计，
                 // 须除以密度（3.92.0 直塞放大 3.5 倍、垫底页冲到页底）
@@ -1248,7 +1263,7 @@ class MainActivity : AppCompatActivity() {
         val sv = setComposeView ?: return
         val st = NativeSetStore
         val show = st.received && NativeDockStore.page == "set" &&
-            st.overlay.isEmpty()
+            st.overlay.isEmpty() && !setReshowPending
         if (show) {
             if (sv.visibility != View.VISIBLE) sv.visibility = View.VISIBLE
             st.rootShown = true

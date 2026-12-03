@@ -26,6 +26,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -1247,12 +1250,37 @@ private fun DockRootContent(
     ) else st.npAccent
     val bmp = DockStickyCover(st.cover)
     val dens = LocalDensity.current.density
+    // 3.92.3：设置页网页弹窗在场时，把 Dock 自身的成图按 ×0.55 压暗
+    // （= 网页罩 rgba(0,0,0,0.45) 的效果，只作用于 Dock 画出的像素、
+    // 不碰周围页面）——图层色彩缩放，随 Dock 动画自动跟形
+    val setDimF by animateFloatAsState(
+        if (NativeDockStore.page == "set" &&
+            NativeSetStore.overlay.isNotEmpty()
+        ) 0.55f else 1f,
+        tween(300), label = "dkSetDim"
+    )
+    val setDimLayer = rememberGraphicsLayer()
     BoxWithConstraints(Modifier.fillMaxSize()) {
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .padding(bottom = bottomPad.dp)
                 .onGloballyPositioned {
                     NativeDockStore.regionTopPx = it.positionInWindow().y.toInt()
+                }
+                .drawWithContent {
+                    if (setDimF >= 0.999f) {
+                        drawContent()
+                    } else {
+                        setDimLayer.record {
+                            this@drawWithContent.drawContent()
+                        }
+                        setDimLayer.colorFilter = ColorFilter.colorMatrix(
+                            ColorMatrix().apply {
+                                setToScale(setDimF, setDimF, setDimF, 1f)
+                            }
+                        )
+                        drawLayer(setDimLayer)
+                    }
                 }
         ) {
             if (isLiuli) {
@@ -1387,17 +1415,13 @@ private fun DockRootContent(
                 }
             }
         }
-        // 3.92.2：设置页网页弹窗在场时，网页的整屏罩（黑 0.45）盖不到
-        // 原生 Dock（实测网页版 Dock 亮度 ×0.55、App 版全亮）——给 Dock
-        // 补同 alpha 罩并吃掉触摸（网页里罩上的 Dock 点不动）；标题行
-        // 的罩在 HomeHeaderNative 里
-        val setScrimA by animateFloatAsState(
-            if (NativeDockStore.page == "set" &&
-                NativeSetStore.overlay.isNotEmpty()
-            ) 0.45f else 0f,
-            tween(300), label = "dkSetScrim"
-        )
-        if (setScrimA > 0.01f) {
+        // 3.92.3：设置页网页弹窗在场时 Dock 的触摸由这层透明盒吃掉
+        // （网页整屏罩上 Dock 点不动）；压暗改走 Dock 自身图层的色彩
+        // 缩放（见下方 Column 的 drawWithContent）——3.92.2 的整幅黑罩
+        // 把 Dock 周围的页面区域压了第二遍，边缘一圈深带，cheng 指出
+        if (NativeDockStore.page == "set" &&
+            NativeSetStore.overlay.isNotEmpty()
+        ) {
             val dockHDp = with(LocalDensity.current) {
                 (constraints.maxHeight - NativeDockStore.regionTopPx)
                     .coerceAtLeast(0).toDp()
@@ -1405,7 +1429,6 @@ private fun DockRootContent(
             Box(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .height(dockHDp)
-                    .background(Color.Black.copy(alpha = setScrimA))
                     .clickable(
                         interactionSource = remember {
                             MutableInteractionSource()
