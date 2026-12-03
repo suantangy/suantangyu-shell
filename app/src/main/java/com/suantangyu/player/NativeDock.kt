@@ -292,7 +292,12 @@ private fun DockBackdropSlice(wash: Brush) {
     val detailLayer = if (NativeDetailStore.blurActive()) {
         NativeDetailStore.detailLayer
     } else null
-    if (detailLayer != null) {
+    // 3.90.15：进这一支只看 Dock 的 detail 态、不再等详情图层在供。
+    // 手势关页后详情根立刻隐藏（rootShown=false），但 Dock 的
+    // detail 态要等网页回推才释放——3.90.14 真机视频里这段差了约
+    // 2 秒，其间旧条件三支全落空、迷你条只剩白渐变（亮主页上瓷砖
+    // 直接透出）。差窗里只垫底+罩也够实底
+    if (detailLayer != null || NativeDockStore.detail) {
         // 3.90.13：详情图层之下先垫下层页面的糊（按当前页签取搜索或
         // 主页的原始图层——blurActive 的 !detail 条款在这里正好绕开），
         // 再盖详情图层、最后统一罩。页面在位时详情图层整条不透明、
@@ -323,11 +328,13 @@ private fun DockBackdropSlice(wash: Brush) {
                             scale(2f, 2f, Offset.Zero) { drawLayer(underHome) }
                         }
                     }
-                    translate(
-                        left = (NativeDetailStore.winLeftPx - winPos.x),
-                        top = (NativeDetailStore.winTopPx - winPos.y)
-                    ) {
-                        scale(2f, 2f, Offset.Zero) { drawLayer(detailLayer) }
+                    if (detailLayer != null) {
+                        translate(
+                            left = (NativeDetailStore.winLeftPx - winPos.x),
+                            top = (NativeDetailStore.winTopPx - winPos.y)
+                        ) {
+                            scale(2f, 2f, Offset.Zero) { drawLayer(detailLayer) }
+                        }
                     }
                     drawRect(wash, size = size)
                 }
@@ -673,7 +680,7 @@ private fun DockSideBtn(
                     .clip(shape).dockPress(0.9f) { onClick() },
                 contentAlignment = Alignment.Center
             ) {
-                if (NativeDockStore.backdrop != null || NativeHomeStore.blurActive() || NativeDetailStore.blurActive() || NativeSearchStore.blurActive()) DockBackdropSlice(dockWash(false, dark))
+                if (NativeDockStore.backdrop != null || NativeHomeStore.blurActive() || NativeDetailStore.blurActive() || NativeSearchStore.blurActive() || NativeDockStore.detail) DockBackdropSlice(dockWash(false, dark))
                 if (home) DockSvg(D_HOME, 24.dp, col) else DockSearchIcon(24.dp, col)
             }
         }
@@ -766,7 +773,7 @@ private fun DockMiniBar(
                 ) { onOpenPlayer() }
         ) {
             // 3.90.13：闸放宽为任一图层在供就画——原先只认主页，详情/搜索在场时两条只剩白渐变、压不住亮内容
-            if (st.backdrop != null || NativeHomeStore.blurActive() || NativeDetailStore.blurActive() || NativeSearchStore.blurActive()) DockBackdropSlice(dockWash(true, dark))
+            if (st.backdrop != null || NativeHomeStore.blurActive() || NativeDetailStore.blurActive() || NativeSearchStore.blurActive() || NativeDockStore.detail) DockBackdropSlice(dockWash(true, dark))
             if (isLiuli && frac > 0f) {
                 // 网页 .mini-fill：固定 --pink #fa2d48（不随主题色），渐变
                 // 26/18/8/2 还要再乘 mask（72% 前全显、88% 处 .45、末端 0），
@@ -917,7 +924,7 @@ private fun DockTabBar(
         else -> RoundedCornerShape(28.dp)
     }
     Box(Modifier.fillMaxWidth().height(tabH.dp).clipToBounds()) {
-        val hasBd = NativeDockStore.backdrop != null || NativeHomeStore.blurActive() || NativeDetailStore.blurActive() || NativeSearchStore.blurActive()
+        val hasBd = NativeDockStore.backdrop != null || NativeHomeStore.blurActive() || NativeDetailStore.blurActive() || NativeSearchStore.blurActive() || NativeDockStore.detail
         val inner = if (isNetease) {
             // 网易风通栏：无整圈边框/阴影，只有顶边线；内容坐在上方 60dp
             if (hasBd) Modifier.fillMaxSize()
