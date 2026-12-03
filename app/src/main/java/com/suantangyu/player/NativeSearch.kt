@@ -611,8 +611,9 @@ fun NativeSearchRoot(onAction: (String, String, String) -> Unit) {
                 ) {
                 // —— 搜索框（top 55 = 页顶 51 + margin 4；高 44.57） ——
                 item(key = "field") {
+                  Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp)) {
                     Row(
-                        Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp)
+                        Modifier.fillMaxWidth()
                             .height(44.57.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(pal.fieldBg)
@@ -665,6 +666,43 @@ fun NativeSearchRoot(onAction: (String, String, String) -> Unit) {
                             }
                         )
                     }
+                    // 3.91.5：清除钮——网页是 input[type=search] 自带的
+                    // cancel 钮（有字才现、蓝灰小 ×），原生框没有这个
+                    // 机制，照 cheng 网页截图实测补：墨迹约 6.2x6.7、
+                    // 色 (51,59,75)（深色用 label3）、字形中心距框右缘
+                    // 20.6、垂直居中；点按区放大到 36 但无任何回馈；
+                    // 清空走与打字同一条 input 路（焦点/键盘不动）
+                    if (query.isNotEmpty()) {
+                        Box(
+                            Modifier.align(Alignment.CenterEnd)
+                                .padding(end = 2.6.dp)
+                                .size(36.dp)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    query = ""
+                                    onAction("input", "", "")
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Canvas(Modifier.size(7.dp)) {
+                                val cc = if (dark) pal.label3 else Color(51, 59, 75)
+                                val sw = 1.3.dp.toPx()
+                                drawLine(
+                                    cc, Offset(0f, 0f),
+                                    Offset(size.width, size.height),
+                                    sw, StrokeCap.Round
+                                )
+                                drawLine(
+                                    cc, Offset(size.width, 0f),
+                                    Offset(0f, size.height),
+                                    sw, StrokeCap.Round
+                                )
+                            }
+                        }
+                    }
+                  }
                 }
                 // —— 热搜词条（两行高 56，盒高上限 64） ——
                 if (st.chips.isNotEmpty()) {

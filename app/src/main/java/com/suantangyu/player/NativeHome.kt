@@ -705,7 +705,12 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                     // .ch-refresh-text.spin 的 opacity .55
                                     .alpha(if (st.plRefresh) 0.55f else 1f)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .clickable { onAction("chRefresh", "") }
+                                    // 3.91.5：同 SecHead，去方块回馈；
+                                    // 加载变淡 0.55 是状态反馈，保留
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) { onAction("chRefresh", "") }
                                     .padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                             Spacer(Modifier.width(8.dp))
@@ -1178,7 +1183,13 @@ private fun SecHead(
                 fontWeight = FontWeight(600),
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onLink)
+                    // 3.91.5：网页换一批钮无 :active 方块回馈（cheng 报障），
+                    // 去 indication；内容当场更换本身即反馈，不另加
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onLink
+                    )
                     .padding(horizontal = 6.dp, vertical = 2.dp)
             )
         }
