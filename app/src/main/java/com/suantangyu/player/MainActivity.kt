@@ -626,6 +626,24 @@ class MainActivity : AppCompatActivity() {
             )
         )
         searchComposeView = searchCv
+        // 3.91.0：资料库独立视图（搜索视图之上、标题层之下，全屏）——
+        // 层序照搜索页成例：后加的压在上层，标题行必须在它之后建，
+        // 否则不透明底会把标题行埋掉（3.88.2 教训）
+        val libCv = ComposeView(this)
+        libCv.visibility = View.INVISIBLE
+        libCv.setContent {
+            NativeLibRoot(
+                onAction = { act, a, b -> libAction(act, a, b) }
+            )
+        }
+        addContentView(
+            libCv,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        libComposeView = libCv
         // 3.87.13：标题行单独一层（同上游 DOM：.header 是主页上方的独立
         // 横条、不在主页里）——夹在主页视图与详情视图之间，固定画着，
         // 详情整层从它上面盖过/滑开，不再有任何显隐开关。3.87.12 曾把它
@@ -995,6 +1013,7 @@ class MainActivity : AppCompatActivity() {
                 refreshNativeDock()
                 syncHomeView()
                 syncSearchView()
+                syncLibView()
                 if (NativeDockStore.collapsed != oldCollapsed ||
                     NativeDockStore.detail != oldDetail
                 ) {
@@ -1126,11 +1145,52 @@ class MainActivity : AppCompatActivity() {
     /** 3.88.0：搜索页独立视图（标题层之上、详情视图之下） */
     private var searchComposeView: ComposeView? = null
 
+    /** 3.91.0：资料库独立视图（搜索层之上、标题层之下） */
+    private var libComposeView: ComposeView? = null
+
     /** 3.88.0：网页推搜索页快照（桥线程进来，切主线程落状态） */
     fun onSearchState(json: String) {
         runOnUiThread {
             NativeSearchStore.parse(json)
             syncSearchView()
+        }
+    }
+
+    /** 3.91.0：网页推资料库快照（桥线程进来，切主线程落状态） */
+    fun onLibState(json: String) {
+        runOnUiThread {
+            NativeLibStore.parse(json)
+            syncLibView()
+        }
+    }
+
+    /** 3.91.0：资料库点击回线到网页 __aqLibAction */
+    private fun libAction(act: String, a: String, b: String) {
+        fun esc(s: String): String = s
+            .replace("\\", "\\\\")
+            .replace("'", "\\'")
+            .replace("\n", "\\n")
+            .replace("\r", "")
+        runJsOnPage(
+            "window.__aqLibAction&&window.__aqLibAction(" +
+                "'${esc(act)}','${esc(a)}','${esc(b)}')"
+        )
+    }
+
+    /** 3.91.0：资料库视图显隐。详情页开在资料库上时保持可见
+     * （下拉关闭露出它，与主页 detailOverHome 同一套并集信号） */
+    private fun syncLibView() {
+        val lv = libComposeView ?: return
+        val st = NativeLibStore
+        val detailOverLib = (NativeDetailStore.open || NativeDockStore.detail) &&
+            NativeDockStore.page == "lib" && st.received
+        val show = (st.received && NativeDockStore.page == "lib") || detailOverLib
+        if (show) {
+            if (lv.visibility != View.VISIBLE) lv.visibility = View.VISIBLE
+            st.rootShown = true
+        } else {
+            if (lv.visibility != View.INVISIBLE) lv.visibility = View.INVISIBLE
+            st.rootShown = false
         }
     }
 

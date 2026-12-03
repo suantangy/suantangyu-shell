@@ -306,7 +306,12 @@ private fun DockBackdropSlice(wash: Brush) {
         val underSearch = if (NativeDockStore.page == "search" &&
             NativeSearchStore.blurActive()
         ) NativeSearchStore.searchLayer else null
-        val underHome = if (underSearch == null && NativeDockStore.page == "home") {
+        val underLib = if (underSearch == null && NativeDockStore.page == "lib") {
+            NativeLibStore.libLayer
+        } else null
+        val underHome = if (underSearch == null && underLib == null &&
+            NativeDockStore.page == "home"
+        ) {
             NativeHomeStore.homeLayer
         } else null
         Box(
@@ -319,6 +324,13 @@ private fun DockBackdropSlice(wash: Brush) {
                             top = (NativeSearchStore.winTopPx - winPos.y)
                         ) {
                             scale(2f, 2f, Offset.Zero) { drawLayer(underSearch) }
+                        }
+                    } else if (underLib != null) {
+                        translate(
+                            left = (NativeLibStore.winLeftPx - winPos.x),
+                            top = (NativeLibStore.winTopPx - winPos.y)
+                        ) {
+                            scale(2f, 2f, Offset.Zero) { drawLayer(underLib) }
                         }
                     } else if (underHome != null) {
                         translate(
@@ -356,6 +368,24 @@ private fun DockBackdropSlice(wash: Brush) {
                         top = (NativeSearchStore.winTopPx - winPos.y)
                     ) {
                         scale(2f, 2f, Offset.Zero) { drawLayer(searchLayer) }
+                    }
+                    drawRect(wash, size = size)
+                }
+        )
+        return
+    }
+    // 3.91.0：资料库在场时画资料库视图录制的 GraphicsLayer（同方案）
+    val libLayer = if (NativeLibStore.blurActive()) NativeLibStore.libLayer else null
+    if (libLayer != null) {
+        Box(
+            Modifier.fillMaxSize()
+                .onGloballyPositioned { winPos = it.positionInWindow() }
+                .drawWithContent {
+                    translate(
+                        left = (NativeLibStore.winLeftPx - winPos.x),
+                        top = (NativeLibStore.winTopPx - winPos.y)
+                    ) {
+                        scale(2f, 2f, Offset.Zero) { drawLayer(libLayer) }
                     }
                     drawRect(wash, size = size)
                 }
@@ -680,7 +710,7 @@ private fun DockSideBtn(
                     .clip(shape).dockPress(0.9f) { onClick() },
                 contentAlignment = Alignment.Center
             ) {
-                if (NativeDockStore.backdrop != null || NativeHomeStore.blurActive() || NativeDetailStore.blurActive() || NativeSearchStore.blurActive() || NativeDockStore.detail) DockBackdropSlice(dockWash(false, dark))
+                if (NativeDockStore.backdrop != null || NativeHomeStore.blurActive() || NativeDetailStore.blurActive() || NativeSearchStore.blurActive() || NativeLibStore.blurActive() || NativeDockStore.detail) DockBackdropSlice(dockWash(false, dark))
                 if (home) DockSvg(D_HOME, 24.dp, col) else DockSearchIcon(24.dp, col)
             }
         }
@@ -773,7 +803,7 @@ private fun DockMiniBar(
                 ) { onOpenPlayer() }
         ) {
             // 3.90.13：闸放宽为任一图层在供就画——原先只认主页，详情/搜索在场时两条只剩白渐变、压不住亮内容
-            if (st.backdrop != null || NativeHomeStore.blurActive() || NativeDetailStore.blurActive() || NativeSearchStore.blurActive() || NativeDockStore.detail) DockBackdropSlice(dockWash(true, dark))
+            if (st.backdrop != null || NativeHomeStore.blurActive() || NativeDetailStore.blurActive() || NativeSearchStore.blurActive() || NativeLibStore.blurActive() || NativeDockStore.detail) DockBackdropSlice(dockWash(true, dark))
             if (isLiuli && frac > 0f) {
                 // 网页 .mini-fill：固定 --pink #fa2d48（不随主题色），渐变
                 // 26/18/8/2 还要再乘 mask（72% 前全显、88% 处 .45、末端 0），
@@ -924,7 +954,7 @@ private fun DockTabBar(
         else -> RoundedCornerShape(28.dp)
     }
     Box(Modifier.fillMaxWidth().height(tabH.dp).clipToBounds()) {
-        val hasBd = NativeDockStore.backdrop != null || NativeHomeStore.blurActive() || NativeDetailStore.blurActive() || NativeSearchStore.blurActive() || NativeDockStore.detail
+        val hasBd = NativeDockStore.backdrop != null || NativeHomeStore.blurActive() || NativeDetailStore.blurActive() || NativeSearchStore.blurActive() || NativeLibStore.blurActive() || NativeDockStore.detail
         val inner = if (isNetease) {
             // 网易风通栏：无整圈边框/阴影，只有顶边线；内容坐在上方 60dp
             if (hasBd) Modifier.fillMaxSize()

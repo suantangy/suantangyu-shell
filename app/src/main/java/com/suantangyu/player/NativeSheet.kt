@@ -166,6 +166,10 @@ private fun SongSheetFrost(dark: Boolean, modifier: Modifier) {
             NativeSearchStore.searchLayer as GraphicsLayer?,
             NativeSearchStore.winLeftPx, NativeSearchStore.winTopPx
         )
+        NativeLibStore.blurActive() -> Triple(
+            NativeLibStore.libLayer as GraphicsLayer?,
+            NativeLibStore.winLeftPx, NativeLibStore.winTopPx
+        )
         NativeHomeStore.blurActive() -> Triple(
             NativeHomeStore.homeLayer as GraphicsLayer?,
             NativeHomeStore.rectLeftPx, NativeHomeStore.rectTopPx

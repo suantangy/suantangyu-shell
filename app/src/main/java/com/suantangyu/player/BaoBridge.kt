@@ -521,6 +521,16 @@ class BaoBridge(private val activity: MainActivity) {
         activity.onSearchState(json)
     }
 
+    /** 1_205/3.91.0: shell draws the library page natively */
+    @JavascriptInterface
+    fun hasNativeLib(): Boolean = true
+
+    /** 3.91.0：网页推资料库快照（1_205 __aqLibPush 发起） */
+    @JavascriptInterface
+    fun postLib(json: String) {
+        activity.onLibState(json)
+    }
+
     /** 3.86.3：1_187 起带胶囊当场 rect（设备 px），菜单锚点不再吃快照旧值 */
     @JavascriptInterface
     fun postHomePlatTap(x: Int, y: Int, w: Int, h: Int) {

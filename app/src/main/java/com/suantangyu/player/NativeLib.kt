@@ -1,0 +1,700 @@
+package com.suantangyu.player
+
+import android.os.Build
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import org.json.JSONObject
+
+/* 3.91.0：原生资料库（1_205 交接）。网页照常跑五段手风琴/填充/
+ * 本地桥，状态经 postLib 推来绘制；点击经 __aqLibAction 转发网页
+ * 真实逻辑。几何照 cheng 真机真值表（1_205 测量模式，vw=411）：
+ * 列表左右 20、段头 56、图标 28（字形 22）、标签 17/22.57、
+ * 歌曲行 80.29（与搜索行同构）、面板底多 8（padding-bottom 实测）。 */
+
+data class LibRow(
+    val name: String, val sub: String, val cover: String,
+    val dur: String, val src: String, val plat: String,
+    val liked: Boolean, val rm: Boolean
+)
+
+data class LibBlock(
+    val key: String, val label: String, val count: String,
+    val open: Boolean, val hidden: Boolean
+)
+
+data class LibPanelData(
+    val rows: List<LibRow> = emptyList(),
+    val emptyText: String = "",
+    val removeMode: Boolean = false,
+    val tail: String = ""
+)
+
+object NativeLibStore {
+    var received by mutableStateOf(false)
+    var blocks by mutableStateOf<List<LibBlock>>(emptyList())
+    var openKey by mutableStateOf("")
+    var panels by mutableStateOf<Map<String, LibPanelData>>(emptyMap())
+    var removeMode by mutableStateOf(false)
+    var dataVersion by mutableStateOf(0)
+    var libLayer by mutableStateOf<GraphicsLayer?>(null)
+    var winLeftPx by mutableStateOf(0)
+    var winTopPx by mutableStateOf(0)
+    var rootShown by mutableStateOf(false)
+
+    fun active(): Boolean = received && NativeDockStore.page == "lib"
+
+    fun blurActive(): Boolean =
+        rootShown && libLayer != null && Build.VERSION.SDK_INT >= 31
+
+    fun panelOf(key: String): LibPanelData = panels[key] ?: LibPanelData()
+
+    fun parse(json: String) {
+        try {
+            val o = JSONObject(json)
+            val arr = o.optJSONArray("blocks")
+            val list = ArrayList<LibBlock>()
+            if (arr != null) for (i in 0 until arr.length()) {
+                val b = arr.optJSONObject(i) ?: continue
+                list.add(
+                    LibBlock(
+                        b.optString("key", ""), b.optString("label", ""),
+                        b.optString("count", ""), b.optBoolean("open", false),
+                        b.optBoolean("hidden", false)
+                    )
+                )
+            }
+            blocks = list
+            openKey = o.optString("openKey", "")
+            removeMode = o.optBoolean("removeMode", false)
+            if (openKey.isNotEmpty()) {
+                val rowsArr = o.optJSONArray("rows")
+                val rows = ArrayList<LibRow>()
+                if (rowsArr != null) for (i in 0 until rowsArr.length()) {
+                    val r = rowsArr.optJSONObject(i) ?: continue
+                    rows.add(
+                        LibRow(
+                            r.optString("name", ""), r.optString("sub", ""),
+                            r.optString("cover", ""), r.optString("dur", ""),
+                            r.optString("src", ""), r.optString("plat", ""),
+                            r.optBoolean("liked", false), r.optBoolean("rm", false)
+                        )
+                    )
+                }
+                panels = panels + (openKey to LibPanelData(
+                    rows, o.optString("emptyText", ""),
+                    removeMode, o.optString("tail", "")
+                ))
+            }
+            received = true
+            dataVersion++
+        } catch (_: Exception) {
+        }
+    }
+}
+
+class LibPal(dark: Boolean) {
+    val bg = if (dark) Color(0xFF000000) else Color(0xFFF3F3F6)
+    val surface2 = if (dark) Color(0xFF2C2C2E) else Color(0xFFEEEEEF)
+    val label = if (dark) Color(0xFFF5F5F7) else Color(0xFF1C1C1E)
+    val label2 = if (dark) Color(0x99EBEBF5) else Color(0xB83C3C43)
+    val label3 = if (dark) Color(0x73EBEBF5) else Color(0x8C3C3C43)
+    val separator = if (dark) Color(0x26FFFFFF) else Color(0x2E3C3C43)
+}
+
+private val LIB_PINK = Color(0xFFFA2D48)
+
+private fun libSrcColorOf(plat: String, dark: Boolean): Color = when (plat) {
+    "qq" -> if (dark) Color(0xFF3DD68C) else Color(0xFF31C27C)
+    "netease" -> if (dark) Color(0xFFFF6B6B) else Color(0xFFEC4141)
+    "kuwo" -> if (dark) Color(0xFFFF8A3D) else Color(0xFFFF6A00)
+    "kugou" -> if (dark) Color(0xFF5BB8FF) else Color(0xFF2CA2F9)
+    "migu" -> if (dark) Color(0xFFFF6B6B) else Color(0xFFED4141)
+    else -> LIB_PINK
+}
+
+@Composable
+private fun LibHairline(pal: LibPal) {
+    HorizontalDivider(
+        thickness = with(LocalDensity.current) { 1.toDp() },
+        color = pal.separator
+    )
+}
+
+private const val LIB_HEART_PATH =
+    "M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21l7.8-7.6 1-1a5.5 5.5 0 0 0 0-7.8z"
+
+@Composable
+private fun LibHeart(size: androidx.compose.ui.unit.Dp, liked: Boolean, pal: LibPal) {
+    Canvas(Modifier.size(size)) {
+        val path = PathParser().parsePathString(LIB_HEART_PATH).toPath()
+        val k = size.toPx() / 24f
+        withTransform({ scale(k, k, Offset.Zero) }) {
+            if (liked) drawPath(path, LIB_PINK)
+            drawPath(
+                path, if (liked) LIB_PINK else pal.label3,
+                style = Stroke(
+                    width = 2.15f,
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round
+                )
+            )
+        }
+    }
+}
+
+@Composable
+private fun LibArt(url: String, pal: LibPal) {
+    val bmp by produceState<android.graphics.Bitmap?>(
+        initialValue = CoverCache.get(url), url
+    ) { value = CoverCache.load(url) }
+    Box(
+        Modifier.size(56.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(pal.surface2)
+    ) {
+        val b = bmp
+        if (b != null) {
+            Image(
+                bitmap = b.asImageBitmap(), contentDescription = null,
+                modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop
+            )
+        }
+    }
+}
+
+/* 段头图标：网页 .lib-icon 28 盒、内 svg 22（24 单位空间），
+ * 颜色 var(--pink)＝主题 accent。fav 实心，其余 2 单位描边 */
+private const val LIB_ICON_HEART =
+    "M12 21l-1.5-1.3C5.4 15.2 2 12.2 2 8.5 2 5.4 4.4 3 7.5 3c1.7 0 3.4.8 4.5 2.1C13.1 3.8 14.8 3 16.5 3 19.6 3 22 5.4 22 8.5c0 3.7-3.4 6.7-8.5 11.2L12 21z"
+private const val LIB_ICON_FOLDER =
+    "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"
+
+@Composable
+private fun LibBlockIcon(key: String, accent: Color) {
+    Canvas(Modifier.size(28.dp)) {
+        val k = size.width * (22f / 28f) / 24f
+        val off = (size.width - 24f * k) / 2f
+        fun pathOf(str: String) = PathParser().parsePathString(str).toPath()
+        val stroke = Stroke(width = 2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        withTransform({ translate(off, off); scale(k, k, Offset.Zero) }) {
+            when (key) {
+                "fav" -> drawPath(pathOf(LIB_ICON_HEART), accent)
+                "favPl" -> {
+                    drawPath(pathOf("M9 18V5l12-2v13"), accent, style = stroke)
+                    drawCircle(accent, radius = 3f, center = Offset(6f, 18f), style = Stroke(2f))
+                    drawCircle(accent, radius = 3f, center = Offset(18f, 16f), style = Stroke(2f))
+                }
+                "recent" -> {
+                    drawCircle(accent, radius = 9f, center = Offset(12f, 12f), style = Stroke(2f))
+                    drawPath(pathOf("M12 7v5l3 2"), accent, style = stroke)
+                }
+                "local" -> drawPath(pathOf(LIB_ICON_FOLDER), accent, style = stroke)
+                "dl" -> drawPath(pathOf("M12 3v12M7 10l5 5 5-5M5 21h14"), accent, style = stroke)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibChevron(color: Color, rot: Float) {
+    Canvas(
+        Modifier.size(16.dp)
+            .graphicsLayer { rotationZ = rot }
+    ) {
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val dx = size.width * (4.94f / 16f) / 2f
+        val dy = size.height * (9f / 16f) / 2f
+        val w = 1.6.dp.toPx()
+        drawLine(color, Offset(cx - dx, cy - dy), Offset(cx + dx, cy), strokeWidth = w, cap = StrokeCap.Round)
+        drawLine(color, Offset(cx + dx, cy), Offset(cx - dx, cy + dy), strokeWidth = w, cap = StrokeCap.Round)
+    }
+}
+
+private val LibEase = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
+private const val LIB_ROW_H = 80.29f
+
+private fun libPanelContentH(key: String, d: LibPanelData): Float {
+    var h = 8f
+    if (d.rows.isNotEmpty()) {
+        h += d.rows.size * LIB_ROW_H
+    } else if (d.emptyText.isNotEmpty()) {
+        h += if (key == "favPl") 47.79f else 50.21f
+    }
+    if (key == "local" && d.tail.isNotEmpty()) h += 50.21f
+    return h
+}
+
+@Composable
+private fun LibSongRow(
+    row: LibRow, simple: Boolean, pal: LibPal, dark: Boolean,
+    onRow: () -> Unit, onLike: () -> Unit, onLong: () -> Unit, onRm: () -> Unit
+) {
+    var lastHeartAt by remember { mutableStateOf(0L) }
+    // 按压反馈照网页 .song:active：整行瞬间 0.72、无过渡（全 App 统一）
+    var pressed by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth()
+                .graphicsLayer { alpha = if (pressed) 0.72f else 1f }
+                .pointerInput(row) {
+                    detectTapGestures(
+                        onPress = {
+                            pressed = true
+                            tryAwaitRelease()
+                            pressed = false
+                        },
+                        onTap = {
+                            if (System.currentTimeMillis() - lastHeartAt > 60) onRow()
+                        },
+                        onLongPress = {
+                            if (System.currentTimeMillis() - lastHeartAt > 600) onLong()
+                        }
+                    )
+                }
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            LibArt(row.cover, pal)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    row.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = searchTextStyle(16f, 20.8f, pal.label)
+                )
+                if (simple) {
+                    Text(
+                        row.sub, Modifier.padding(top = 4.dp),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = searchTextStyle(13f, 17.43f, pal.label2)
+                    )
+                } else {
+                    Row(
+                        Modifier.padding(top = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (row.src.isNotEmpty()) {
+                            val c = libSrcColorOf(row.plat, dark)
+                            Box(
+                                Modifier.clip(RoundedCornerShape(4.dp))
+                                    .background(c.copy(alpha = if (dark) 0.22f else 0.14f))
+                                    .padding(horizontal = 6.dp, vertical = 1.dp)
+                            ) {
+                                Text(
+                                    row.src,
+                                    style = searchTextStyle(10f, 14f, c, FontWeight.W700)
+                                )
+                            }
+                        }
+                        Text(
+                            row.sub, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = searchTextStyle(13f, 17.43f, pal.label2)
+                        )
+                    }
+                }
+            }
+            if (!simple) {
+                Spacer(Modifier.width(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (row.dur.isNotEmpty()) {
+                        Text(
+                            row.dur,
+                            modifier = Modifier.widthIn(min = 36.dp).padding(horizontal = 2.dp),
+                            textAlign = TextAlign.Right,
+                            style = searchTextStyle(12f, 16.1f, pal.label3)
+                        )
+                    } else {
+                        Spacer(Modifier.width(36.dp))
+                    }
+                    Box(
+                        Modifier.size(34.dp)
+                            .pointerInput(row) {
+                                detectTapGestures(
+                                    onPress = {
+                                        lastHeartAt = System.currentTimeMillis()
+                                        tryAwaitRelease()
+                                    },
+                                    onTap = { onLike() }
+                                )
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        LibHeart(20.dp, row.liked, pal)
+                    }
+                }
+                if (row.rm) {
+                    Text(
+                        "移除",
+                        Modifier.clickable { onRm() }
+                            .padding(horizontal = 6.dp, vertical = 8.dp),
+                        style = searchTextStyle(
+                            13f, 17f, NativeDockStore.accent, FontWeight.W600
+                        )
+                    )
+                }
+            }
+        }
+        LibHairline(pal)
+    }
+}
+
+@Composable
+private fun LibTailRow(tail: String, pal: LibPal, onAction: (String, String, String) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .clickable { onAction("tail", "", "") }
+            .padding(vertical = 16.dp),
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (tail == "import") {
+            Canvas(Modifier.size(22.dp)) {
+                val k = size.width / 24f
+                withTransform({ scale(k, k, Offset.Zero) }) {
+                    drawRoundRect(
+                        pal.label3,
+                        topLeft = Offset(4f, 4f),
+                        size = androidx.compose.ui.geometry.Size(16f, 16f),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f, 3f),
+                        style = Stroke(1.8f)
+                    )
+                    drawLine(pal.label3, Offset(12f, 8.5f), Offset(12f, 15.5f), strokeWidth = 1.8f, cap = StrokeCap.Round)
+                    drawLine(pal.label3, Offset(8.5f, 12f), Offset(15.5f, 12f), strokeWidth = 1.8f, cap = StrokeCap.Round)
+                }
+            }
+            Spacer(Modifier.width(7.dp))
+            Text(
+                "点击导入音乐",
+                style = searchTextStyle(15f, 18.21f, pal.label3)
+            )
+        } else {
+            Text(
+                "完成",
+                style = searchTextStyle(
+                    15f, 18.21f, NativeDockStore.accent, FontWeight.W600
+                )
+            )
+        }
+    }
+}
+
+@Composable
+private fun LibBlockSection(
+    blk: LibBlock, pal: LibPal, dark: Boolean,
+    onAction: (String, String, String) -> Unit
+) {
+    val st = NativeLibStore
+    val data = st.panelOf(blk.key)
+    val contentH = libPanelContentH(blk.key, data)
+    val animH by animateFloatAsState(
+        targetValue = if (blk.open) contentH else 0f,
+        animationSpec = tween(durationMillis = 350, easing = LibEase),
+        label = "libPanelH"
+    )
+    val chevRot by animateFloatAsState(
+        targetValue = if (blk.open) 90f else 0f,
+        animationSpec = tween(durationMillis = 280, easing = LibEase),
+        label = "libChev"
+    )
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().height(56.dp)
+                .clickable { onAction("toggle", blk.key, "") },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)
+        ) {
+            LibBlockIcon(blk.key, NativeDockStore.accent)
+            Text(
+                blk.label, Modifier.weight(1f), maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = searchTextStyle(17f, 22.57f, pal.label)
+            )
+            Text(
+                blk.count,
+                style = searchTextStyle(15f, 20f, pal.label3)
+            )
+            LibChevron(pal.label3, chevRot)
+        }
+        Box(
+            Modifier.fillMaxWidth().height(animH.dp).clipToBounds()
+        ) {
+            Column(Modifier.fillMaxWidth()) {
+                if (data.rows.isNotEmpty()) {
+                    data.rows.forEachIndexed { i, row ->
+                        val inRemove = blk.key == "local" && data.removeMode
+                        LibSongRow(
+                            row = row,
+                            simple = blk.key == "favPl",
+                            pal = pal, dark = dark,
+                            onRow = {
+                                if (!inRemove) onAction("row", i.toString(), "")
+                            },
+                            onLike = {
+                                if (!inRemove) onAction("like", i.toString(), "")
+                            },
+                            onLong = {
+                                if (blk.key == "local") {
+                                    onAction("rowLong", i.toString(), "")
+                                } else if (blk.key != "favPl") {
+                                    NativeSongSheetStore.show(
+                                        liked = row.liked,
+                                        onPlay = { onAction("row", i.toString(), "") },
+                                        onLike = { onAction("like", i.toString(), "") },
+                                        onDownload = { onAction("download", i.toString(), "") }
+                                    )
+                                }
+                            },
+                            onRm = { onAction("rm", i.toString(), "") }
+                        )
+                    }
+                } else if (data.emptyText.isNotEmpty()) {
+                    Box(
+                        Modifier.fillMaxWidth().padding(vertical = 16.dp)
+                    ) {
+                        Text(
+                            data.emptyText,
+                            Modifier.fillMaxWidth(),
+                            textAlign = TextAlign.Center,
+                            style = searchTextStyle(
+                                if (blk.key == "favPl") 13f else 15f,
+                                if (blk.key == "favPl") 15.79f else 18.21f,
+                                pal.label3
+                            )
+                        )
+                    }
+                }
+                if (blk.key == "local" && data.tail.isNotEmpty()) {
+                    LibTailRow(data.tail, pal, onAction)
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+        }
+        LibHairline(pal)
+    }
+}
+
+@Composable
+fun NativeLibRoot(onAction: (String, String, String) -> Unit) {
+    val st = NativeLibStore
+    val dark = NativeDockStore.dark
+    val pal = remember(dark) { LibPal(dark) }
+    val density = LocalDensity.current
+    val listState = rememberLazyListState()
+    var recordFrame by remember { mutableStateOf(0) }
+
+    // Dock 玻璃图层：与主页/搜索同配方（半尺寸录、BlurEffect 75 Clamp、饱和 1.85）
+    val layer = rememberGraphicsLayer()
+    var layerFxSet by remember { mutableStateOf(false) }
+    SideEffect {
+        st.libLayer = layer
+        if (!layerFxSet && Build.VERSION.SDK_INT >= 31) {
+            layerFxSet = true
+            try {
+                layer.renderEffect = androidx.compose.ui.graphics.BlurEffect(
+                    75f, 75f, TileMode.Clamp
+                )
+                val s = 1.85f
+                layer.colorFilter = ColorFilter.colorMatrix(
+                    ColorMatrix(
+                        floatArrayOf(
+                            0.213f + 0.787f * s, 0.715f - 0.715f * s, 0.072f - 0.072f * s, 0f, 0f,
+                            0.213f - 0.213f * s, 0.715f + 0.285f * s, 0.072f - 0.072f * s, 0f, 0f,
+                            0.213f - 0.213f * s, 0.715f - 0.715f * s, 0.072f + 0.928f * s, 0f, 0f,
+                            0f, 0f, 0f, 1f, 0f
+                        )
+                    )
+                )
+            } catch (_: Exception) {
+            }
+        }
+    }
+    // 滚动驱动 Dock 收起：照网页 bindPageScroll 的衰减累积规则（与
+    // 原生主页/搜索同一套）；同时给图层录制打帧
+    val densityF = density.density
+    LaunchedEffect(listState) {
+        var lastIndex = -1
+        var lastOffset = 0
+        var lastFirstSize = 0
+        var absYpx = 0f
+        var acc = 0f
+        var lastToggleAt = 0L
+        snapshotFlow {
+            listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+        }.collect { (index, offset) ->
+            if (NativeLibStore.active()) {
+                val firstSize = listState.layoutInfo.visibleItemsInfo
+                    .firstOrNull { it.index == index }?.size ?: lastFirstSize
+                if (lastIndex < 0) {
+                    if (index == 0) absYpx = offset.toFloat()
+                } else {
+                    val dyPx: Int? = when (index - lastIndex) {
+                        0 -> offset - lastOffset
+                        1 -> (lastFirstSize - lastOffset) + offset
+                        -1 -> -(lastOffset + (firstSize - offset))
+                        else -> null
+                    }
+                    if (index == 0) {
+                        absYpx = offset.toFloat()
+                    } else if (dyPx != null) {
+                        absYpx += dyPx
+                    }
+                    if (absYpx / densityF < 48f) {
+                        acc = 0f
+                        if (NativeDockStore.collapsed) NativeDockStore.collapsed = false
+                    } else if (dyPx == null) {
+                        acc = 0f
+                    } else {
+                        val dyDp = dyPx / densityF
+                        if (kotlin.math.abs(dyDp) >= 2f) {
+                            acc = acc * 0.85f + dyDp
+                            val now = android.os.SystemClock.uptimeMillis()
+                            if (now - lastToggleAt >= 520) {
+                                if (acc > 140f) {
+                                    acc = 0f
+                                    lastToggleAt = now
+                                    if (!NativeDockStore.collapsed) NativeDockStore.collapsed = true
+                                } else if (acc < -100f) {
+                                    acc = 0f
+                                    lastToggleAt = now
+                                    if (NativeDockStore.collapsed) NativeDockStore.collapsed = false
+                                }
+                            }
+                        }
+                    }
+                }
+                lastIndex = index
+                lastOffset = offset
+                lastFirstSize = firstSize
+            } else {
+                lastIndex = -1
+            }
+            recordFrame++
+        }
+    }
+    LaunchedEffect(st.dataVersion) { recordFrame++ }
+
+    val topInset = if (NativeHomeStore.rectTopPx > 0) {
+        with(density) { NativeHomeStore.rectTopPx.toDp() }
+    } else 51.dp
+    val bottomInset = (157 + if (NativeHomeStore.safeBWeb > 0) {
+        NativeHomeStore.safeBWeb
+    } else {
+        NativeHomeStore.safeBottomDp
+    }).dp
+
+    Box(
+        Modifier.fillMaxSize().background(pal.bg).clipToBounds()
+            .onGloballyPositioned {
+                val p = it.positionInWindow()
+                st.winLeftPx = p.x.toInt()
+                st.winTopPx = p.y.toInt()
+            }
+    ) {
+        Box(
+            Modifier.fillMaxSize()
+                .drawWithContent {
+                    val frame = recordFrame
+                    if (st.rootShown && frame >= 0) {
+                        try {
+                            val cds = this
+                            val strip = 240.dp.toPx()
+                            val fw = size.width
+                            val fh = size.height
+                            layer.record(
+                                androidx.compose.ui.unit.IntSize(
+                                    (fw / 2f).toInt().coerceAtLeast(1),
+                                    (fh / 2f).toInt().coerceAtLeast(1)
+                                )
+                            ) {
+                                scale(0.5f, 0.5f, Offset.Zero) {
+                                    clipRect(0f, fh - strip, fw, fh) {
+                                        with(cds) { drawContent() }
+                                    }
+                                }
+                            }
+                        } catch (_: Exception) {
+                        }
+                    }
+                    drawContent()
+                }
+        ) {
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(
+                    start = 20.dp, end = 20.dp,
+                    top = topInset, bottom = bottomInset
+                )
+            ) {
+                for (blk in st.blocks) {
+                    if (blk.hidden) continue
+                    item(key = "lib-" + blk.key) {
+                        LibBlockSection(blk, pal, dark, onAction)
+                    }
+                }
+            }
+        }
+    }
+}
