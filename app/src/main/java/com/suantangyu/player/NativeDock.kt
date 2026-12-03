@@ -1255,7 +1255,8 @@ private fun DockRootContent(
     // 不碰周围页面）——图层色彩缩放，随 Dock 动画自动跟形
     val setDimF by animateFloatAsState(
         if (NativeDockStore.page == "set" &&
-            NativeSetStore.overlay.isNotEmpty()
+            NativeSetStore.overlay.isNotEmpty() &&
+            !NativeSetStore.popReady
         ) 0.55f else 1f,
         tween(300), label = "dkSetDim"
     )
@@ -1420,7 +1421,8 @@ private fun DockRootContent(
         // 缩放（见下方 Column 的 drawWithContent）——3.92.2 的整幅黑罩
         // 把 Dock 周围的页面区域压了第二遍，边缘一圈深带，cheng 指出
         if (NativeDockStore.page == "set" &&
-            NativeSetStore.overlay.isNotEmpty()
+            NativeSetStore.overlay.isNotEmpty() &&
+            !NativeSetStore.popReady
         ) {
             val dockHDp = with(LocalDensity.current) {
                 (constraints.maxHeight - NativeDockStore.regionTopPx)

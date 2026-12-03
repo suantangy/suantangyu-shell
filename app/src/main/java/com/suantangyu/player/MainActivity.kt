@@ -440,6 +440,22 @@ class MainActivity : AppCompatActivity() {
                 // 3.88.7：搜索页返回先回主页页签，不直接退出
                 NativeDockStore.collapsed = false
                 runJsOnPage("window.__aqDockGo&&window.__aqDockGo('home')")
+            } else if (NativeDockStore.page == "set" && NativeSetStore.popReady &&
+                NativeSetStore.overlay.isNotEmpty()
+            ) {
+                // 3.93.0：原生弹窗在场时返回先关弹窗——走网页的
+                // 关闭处理（其自带的历史回退由它自己完成），壳
+                // 不再落 WebView 历史
+                val closeAct = when (NativeSetStore.overlay) {
+                    "aiConfig" -> "aiClose"
+                    "aiModel" -> "aiModelClose"
+                    "srcEditor" -> "srcCancel"
+                    "update" -> "updCancel"
+                    "lxLog" -> "lxClose"
+                    "bgLog" -> "bgClose"
+                    else -> ""
+                }
+                if (closeAct.isNotEmpty()) setAction(closeAct, "", "")
             } else if (NativeDockStore.page == "set" && NativeSetStore.received &&
                 NativeSetStore.overlay.isEmpty()
             ) {
@@ -834,6 +850,9 @@ class MainActivity : AppCompatActivity() {
             // 3.89.0：全 App 共用歌曲操作卡（3.88.7 的搜索卡推广）——
             // 盖层最末，压住 Dock 与标题行，同网页遮罩语义
             NativeSongSheet()
+            // 3.93.0：设置页六弹窗原生层（网页 1_208 起）——盖层
+            // 最末，自带全屏罩压住 Dock 与标题行，设置页不再让位
+            NativeSetPopups(onAction = { act, a, b -> setAction(act, a, b) })
         }
         addContentView(
             cv,
@@ -1222,12 +1241,18 @@ class MainActivity : AppCompatActivity() {
         runOnUiThread {
             val wasOverlay = NativeSetStore.overlay
             NativeSetStore.parse(json)
-            if (wasOverlay.isNotEmpty() && NativeSetStore.overlay.isEmpty()) {
+            // 3.93.0：popReady（网页 1_208+）时弹窗已原生化、本页
+            // 不让位，下面的回位延迟与垫底对齐只服务旧网页回退
+            if (!NativeSetStore.popReady &&
+                wasOverlay.isNotEmpty() && NativeSetStore.overlay.isEmpty()
+            ) {
                 setReshowPending = true
                 setComposeView?.removeCallbacks(setReshowRunnable)
                 setComposeView?.postDelayed(setReshowRunnable, 300)
             }
-            if (wasOverlay.isEmpty() && NativeSetStore.overlay.isNotEmpty()) {
+            if (!NativeSetStore.popReady &&
+                wasOverlay.isEmpty() && NativeSetStore.overlay.isNotEmpty()
+            ) {
                 setReshowPending = false
                 setComposeView?.removeCallbacks(setReshowRunnable)
                 // 原生列表与网页 #p-set 同从标题行下缘起滚，偏移同义；
@@ -1258,12 +1283,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** 3.92.0：设置页视图显隐。网页弹窗（overlay）在场时让出，
-     * 弹窗与垫底页都归网页画（与 1_206 分工一致） */
+     * 弹窗与垫底页都归网页画（与 1_206 分工一致）。
+     * 3.93.0：popReady（网页 1_208+）时弹窗已原生化、不再让位，
+     * 让位/回位延迟只服务旧网页的回退路径 */
     private fun syncSetView() {
         val sv = setComposeView ?: return
         val st = NativeSetStore
         val show = st.received && NativeDockStore.page == "set" &&
-            st.overlay.isEmpty() && !setReshowPending
+            (st.popReady || st.overlay.isEmpty()) &&
+            (st.popReady || !setReshowPending)
         if (show) {
             if (sv.visibility != View.VISIBLE) sv.visibility = View.VISIBLE
             st.rootShown = true

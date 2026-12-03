@@ -1426,7 +1426,8 @@ fun HomeHeaderNative() {
     // 触摸由后面的透明带吃掉
     val setDimF by animateFloatAsState(
         if (NativeDockStore.page == "set" &&
-            NativeSetStore.overlay.isNotEmpty()
+            NativeSetStore.overlay.isNotEmpty() &&
+            !NativeSetStore.popReady
         ) 0.55f else 1f,
         tween(300), label = "hdrSetDim"
     )
@@ -1497,7 +1498,8 @@ fun HomeHeaderNative() {
         }
         // 设置页网页弹窗在场时，标题行带的触摸由这层透明盒吃掉
         if (NativeDockStore.page == "set" &&
-            NativeSetStore.overlay.isNotEmpty()
+            NativeSetStore.overlay.isNotEmpty() &&
+            !NativeSetStore.popReady
         ) {
             val bandPx = maxOf(
                 st.titleRectT + st.titleRectH,

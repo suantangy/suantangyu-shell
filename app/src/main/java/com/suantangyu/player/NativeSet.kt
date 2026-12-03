@@ -127,6 +127,26 @@ object NativeSetStore {
     // 原生滚动位置（设备 px）：弹窗让出时网页页滚到同一位置垫底
     var scrollPx by mutableStateOf(0)
 
+    // 3.93.0：弹窗原生化（网页 1_208 起快照带 pop 实时状态）——
+    // popReady 为真时弹窗由壳原生画、设置页不再让位；旧网页无 pop
+    // 时 popReady 恒假、走原让位路径（双向部署顺序都安全）
+    var popReady by mutableStateOf(false)
+    var popProto by mutableStateOf("")
+    var popUrl by mutableStateOf("")
+    var popKey by mutableStateOf("")
+    var popModel by mutableStateOf("")
+    var popUrlPh by mutableStateOf("")
+    var popHint by mutableStateOf("")
+    var popBusy by mutableStateOf(false)
+    var popModels by mutableStateOf<List<String>>(emptyList())
+    var popSrcName by mutableStateOf("")
+    var popSrcUrl by mutableStateOf("")
+    var popSrcPlats by mutableStateOf<List<String>>(emptyList())
+    var popUpdVer by mutableStateOf("")
+    var popLines by mutableStateOf<List<String>>(emptyList())
+    var popBgSeg by mutableStateOf("all")
+    var popBgLines by mutableStateOf<List<String>>(emptyList())
+
     fun active(): Boolean =
         received && NativeDockStore.page == "set" && overlay.isEmpty()
 
@@ -259,6 +279,43 @@ object NativeSetStore {
             disclaimer = o.optString("disclaimer", "")
             overlay = o.optString("overlay", "")
             bgLog = o.optBoolean("bgLog", false)
+            val pop = if (o.isNull("pop")) null else o.optJSONObject("pop")
+            popReady = pop != null && overlay.isNotEmpty()
+            if (pop != null) {
+                popProto = pop.optString("proto", "")
+                popUrl = pop.optString("url", "")
+                popKey = pop.optString("key", "")
+                popModel = pop.optString("model", "")
+                popUrlPh = pop.optString("urlPh", "")
+                popHint = pop.optString("hint", "")
+                popBusy = pop.optBoolean("busy", false)
+                val ma = pop.optJSONArray("models")
+                val mList = ArrayList<String>()
+                if (ma != null) for (i in 0 until ma.length()) {
+                    mList.add(ma.optString(i, ""))
+                }
+                popModels = mList
+                popSrcName = pop.optString("name", "")
+                popSrcUrl = pop.optString("url", "")
+                val pl = pop.optJSONArray("plats")
+                val pList = ArrayList<String>()
+                if (pl != null) for (i in 0 until pl.length()) {
+                    pList.add(pl.optString(i, ""))
+                }
+                popSrcPlats = pList
+                popUpdVer = pop.optString("ver", "")
+                val la = pop.optJSONArray("lines")
+                val lList = ArrayList<String>()
+                if (la != null) for (i in 0 until la.length()) {
+                    lList.add(la.optString(i, ""))
+                }
+                if (overlay == "bgLog") {
+                    popBgSeg = pop.optString("seg", "all")
+                    popBgLines = lList
+                } else {
+                    popLines = lList
+                }
+            }
             received = true
             dataVersion++
         } catch (_: Exception) {
