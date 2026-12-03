@@ -293,10 +293,36 @@ private fun DockBackdropSlice(wash: Brush) {
         NativeDetailStore.detailLayer
     } else null
     if (detailLayer != null) {
+        // 3.90.13：详情图层之下先垫下层页面的糊（按当前页签取搜索或
+        // 主页的原始图层——blurActive 的 !detail 条款在这里正好绕开），
+        // 再盖详情图层、最后统一罩。页面在位时详情图层整条不透明、
+        // 垫底不可见；页面拖离/关出时滑空的位置由垫底补上，不再只剩
+        // 白纱（3.90.12 真机视频实锤：关完那一下字能透过迷你条读出）
+        val underSearch = if (NativeDockStore.page == "search" &&
+            NativeSearchStore.blurActive()
+        ) NativeSearchStore.searchLayer else null
+        val underHome = if (underSearch == null && NativeDockStore.page == "home") {
+            NativeHomeStore.homeLayer
+        } else null
         Box(
             Modifier.fillMaxSize()
                 .onGloballyPositioned { winPos = it.positionInWindow() }
                 .drawWithContent {
+                    if (underSearch != null) {
+                        translate(
+                            left = (NativeSearchStore.winLeftPx - winPos.x),
+                            top = (NativeSearchStore.winTopPx - winPos.y)
+                        ) {
+                            scale(2f, 2f, Offset.Zero) { drawLayer(underSearch) }
+                        }
+                    } else if (underHome != null) {
+                        translate(
+                            left = (NativeHomeStore.rectLeftPx - winPos.x),
+                            top = (NativeHomeStore.rectTopPx - winPos.y)
+                        ) {
+                            scale(2f, 2f, Offset.Zero) { drawLayer(underHome) }
+                        }
+                    }
                     translate(
                         left = (NativeDetailStore.winLeftPx - winPos.x),
                         top = (NativeDetailStore.winTopPx - winPos.y)
@@ -647,7 +673,7 @@ private fun DockSideBtn(
                     .clip(shape).dockPress(0.9f) { onClick() },
                 contentAlignment = Alignment.Center
             ) {
-                if (NativeDockStore.backdrop != null || NativeHomeStore.blurActive()) DockBackdropSlice(dockWash(false, dark))
+                if (NativeDockStore.backdrop != null || NativeHomeStore.blurActive() || NativeDetailStore.blurActive() || NativeSearchStore.blurActive()) DockBackdropSlice(dockWash(false, dark))
                 if (home) DockSvg(D_HOME, 24.dp, col) else DockSearchIcon(24.dp, col)
             }
         }
@@ -739,7 +765,8 @@ private fun DockMiniBar(
                     indication = null
                 ) { onOpenPlayer() }
         ) {
-            if (st.backdrop != null || NativeHomeStore.blurActive()) DockBackdropSlice(dockWash(true, dark))
+            // 3.90.13：闸放宽为任一图层在供就画——原先只认主页，详情/搜索在场时两条只剩白渐变、压不住亮内容
+            if (st.backdrop != null || NativeHomeStore.blurActive() || NativeDetailStore.blurActive() || NativeSearchStore.blurActive()) DockBackdropSlice(dockWash(true, dark))
             if (isLiuli && frac > 0f) {
                 // 网页 .mini-fill：固定 --pink #fa2d48（不随主题色），渐变
                 // 26/18/8/2 还要再乘 mask（72% 前全显、88% 处 .45、末端 0），
@@ -890,7 +917,7 @@ private fun DockTabBar(
         else -> RoundedCornerShape(28.dp)
     }
     Box(Modifier.fillMaxWidth().height(tabH.dp).clipToBounds()) {
-        val hasBd = NativeDockStore.backdrop != null || NativeHomeStore.blurActive()
+        val hasBd = NativeDockStore.backdrop != null || NativeHomeStore.blurActive() || NativeDetailStore.blurActive() || NativeSearchStore.blurActive()
         val inner = if (isNetease) {
             // 网易风通栏：无整圈边框/阴影，只有顶边线；内容坐在上方 60dp
             if (hasBd) Modifier.fillMaxSize()
