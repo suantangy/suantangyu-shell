@@ -511,7 +511,7 @@ private fun DockLyricLine(text: String, color: Color) {
                     .onSizeChanged { textW = it.width }
             ) {
                 Text(
-                    t, color = color, fontSize = 16.5.sp,
+                    t, color = color, fontSize = 16.5.sp, letterSpacing = (-0.17).sp,
                     fontWeight = FontWeight.W600, maxLines = 1,
                     softWrap = false, lineHeight = 20.sp
                 )
@@ -905,6 +905,7 @@ private fun DockMiniBar(
                                     Text(
                                         st.artist, color = artistColor,
                                         fontSize = 12.sp, maxLines = 1,
+                                        letterSpacing = (-0.12).sp,
                                         overflow = TextOverflow.Ellipsis,
                                         lineHeight = (12 * 1.35f).sp
                                     )
@@ -1036,6 +1037,7 @@ private fun DockTabBar(
                         Spacer(Modifier.height(2.dp))
                         Text(
                             label, color = col, fontSize = 10.sp,
+                            letterSpacing = (-0.1).sp,
                             fontWeight = FontWeight.Medium, lineHeight = 12.sp
                         )
                     }

@@ -247,11 +247,15 @@ fun SearchHairline(pal: SearchPal) {
 fun searchTextStyle(
     size: Float, lineHeight: Float, color: Color,
     weight: FontWeight = FontWeight.W400,
-    clip: Boolean = false
+    clip: Boolean = false,
+    lsEm: Float = -0.01f
 ): TextStyle = TextStyle(
     color = color,
     fontSize = size.sp,
     fontWeight = weight,
+    // 3.92.1：网页全局 letter-spacing:-0.01em（3.92.0 漏，副标题长行
+    // 行末累计多出约 2.7px 被 cheng 抓到）；专项元素以 lsEm 覆写
+    letterSpacing = (lsEm * size).sp,
     lineHeight = lineHeight.sp,
     platformStyle = PlatformTextStyle(includeFontPadding = false),
     lineHeightStyle = LineHeightStyle(
@@ -359,7 +363,10 @@ private fun SearchSongRow(
                         ) {
                             Text(
                                 row.src,
-                                style = searchTextStyle(10f, 14f, c, FontWeight.W700)
+                                // 网页 .song-src 是 +0.02em（反向），单独覆写
+                                style = searchTextStyle(
+                                    10f, 14f, c, FontWeight.W700, lsEm = 0.02f
+                                )
                             )
                         }
                     }

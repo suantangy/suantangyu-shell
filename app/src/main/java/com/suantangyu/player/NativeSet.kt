@@ -51,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
@@ -65,6 +66,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -300,12 +302,30 @@ private fun SetHairline(pal: SetPal) {
     )
 }
 
+/* 网页 box-shadow: 0 1px 3px rgba(0,0,0,0.04) 手绘版（照主页 homeShadow
+ * 手法：BlurMaskFilter 软边、画在 clip 之前不被裁）。3.92.0 用
+ * shadow(1.dp) 是均匀描边、四周一圈深线（左缘实测 222 vs 网页 238），
+ * cheng 指出四个大卡片都有此毛病——共用此容器，一处改四处齐 */
+private fun Modifier.setCardShadow(): Modifier = this.drawBehind {
+    val r = 14.dp.toPx()
+    val oy = 1.dp.toPx()
+    val paint = android.graphics.Paint().apply {
+        color = android.graphics.Color.argb((0.04f * 255).toInt(), 0, 0, 0)
+        maskFilter = android.graphics.BlurMaskFilter(
+            3.dp.toPx() / 2f, android.graphics.BlurMaskFilter.Blur.NORMAL
+        )
+    }
+    drawContext.canvas.nativeCanvas.drawRoundRect(
+        0f, oy, size.width, size.height + oy, r, r, paint
+    )
+}
+
 /* 卡片容器：网页 .set-block（bg-pure、圆角 14、淡阴影） */
 @Composable
 private fun SetCard(pal: SetPal, content: @Composable () -> Unit) {
     Column(
         Modifier.fillMaxWidth()
-            .shadow(1.dp, RoundedCornerShape(14.dp))
+            .setCardShadow()
             .clip(RoundedCornerShape(14.dp))
             .background(pal.card)
     ) { content() }
@@ -338,7 +358,11 @@ private fun SetSegRow(
         Spacer(Modifier.height(10.dp))
         Row(
             Modifier.fillMaxWidth().height(segH.dp)
-                .clip(RoundedCornerShape(8.dp)).background(pal.fill)
+                // 3.92.1：轨道不再 clip——3.92.0 轨道与钮自身的 clip 把
+                // 选中钮的主题色阴影裁没了（网页 .seg button.on 有
+                // 0 2px 8px accent 35% 阴影）；轨道底色用 background
+                // 自带形状即可，分体钮仍无阴影
+                .background(pal.fill, RoundedCornerShape(8.dp))
                 .padding(2.dp)
         ) {
             for (opt in seg.opts) {
@@ -352,8 +376,10 @@ private fun SetSegRow(
                                 spotColor = accent.copy(alpha = 0.35f)
                             ) else Modifier
                         )
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (on) accent else Color.Transparent)
+                        .background(
+                            if (on) accent else Color.Transparent,
+                            RoundedCornerShape(6.dp)
+                        )
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
@@ -1010,8 +1036,20 @@ fun NativeSetRoot(onAction: (String, String, String) -> Unit) {
                     ) {
                         item(key = "set-b0") {
                             SetCard(pal) {
-                                for (seg in st.segs) {
-                                    SetSegRow(seg, pal, onAction)
+                                // 3.92.1：网页 .set-row 每行底有 0.5px 分隔线
+                                // （末行除外）——3.92.0 误读 CSS 漏画，cheng 指出。
+                                // 线叠在行盒底边（同 CSS 边框位置），不占布局高，
+                                // 已对齐的行高几何不动
+                                st.segs.forEachIndexed { i, seg ->
+                                    Box {
+                                        SetSegRow(seg, pal, onAction)
+                                        if (i < st.segs.lastIndex) {
+                                            Box(
+                                                Modifier.align(Alignment.BottomCenter)
+                                                    .fillMaxWidth()
+                                            ) { SetHairline(pal) }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1123,6 +1161,9 @@ fun NativeSetRoot(onAction: (String, String, String) -> Unit) {
                                         ) { onAction("checkUpdate", "", "") }
                                     )
                                 }
+                                // 网页关于卡末行后也有线：块内尾随 script 元素，
+                                // 版本行不是 :last-child、边框照画（沙盒实测）
+                                SetHairline(pal)
                             }
                         }
                         if (st.disclaimer.isNotEmpty()) {

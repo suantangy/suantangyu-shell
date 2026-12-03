@@ -258,7 +258,8 @@ private fun PlayerLyricLine(
             color = animColor,
             fontSize = animSize.sp,
             fontWeight = if (tier == 2) FontWeight.ExtraBold else FontWeight.Medium,
-            letterSpacing = if (tier == 2) (-0.03f * animSize).sp else 0.sp,
+            // 网页：高亮行 .ly.on 专项 -0.03em、其余行全局 -0.01em
+            letterSpacing = if (tier == 2) (-0.03f * animSize).sp else (-0.01f * animSize).sp,
             lineHeight = (animSize * 1.4f).sp,
             textAlign = TextAlign.Center
         )
@@ -267,6 +268,7 @@ private fun PlayerLyricLine(
                 line.tr,
                 color = base.copy(alpha = 0.45f),
                 fontSize = 12.sp,
+                letterSpacing = (-0.12).sp,
                 lineHeight = 16.8.sp,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 1.dp)
@@ -432,7 +434,7 @@ private fun ToolItem(
     ) {
         if (kind == "sleep") SvgIcon(P_MOON, 24.dp, tint) else ToolIcon(kind, tint)
         Spacer(Modifier.height(3.dp))
-        Text(label, color = tint, fontSize = 11.sp, maxLines = 1)
+        Text(label, color = tint, fontSize = 11.sp, maxLines = 1, letterSpacing = (-0.11).sp)
     }
 }
 
@@ -1137,11 +1139,14 @@ fun NativePlayerRoot(
                 Text(
                     st.title.ifEmpty { "—" }, color = wht, fontSize = 22.sp,
                     lineHeight = 31.sp,
+                    // 网页 .np-title 专项 -0.03em
+                    letterSpacing = (-0.66).sp,
                     fontWeight = FontWeight.Bold, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center
                 )
                 Text(
                     st.artist, color = w70, fontSize = 16.sp, lineHeight = 22.sp,
+                    letterSpacing = (-0.16).sp,
                     fontWeight = FontWeight.Medium, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = 4.dp)
@@ -1215,7 +1220,7 @@ fun NativePlayerRoot(
             Box(Modifier.fillMaxWidth().weight(1f)) {
             if (lines.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("暂无歌词", color = w50, fontSize = 14.sp)
+                    Text("暂无歌词", color = w50, fontSize = 14.sp, letterSpacing = (-0.14).sp)
                 }
             } else {
                 Column(Modifier.fillMaxSize()) {
@@ -1351,6 +1356,7 @@ fun NativePlayerRoot(
                 if (st.storyOn) {
                     Text(
                         "歌曲故事", color = w70, fontSize = 13.sp,
+                        letterSpacing = (-0.13).sp,
                         modifier = Modifier.clip(RoundedCornerShape(8.dp))
                             .aqClickable { onTool("story") }
                             .padding(horizontal = 4.dp, vertical = 6.dp)
@@ -1431,9 +1437,9 @@ fun NativePlayerRoot(
                 Modifier.fillMaxWidth()
                     .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 8.dp)
             ) {
-                Text(fmtTime(shownPos), color = w55, fontSize = 11.sp)
+                Text(fmtTime(shownPos), color = w55, fontSize = 11.sp, letterSpacing = (-0.11).sp)
                 Spacer(Modifier.weight(1f))
-                Text(fmtTime(st.durMs), color = w55, fontSize = 11.sp)
+                Text(fmtTime(st.durMs), color = w55, fontSize = 11.sp, letterSpacing = (-0.11).sp)
             }
             // 控制行(网页 .np-controls:padding 8/18/10、gap 26)
             Spacer(Modifier.height(8.dp))
@@ -1541,7 +1547,7 @@ fun NativePlayerRoot(
                     ) {
                         SvgIcon(P_GRID, 24.dp, toolFg)
                         Spacer(Modifier.height(3.dp))
-                        Text("网页版", color = toolFg, fontSize = 11.sp, maxLines = 1)
+                        Text("网页版", color = toolFg, fontSize = 11.sp, maxLines = 1, letterSpacing = (-0.11).sp)
                     }
                 }
             }

@@ -651,7 +651,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                     )
                                     Spacer(Modifier.height(8.dp))
                                     androidx.compose.material3.Text(
-                                        c.name, color = pal.label, fontSize = 13.sp,
+                                        c.name, color = pal.label, fontSize = 13.sp, letterSpacing = (-0.13).sp,
                                         fontWeight = FontWeight(500), maxLines = 1,
                                         // 3.86.18:网页 .album-name 无显式行高,按榜单实测的手机自然行高比 1.21 改 15.5(原桌面值 19)
                                         lineHeight = 15.5.sp,
@@ -659,7 +659,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                     )
                                     if (c.sub.isNotEmpty()) {
                                         androidx.compose.material3.Text(
-                                            c.sub, color = pal.label2, fontSize = 13.sp,
+                                            c.sub, color = pal.label2, fontSize = 13.sp, letterSpacing = (-0.13).sp,
                                             // 3.86.18:同上,.album-artist 自然行高改 15.5(原 18)
                                             lineHeight = 15.5.sp,
                                             maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -700,7 +700,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             androidx.compose.material3.Text(
-                                "换一批", color = NativeDockStore.accent, fontSize = 17.sp,
+                                "换一批", color = NativeDockStore.accent, fontSize = 17.sp, letterSpacing = (-0.17).sp,
                                 fontWeight = FontWeight(600),
                                 modifier = Modifier
                                     // 3.90.0：换一批进行中按钮变淡，对齐网页
@@ -745,7 +745,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         // 网格的 .empty 内联带 font-size:13px，是另一套，
                         // 3.90.0 错套了 nsMsg 的 13sp 左对齐
                         androidx.compose.material3.Text(
-                            st.plMsg, color = pal.label3, fontSize = 15.sp,
+                            st.plMsg, color = pal.label3, fontSize = 15.sp, letterSpacing = (-0.15).sp,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -769,14 +769,14 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                 )
                                 Spacer(Modifier.height(6.dp))
                                 androidx.compose.material3.Text(
-                                    c.name, color = pal.label, fontSize = 12.sp,
+                                    c.name, color = pal.label, fontSize = 12.sp, letterSpacing = (-0.12).sp,
                                     fontWeight = FontWeight(600), maxLines = 2,
                                     lineHeight = 15.6.sp, overflow = TextOverflow.Ellipsis
                                 )
                                 if (c.sub.isNotEmpty()) {
                                     Spacer(Modifier.height(2.dp))
                                     androidx.compose.material3.Text(
-                                        c.sub, color = pal.label3, fontSize = 10.sp,
+                                        c.sub, color = pal.label3, fontSize = 10.sp, letterSpacing = (-0.1).sp,
                                         lineHeight = 14.sp,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis
                                     )
@@ -845,7 +845,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                 }
                                 Spacer(Modifier.height(8.dp))
                                 androidx.compose.material3.Text(
-                                    ch.name, color = pal.label, fontSize = 12.sp,
+                                    ch.name, color = pal.label, fontSize = 12.sp, letterSpacing = (-0.12).sp,
                                     fontWeight = FontWeight(600), maxLines = 1,
                                     // 3.86.18:网页 .ch-name 无显式行高,同榜单名锚点 12px 自然行高约 14.5(原桌面值 17)
                                     lineHeight = 14.5.sp,
@@ -885,7 +885,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         // grid-column 1/-1 占满整行；原先漏了居中、靠左
                         // 显示（字号/上下 16 留白原本就对）
                         androidx.compose.material3.Text(
-                            st.nsMsg, color = pal.label3, fontSize = 13.sp,
+                            st.nsMsg, color = pal.label3, fontSize = 13.sp, letterSpacing = (-0.13).sp,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth()
                                 .padding(vertical = 16.dp)
@@ -934,7 +934,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                                 Spacer(Modifier.height(4.dp))
                                                 androidx.compose.material3.Text(
                                                     row.sub, color = pal.label2,
-                                                    fontSize = 12.sp, maxLines = 1,
+                                                    fontSize = 12.sp, letterSpacing = (-0.12).sp, maxLines = 1,
                                                     lineHeight = 15.sp,
                                                     // 3.86.35:同歌名,关内边距 + Trim 让 15 真落
                                                     style = androidx.compose.ui.text.TextStyle(
@@ -988,7 +988,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         // grid-column 1/-1 占满整行；原先漏了居中、靠左
                         // 显示（字号/上下 16 留白原本就对）
                         androidx.compose.material3.Text(
-                            st.rankMsg, color = pal.label3, fontSize = 13.sp,
+                            st.rankMsg, color = pal.label3, fontSize = 13.sp, letterSpacing = (-0.13).sp,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth()
                                 .padding(vertical = 16.dp)
@@ -1026,7 +1026,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                     }
                                     Spacer(Modifier.height(8.dp))
                                     androidx.compose.material3.Text(
-                                        c.name, color = pal.label, fontSize = 12.sp,
+                                        c.name, color = pal.label, fontSize = 12.sp, letterSpacing = (-0.12).sp,
                                         fontWeight = FontWeight(600), maxLines = 1,
                                         // 3.86.17:网页 .rank-name 无显式行高、手机字体自然行高约 14.5;
                                         // 原生原按桌面沙盒 17 写死、每排多约 1dp 越往上累积越高,按双图实测差改 16
@@ -1075,6 +1075,7 @@ private fun NsNameText(name: String, color: Color) {
     // 3.86.35:关字体内边距 + Trim,行高对齐网页真值 17.5(原带内边距约 19-20,整列在卡里坐得低约 2 截图px)
     val style = TextStyle(
         color = color, fontSize = 14.sp, lineHeight = 17.5.sp,
+        letterSpacing = (-0.14).sp,
         platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
         lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
             alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
@@ -1143,7 +1144,7 @@ private fun ChTab(text: String, on: Boolean, pal: HomePal, onClick: () -> Unit) 
             .padding(horizontal = 12.dp, vertical = 5.dp)
     ) {
         androidx.compose.material3.Text(
-            text, fontSize = 13.sp, fontWeight = FontWeight(600),
+            text, fontSize = 13.sp, letterSpacing = (-0.13).sp, fontWeight = FontWeight(600),
             lineHeight = 17.43.sp,
             style = androidx.compose.ui.text.TextStyle(
                 platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
@@ -1181,7 +1182,7 @@ private fun SecHead(
         )
         if (linkText != null && onLink != null) {
             androidx.compose.material3.Text(
-                linkText, color = NativeDockStore.accent, fontSize = 17.sp,
+                linkText, color = NativeDockStore.accent, fontSize = 17.sp, letterSpacing = (-0.17).sp,
                 fontWeight = FontWeight(600),
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
@@ -1240,6 +1241,8 @@ private fun DuoCard(
             Spacer(Modifier.width(6.dp))
             androidx.compose.material3.Text(
                 kicker, color = Color.White.copy(alpha = 0.98f), fontSize = 11.sp,
+                // 网页 .duo-kicker 专项 +0.01em
+                letterSpacing = 0.11.sp,
                 fontWeight = FontWeight(680)
             )
         }
@@ -1247,6 +1250,8 @@ private fun DuoCard(
             duo.title, color = Color.White,
             style = TextStyle(
                 fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                // 网页 .duo-title/.feature-title 专项 -0.02em
+                letterSpacing = (-0.32).sp,
                 shadow = Shadow(Color.Black.copy(alpha = 0.4f), Offset(0f, 2f), 6f),
                 lineHeight = 19.5.sp
             ),
@@ -1259,6 +1264,8 @@ private fun DuoCard(
             duo.sub, color = Color.White.copy(alpha = 0.84f),
             style = TextStyle(
                 fontSize = 12.sp, fontWeight = FontWeight(500),
+                // 网页 .duo-src 专项 +0.02em
+                letterSpacing = 0.24.sp,
                 shadow = Shadow(Color.Black.copy(alpha = 0.35f), Offset(0f, 2f), 5f)
             ),
             maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -1306,7 +1313,7 @@ private fun HotRow(
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 androidx.compose.material3.Text(
-                    s.name, color = pal.label, fontSize = 16.sp, maxLines = 1,
+                    s.name, color = pal.label, fontSize = 16.sp, letterSpacing = (-0.16).sp, maxLines = 1,
                     lineHeight = 20.8.sp,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1323,14 +1330,15 @@ private fun HotRow(
                                 .padding(horizontal = 6.dp, vertical = 1.dp)
                         ) {
                             androidx.compose.material3.Text(
-                                s.src, color = sc, fontSize = 10.sp,
+                                // 网页 .song-src 专项 +0.02em（脚本 pass 误给负值，已正）
+                                s.src, color = sc, fontSize = 10.sp, letterSpacing = 0.2.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
                         Spacer(Modifier.width(6.dp))
                     }
                     androidx.compose.material3.Text(
-                        s.sub, color = pal.label2, fontSize = 13.sp, maxLines = 1,
+                        s.sub, color = pal.label2, fontSize = 13.sp, letterSpacing = (-0.13).sp, maxLines = 1,
                         lineHeight = 18.sp,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1338,7 +1346,7 @@ private fun HotRow(
             }
             if (s.dur.isNotEmpty()) {
                 androidx.compose.material3.Text(
-                    s.dur, color = pal.label3, fontSize = 12.sp,
+                    s.dur, color = pal.label3, fontSize = 12.sp, letterSpacing = (-0.12).sp,
                     textAlign = TextAlign.Right,
                     modifier = Modifier
                         .width(36.dp)
@@ -1773,7 +1781,7 @@ fun HomePlatMenu(onSelect: (String) -> Unit, onDismiss: () -> Unit) {
                     androidx.compose.material3.Text(
                         p.name,
                         color = if (p.on) Color(0xFFFA2D48) else pal.label,
-                        fontSize = 14.sp,
+                        fontSize = 14.sp, letterSpacing = (-0.14).sp,
                         fontWeight = if (p.on) FontWeight(700) else FontWeight(500)
                     )
                     androidx.compose.material3.Text(
@@ -1785,7 +1793,7 @@ fun HomePlatMenu(onSelect: (String) -> Unit, onDismiss: () -> Unit) {
                         // 本版两边一并改正：网页补回 span 类，壳按上游值画
                         p.tail,
                         color = pal.label3,
-                        fontSize = 11.sp,
+                        fontSize = 11.sp, letterSpacing = (-0.11).sp,
                         fontWeight = FontWeight(400)
                     )
                 }

@@ -599,7 +599,8 @@ fun NativeQueueRoot(
                 if (items.isNotEmpty()) {
                     Text(
                         text = if (store.editMode) "完成" else "编辑",
-                        fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp, letterSpacing = (-0.13).sp,
+                        fontWeight = FontWeight.SemiBold,
                         color = titleColor,
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
@@ -610,7 +611,8 @@ fun NativeQueueRoot(
             }
             if (items.isEmpty()) {
                 Text(
-                    text = "暂无歌曲", fontSize = 14.sp, color = subColor,
+                    text = "暂无歌曲", fontSize = 14.sp, letterSpacing = (-0.14).sp,
+                    color = subColor,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 28.dp)
                 )
             } else {
@@ -696,7 +698,7 @@ fun NativeQueueRoot(
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     text = "${dispPos + 1}. ${item.name}",
-                                    fontSize = 15.sp,
+                                    fontSize = 15.sp, letterSpacing = (-0.15).sp,
                                     fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold,
                                     color = if (on) accent else nameColor,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -704,7 +706,8 @@ fun NativeQueueRoot(
                                 Spacer(Modifier.height(3.dp))
                                 Text(
                                     text = item.artist,
-                                    fontSize = 12.sp, color = subColor,
+                                    fontSize = 12.sp, letterSpacing = (-0.12).sp,
+                                    color = subColor,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -712,7 +715,8 @@ fun NativeQueueRoot(
                             if (store.editMode) {
                                 Text(
                                     text = "移除",
-                                    fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp, letterSpacing = (-0.13).sp,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = accent,
                                     modifier = Modifier
                                         .clickable { onRemove(item.key) }

@@ -214,13 +214,15 @@ private fun satBrightMatrix(s: Float, b: Float): ColorMatrix {
 
 private fun detailTextStyle(
     color: Color, size: Float, weight: FontWeight, lineHeight: Float,
-    letterSpacing: Float = 0f, align: TextAlign = TextAlign.Start,
+    letterSpacing: Float = Float.NaN, align: TextAlign = TextAlign.Start,
     trimBoth: Boolean = true
 ): TextStyle = TextStyle(
     color = color,
     fontSize = size.sp,
     fontWeight = weight,
-    letterSpacing = letterSpacing.sp,
+    // 3.92.1：未显式给值时按网页全局 -0.01em；显式值（hero 标题/描述
+    // 的手调值）原样保留
+    letterSpacing = (if (letterSpacing.isNaN()) -0.01f * size else letterSpacing).sp,
     lineHeight = lineHeight.sp,
     textAlign = align,
     platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),

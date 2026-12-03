@@ -1215,8 +1215,11 @@ class MainActivity : AppCompatActivity() {
             val wasOverlay = NativeSetStore.overlay
             NativeSetStore.parse(json)
             if (wasOverlay.isEmpty() && NativeSetStore.overlay.isNotEmpty()) {
-                // 原生列表与网页 #p-set 同从标题行下缘起滚，偏移同义
-                val y = NativeSetStore.scrollPx
+                // 原生列表与网页 #p-set 同从标题行下缘起滚，偏移同义；
+                // 3.92.1：scrollPx 是设备像素，scrollTop 按 CSS 像素计，
+                // 须除以密度（3.92.0 直塞放大 3.5 倍、垫底页冲到页底）
+                val y = (NativeSetStore.scrollPx /
+                    resources.displayMetrics.density).toInt()
                 runJsOnPage(
                     "(function(){var p=document.getElementById('p-set');" +
                         "if(p)p.scrollTop=$y;})()"
