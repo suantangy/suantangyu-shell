@@ -538,7 +538,11 @@ private fun LibBlockSection(
         Box(
             Modifier.fillMaxWidth().height(animH.dp).clipToBounds()
         ) {
-            Column(Modifier.fillMaxWidth()) {
+            // 3.91.3：内列钉死内容高度——动画只改外层裁剪盒的高，
+            // 内列约束不变、行只量一次。旧版内列随外层高度逐帧被
+            // 重量：最近播放 80 行（160 文本+80 封面）逐帧全量测量
+            // 把帧预算吃爆，箭头旋转跟着掉帧（其它段行少不显）
+            Column(Modifier.fillMaxWidth().height(contentH.dp)) {
                 if (data.rows.isNotEmpty()) {
                     data.rows.forEachIndexed { i, row ->
                         val inRemove = blk.key == "local" && data.removeMode
@@ -602,6 +606,10 @@ fun NativeLibRoot(onAction: (String, String, String) -> Unit) {
     val density = LocalDensity.current
     val listState = rememberLazyListState()
     var recordFrame by remember { mutableStateOf(0) }
+    // 3.91.3：上次录制时的 recordFrame——录制只在帧号前进时做
+    // （滚动/数据推送才推帧号）；面板动画逐帧重绘但不推帧号，
+    // 自动跳过录制，不再陪着动画把整页重画一遍录进图层
+    var lastRecordedFrame by remember { mutableStateOf(-1) }
 
     // Dock 玻璃图层：与主页/搜索同配方（半尺寸录、BlurEffect 75 Clamp、饱和 1.85）
     val layer = rememberGraphicsLayer()
@@ -740,7 +748,8 @@ fun NativeLibRoot(onAction: (String, String, String) -> Unit) {
             Modifier.fillMaxSize()
                 .drawWithContent {
                     val frame = recordFrame
-                    if (st.active() && frame >= 0) {
+                    if (st.active() && frame >= 0 && frame != lastRecordedFrame) {
+                        lastRecordedFrame = frame
                         try {
                             val cds = this
                             val strip = 240.dp.toPx()
