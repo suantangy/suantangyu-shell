@@ -869,9 +869,14 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                 }
                 item(key = "nsGrid") {
                     if (st.nsMsg.isNotEmpty() && st.nsCards.isEmpty()) {
+                        // 3.90.16：空态文案对齐网页——.empty 类默认居中、
+                        // grid-column 1/-1 占满整行；原先漏了居中、靠左
+                        // 显示（字号/上下 16 留白原本就对）
                         androidx.compose.material3.Text(
                             st.nsMsg, color = pal.label3, fontSize = 13.sp,
-                            modifier = Modifier.padding(vertical = 16.dp)
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                                .padding(vertical = 16.dp)
                         )
                     } else if (st.nsCards.isNotEmpty()) {
                         Row(
@@ -967,9 +972,14 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                 }
                 item(key = "rankGrid") {
                     if (st.rankMsg.isNotEmpty() && st.ranks.isEmpty()) {
+                        // 3.90.16：空态文案对齐网页——.empty 类默认居中、
+                        // grid-column 1/-1 占满整行；原先漏了居中、靠左
+                        // 显示（字号/上下 16 留白原本就对）
                         androidx.compose.material3.Text(
                             st.rankMsg, color = pal.label3, fontSize = 13.sp,
-                            modifier = Modifier.padding(vertical = 16.dp)
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                                .padding(vertical = 16.dp)
                         )
                     } else {
                         Box(Modifier.padding(horizontal = 2.dp)) {
