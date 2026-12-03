@@ -1040,10 +1040,16 @@ fun NativeSetRoot(onAction: (String, String, String) -> Unit) {
                                 // （末行除外）——3.92.0 误读 CSS 漏画，cheng 指出。
                                 // 线叠在行盒底边（同 CSS 边框位置），不占布局高，
                                 // 已对齐的行高几何不动
-                                st.segs.forEachIndexed { i, seg ->
+                                // 3.92.2：首页全屏行不渲染——网页在壳内本就隐藏它
+                                // （1_85 syncHomeFullRow：BaoBus 在场即 display:none，
+                                // 只给纯浏览器/FongMi）；快照仍带其值、网页侧不受
+                                // 影响。此前原生多画这一行，两边滚动结构差一行高，
+                                // 正是弹窗垫底对齐多滚 128.5 CSS px 的根源
+                                val shownSegs = st.segs.filter { it.id != "segHomeFull" }
+                                shownSegs.forEachIndexed { i, seg ->
                                     Box {
                                         SetSegRow(seg, pal, onAction)
-                                        if (i < st.segs.lastIndex) {
+                                        if (i < shownSegs.lastIndex) {
                                             Box(
                                                 Modifier.align(Alignment.BottomCenter)
                                                     .fillMaxWidth()

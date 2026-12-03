@@ -25,6 +25,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -1246,7 +1247,7 @@ private fun DockRootContent(
     ) else st.npAccent
     val bmp = DockStickyCover(st.cover)
     val dens = LocalDensity.current.density
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .padding(bottom = bottomPad.dp)
@@ -1385,6 +1386,33 @@ private fun DockRootContent(
                     )
                 }
             }
+        }
+        // 3.92.2：设置页网页弹窗在场时，网页的整屏罩（黑 0.45）盖不到
+        // 原生 Dock（实测网页版 Dock 亮度 ×0.55、App 版全亮）——给 Dock
+        // 补同 alpha 罩并吃掉触摸（网页里罩上的 Dock 点不动）；标题行
+        // 的罩在 HomeHeaderNative 里
+        val setScrimA by animateFloatAsState(
+            if (NativeDockStore.page == "set" &&
+                NativeSetStore.overlay.isNotEmpty()
+            ) 0.45f else 0f,
+            tween(300), label = "dkSetScrim"
+        )
+        if (setScrimA > 0.01f) {
+            val dockHDp = with(LocalDensity.current) {
+                (constraints.maxHeight - NativeDockStore.regionTopPx)
+                    .coerceAtLeast(0).toDp()
+            }
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .height(dockHDp)
+                    .background(Color.Black.copy(alpha = setScrimA))
+                    .clickable(
+                        interactionSource = remember {
+                            MutableInteractionSource()
+                        },
+                        indication = null
+                    ) {}
+            )
         }
     }
 }

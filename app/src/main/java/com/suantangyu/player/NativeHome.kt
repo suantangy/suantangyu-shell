@@ -1466,6 +1466,31 @@ fun HomeHeaderNative() {
         if (st.platRectW > 0) {
             HomePlatCapsule(st, pal, density)
         }
+        // 3.92.2：设置页网页弹窗在场时给标题行补黑 0.45 罩（网页整屏罩
+        // 连标题行一起压暗；Dock 的罩在 NativeDock 里）并吃掉触摸
+        val setScrimA by animateFloatAsState(
+            if (NativeDockStore.page == "set" &&
+                NativeSetStore.overlay.isNotEmpty()
+            ) 0.45f else 0f,
+            tween(300), label = "hdrSetScrim"
+        )
+        if (setScrimA > 0.01f) {
+            val bandPx = maxOf(
+                st.titleRectT + st.titleRectH,
+                st.platRectT + st.platRectH
+            )
+            Box(
+                Modifier.fillMaxWidth()
+                    .height(with(density) { bandPx.toDp() })
+                    .background(Color.Black.copy(alpha = setScrimA))
+                    .clickable(
+                        interactionSource = remember {
+                            MutableInteractionSource()
+                        },
+                        indication = null
+                    ) {}
+            )
+        }
     }
 }
 
