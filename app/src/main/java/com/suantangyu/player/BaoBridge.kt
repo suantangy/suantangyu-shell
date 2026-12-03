@@ -531,6 +531,16 @@ class BaoBridge(private val activity: MainActivity) {
         activity.onLibState(json)
     }
 
+    /** 1_206/3.92.0: shell draws the settings page natively */
+    @JavascriptInterface
+    fun hasNativeSettings(): Boolean = true
+
+    /** 3.92.0：网页推设置页快照（1_206 __aqSetPush 发起） */
+    @JavascriptInterface
+    fun postSettings(json: String) {
+        activity.onSetState(json)
+    }
+
     /** 3.86.3：1_187 起带胶囊当场 rect（设备 px），菜单锚点不再吃快照旧值 */
     @JavascriptInterface
     fun postHomePlatTap(x: Int, y: Int, w: Int, h: Int) {

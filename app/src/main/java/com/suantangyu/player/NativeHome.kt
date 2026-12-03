@@ -188,7 +188,9 @@ object NativeHomeStore {
             // 被 native-homehdr 全局藏掉，只有原生标题行这一份；
             // 3.91.0 漏了资料库，cheng 实锤没标题没胶囊）。门控只看
             // 页签、不等资料库快照——桥断了标题行也得在
-            NativeDockStore.page == "lib") &&
+            NativeDockStore.page == "lib" ||
+            // 3.92.0：设置页同例（最后一面）
+            NativeDockStore.page == "set") &&
             rectWidthPx > 0 && rectHeightPx > 0
 
     fun blurActive(): Boolean =
@@ -1424,6 +1426,9 @@ fun HomeHeaderNative() {
                     // 网页 TITLES.lib 是写死常量，壳照抄（搜索页标题会
                     // 随 AI 搜索变，才走快照；资料库不变）
                     "资料库"
+                } else if (NativeDockStore.page == "set") {
+                    // 网页 TITLES.set 同为写死常量
+                    "设置"
                 } else {
                     st.titleText
                 },
@@ -1666,8 +1671,30 @@ fun HomePlatMenu(onSelect: (String) -> Unit, onDismiss: () -> Unit) {
             val libLayer = if (NativeLibStore.topBlurActive()) {
                 NativeLibStore.libLayerTop
             } else null
+            // 3.92.0：设置页切设置视图的顶部条带图层（同资料库成例）
+            val setLayer = if (NativeSetStore.topBlurActive()) {
+                NativeSetStore.setLayerTop
+            } else null
             val topLayer = st.homeLayerTop
-            if (libLayer != null && Build.VERSION.SDK_INT >= 31) {
+            if (setLayer != null && Build.VERSION.SDK_INT >= 31) {
+                var mWinPos by remember { mutableStateOf(Offset.Zero) }
+                Box(
+                    Modifier.matchParentSize()
+                        .onGloballyPositioned { mWinPos = it.positionInWindow() }
+                        .drawWithContent {
+                            translate(
+                                left = (NativeSetStore.winLeftPx - mWinPos.x),
+                                top = (NativeSetStore.winTopPx - mWinPos.y)
+                            ) {
+                                scale(2f, 2f, Offset.Zero) { drawLayer(setLayer) }
+                            }
+                            drawRect(
+                                if (st.dark) Color(44, 44, 46).copy(alpha = 0.72f)
+                                else Color.White.copy(alpha = 0.72f)
+                            )
+                        }
+                )
+            } else if (libLayer != null && Build.VERSION.SDK_INT >= 31) {
                 var mWinPos by remember { mutableStateOf(Offset.Zero) }
                 Box(
                     Modifier.matchParentSize()
@@ -1704,7 +1731,7 @@ fun HomePlatMenu(onSelect: (String) -> Unit, onDismiss: () -> Unit) {
                         }
                 )
             } else if (topLayer != null && Build.VERSION.SDK_INT >= 31 &&
-                NativeDockStore.page != "lib"
+                NativeDockStore.page != "lib" && NativeDockStore.page != "set"
             ) {
                 var mWinPos by remember { mutableStateOf(Offset.Zero) }
                 Box(

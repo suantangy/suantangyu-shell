@@ -440,6 +440,13 @@ class MainActivity : AppCompatActivity() {
                 // 3.88.7：搜索页返回先回主页页签，不直接退出
                 NativeDockStore.collapsed = false
                 runJsOnPage("window.__aqDockGo&&window.__aqDockGo('home')")
+            } else if (NativeDockStore.page == "set" && NativeSetStore.received &&
+                NativeSetStore.overlay.isEmpty()
+            ) {
+                // 3.92.0：设置页返回先回主页页签（同搜索页）；网页
+                // 弹窗在场时不拦，落到 WebView 历史（日志卡靠它关）
+                NativeDockStore.collapsed = false
+                runJsOnPage("window.__aqDockGo&&window.__aqDockGo('home')")
             } else if (webView.canGoBack()) webView.goBack() else finish()
         }
 
@@ -585,6 +592,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         if (!pageReady || !::webView.isInitialized) return
         runJsOnPage("window.__aqDockPush&&window.__aqDockPush()")
+        runJsOnPage("window.__aqSetPush&&window.__aqSetPush()")
         if (NativeDockStore.enabled) refreshNativeDock()
         syncNativeComposeVisibility()
     }
@@ -644,6 +652,23 @@ class MainActivity : AppCompatActivity() {
             )
         )
         libComposeView = libCv
+        // 3.92.0：设置页独立视图（资料库视图之上、标题层之下）——
+        // 逐面原生化最后一面，层序同资料库成例
+        val setCv = ComposeView(this)
+        setCv.visibility = View.INVISIBLE
+        setCv.setContent {
+            NativeSetRoot(
+                onAction = { act, a, b -> setAction(act, a, b) }
+            )
+        }
+        addContentView(
+            setCv,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        setComposeView = setCv
         // 3.87.13：标题行单独一层（同上游 DOM：.header 是主页上方的独立
         // 横条、不在主页里）——夹在主页视图与详情视图之间，固定画着，
         // 详情整层从它上面盖过/滑开，不再有任何显隐开关。3.87.12 曾把它
@@ -1015,6 +1040,7 @@ class MainActivity : AppCompatActivity() {
                 syncHomeView()
                 syncSearchView()
                 syncLibView()
+                syncSetView()
                 if (NativeDockStore.collapsed != oldCollapsed ||
                     NativeDockStore.detail != oldDetail
                 ) {
@@ -1149,6 +1175,9 @@ class MainActivity : AppCompatActivity() {
     /** 3.91.0：资料库独立视图（搜索层之上、标题层之下） */
     private var libComposeView: ComposeView? = null
 
+    /** 3.92.0：设置页独立视图（资料库层之上、标题层之下） */
+    private var setComposeView: ComposeView? = null
+
     /** 3.88.0：网页推搜索页快照（桥线程进来，切主线程落状态） */
     fun onSearchState(json: String) {
         runOnUiThread {
@@ -1176,6 +1205,54 @@ class MainActivity : AppCompatActivity() {
             "window.__aqLibAction&&window.__aqLibAction(" +
                 "'${esc(act)}','${esc(a)}','${esc(b)}')"
         )
+    }
+
+    /** 3.92.0：网页推设置页快照（桥线程进来，切主线程落状态）。
+     * overlay 由空变非空（网页弹窗打开）时先把网页设置页滚到原生
+     * 的滚动位置，弹窗背后的垫底页与原生画面对齐、不跳位 */
+    fun onSetState(json: String) {
+        runOnUiThread {
+            val wasOverlay = NativeSetStore.overlay
+            NativeSetStore.parse(json)
+            if (wasOverlay.isEmpty() && NativeSetStore.overlay.isNotEmpty()) {
+                // 原生列表与网页 #p-set 同从标题行下缘起滚，偏移同义
+                val y = NativeSetStore.scrollPx
+                runJsOnPage(
+                    "(function(){var p=document.getElementById('p-set');" +
+                        "if(p)p.scrollTop=$y;})()"
+                )
+            }
+            syncSetView()
+        }
+    }
+
+    /** 3.92.0：设置页点击回线到网页 __aqSetAction */
+    private fun setAction(act: String, a: String, b: String) {
+        fun esc(s: String): String = s
+            .replace("\\", "\\\\")
+            .replace("'", "\\'")
+            .replace("\n", "\\n")
+            .replace("\r", "")
+        runJsOnPage(
+            "window.__aqSetAction&&window.__aqSetAction(" +
+                "'${esc(act)}','${esc(a)}','${esc(b)}')"
+        )
+    }
+
+    /** 3.92.0：设置页视图显隐。网页弹窗（overlay）在场时让出，
+     * 弹窗与垫底页都归网页画（与 1_206 分工一致） */
+    private fun syncSetView() {
+        val sv = setComposeView ?: return
+        val st = NativeSetStore
+        val show = st.received && NativeDockStore.page == "set" &&
+            st.overlay.isEmpty()
+        if (show) {
+            if (sv.visibility != View.VISIBLE) sv.visibility = View.VISIBLE
+            st.rootShown = true
+        } else {
+            if (sv.visibility != View.INVISIBLE) sv.visibility = View.INVISIBLE
+            st.rootShown = false
+        }
     }
 
     /** 3.91.0：资料库视图显隐。详情页开在资料库上时保持可见

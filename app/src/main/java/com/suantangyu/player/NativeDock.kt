@@ -392,6 +392,24 @@ private fun DockBackdropSlice(wash: Brush) {
         )
         return
     }
+    // 3.92.0：设置页在场时画设置视图录制的 GraphicsLayer（同方案）
+    val setLayer = if (NativeSetStore.blurActive()) NativeSetStore.setLayer else null
+    if (setLayer != null) {
+        Box(
+            Modifier.fillMaxSize()
+                .onGloballyPositioned { winPos = it.positionInWindow() }
+                .drawWithContent {
+                    translate(
+                        left = (NativeSetStore.winLeftPx - winPos.x),
+                        top = (NativeSetStore.winTopPx - winPos.y)
+                    ) {
+                        scale(2f, 2f, Offset.Zero) { drawLayer(setLayer) }
+                    }
+                    drawRect(wash, size = size)
+                }
+        )
+        return
+    }
     // 3.86.10：主页在场时改画主页录制的 GraphicsLayer（3.86.8 同款：
     // 已挂 RenderEffect 模糊+饱和），按窗口坐标对位——不再用烘焙位图/WebView 截图糊
     val homeLayer = if (NativeHomeStore.blurActive()) NativeHomeStore.homeLayer else null
