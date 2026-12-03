@@ -59,6 +59,8 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
@@ -286,14 +288,15 @@ private fun LibBlockIcon(key: String, accent: Color) {
 }
 
 @Composable
-private fun LibChevron(color: Color, rot: Float) {
+private fun LibChevron(color: Color, rot: androidx.compose.runtime.State<Float>) {
     // 3.91.2：占位盒改回网页字形的盒（4.94 宽 × 16 高）——旧版用
     // 16×16 盒实占位，把计数往左顶了约 11；墨迹按网页字形实测
     // 墨迹画（宽 3.6/高 5.8/笔画约 1.1，右贴盒右、垂直居中），
     // 展开旋转绕盒中心，墨迹自然溢出盒外，与网页 transform 一致
     Canvas(
         Modifier.width(4.94.dp).height(16.dp)
-            .graphicsLayer { rotationZ = rot }
+            // 3.91.4：角度在绘制阶段读状态，动画不惊动组合
+            .graphicsLayer { rotationZ = rot.value }
     ) {
         val cy = size.height / 2f
         val apexX = 3.8.dp.toPx()
@@ -496,16 +499,23 @@ private fun LibBlockSection(
     val data = st.panelOf(blk.key)
     val contentH = libPanelContentH(blk.key, data)
     val displayOpen = st.displayOpenKey() == blk.key
-    val animH by animateFloatAsState(
+    // 3.91.4：动画值只保留 State 对象、组合阶段不读 .value——
+    // 面板高度在 Layout 的布局阶段读、箭头角度在 graphicsLayer 的
+    // 绘制阶段读。3.91.3 只治了逐帧重量，漏了逐帧重组：旧版在组
+    // 合里读动画值，每帧整个段落（最近播放 80 行）全体重组一遍，
+    // 帧预算照样爆。改后动画全程段落只组合一次，逐帧只剩布局
+    // （子列钉死高度、测量走缓存）与绘制（裁剪外不画）
+    val animH = animateFloatAsState(
         targetValue = if (displayOpen) contentH else 0f,
         animationSpec = tween(durationMillis = 350, easing = LibEase),
         label = "libPanelH"
     )
-    val chevRot by animateFloatAsState(
+    val chevRot = animateFloatAsState(
         targetValue = if (displayOpen) 90f else 0f,
         animationSpec = tween(durationMillis = 280, easing = LibEase),
         label = "libChev"
     )
+    val density = LocalDensity.current
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().height(56.dp)
@@ -535,14 +545,10 @@ private fun LibBlockSection(
             )
             LibChevron(pal.label3, chevRot)
         }
-        Box(
-            Modifier.fillMaxWidth().height(animH.dp).clipToBounds()
-        ) {
-            // 3.91.3：内列钉死内容高度——动画只改外层裁剪盒的高，
-            // 内列约束不变、行只量一次。旧版内列随外层高度逐帧被
-            // 重量：最近播放 80 行（160 文本+80 封面）逐帧全量测量
-            // 把帧预算吃爆，箭头旋转跟着掉帧（其它段行少不显）
-            Column(Modifier.fillMaxWidth().height(contentH.dp)) {
+        Layout(
+            content = {
+                // 3.91.3：内列钉死内容高度，约束不变、行只量一次
+                Column(Modifier.fillMaxWidth().height(contentH.dp)) {
                 if (data.rows.isNotEmpty()) {
                     data.rows.forEachIndexed { i, row ->
                         val inRemove = blk.key == "local" && data.removeMode
@@ -591,7 +597,19 @@ private fun LibBlockSection(
                 if (blk.key == "local" && data.tail.isNotEmpty()) {
                     LibTailRow(data.tail, pal, onAction)
                 }
-                Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(8.dp))
+                }
+            },
+            modifier = Modifier.fillMaxWidth().clipToBounds()
+        ) { measurables, constraints ->
+            val contentHPx = with(density) { contentH.dp.roundToPx() }
+            val child = measurables.first().measure(
+                Constraints.fixed(constraints.maxWidth, contentHPx)
+            )
+            val hPx = with(density) { animH.value.dp.roundToPx() }
+                .coerceIn(0, contentHPx)
+            layout(constraints.maxWidth, hPx) {
+                child.placeRelative(0, 0)
             }
         }
         LibHairline(pal)
