@@ -1155,7 +1155,13 @@ private fun DockRootContent(
     // 折算（CSS 原值；cheng 真机录屏里迷你条被涨起的导航栏顶着匀速升到顶）
     val tabHFrac = min(1f, tabGrow.value * (64f / tabBase)) * (1f - detailT)
     val tabH = tabBase * tabHFrac
-    val tabAlpha = tabVis
+    // 3.90.14：回位方向（detail 已释放、detailT 往 0 走）导航栏不走
+    // 透明度——高度/缩放照旧长回来，不透明度全程拉满，第一像素出来
+    // 就是实底（3.90.13 真机视频实锤：回位中段导航栏全高半透明、
+    // 歌单内容透过它）。打开方向（detail=true）仍按 (1-detailT)
+    // 淡出、与原来一致；滚动收起（tabGrow）的淡出也不动（网页
+    // collapsed 本就带淡出）
+    val tabAlpha = tabGrow.value * (if (NativeDockStore.detail) (1f - detailT) else 1f)
     val gapH = if (st.hasTrack) 4f * tabHFrac else 0f
     val miniStart = when {
         isHeijiao -> lerpF(32f, 16f, detailT)
