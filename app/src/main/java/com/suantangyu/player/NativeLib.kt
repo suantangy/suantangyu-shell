@@ -99,14 +99,22 @@ object NativeLibStore {
     var removeMode by mutableStateOf(false)
     var dataVersion by mutableStateOf(0)
     var libLayer by mutableStateOf<GraphicsLayer?>(null)
+    var libLayerTop by mutableStateOf<GraphicsLayer?>(null)
     var winLeftPx by mutableStateOf(0)
     var winTopPx by mutableStateOf(0)
     var rootShown by mutableStateOf(false)
 
     fun active(): Boolean = received && NativeDockStore.page == "lib"
 
+    // 3.91.1：糊底闸去掉 rootShown 中间闩、直判 active（收到快照且
+    // 当前页签是资料库）——3.90.17 Dock 无故消失的教训：单发闩锁死
+    // 没有自愈路径。视图显隐本身由 syncLibView 按同一条件管，两边
+    // 不再互相等对方先动
     fun blurActive(): Boolean =
-        rootShown && libLayer != null && Build.VERSION.SDK_INT >= 31
+        active() && libLayer != null && Build.VERSION.SDK_INT >= 31
+
+    fun topBlurActive(): Boolean =
+        active() && libLayerTop != null && Build.VERSION.SDK_INT >= 31
 
     fun panelOf(key: String): LibPanelData = panels[key] ?: LibPanelData()
 
@@ -547,9 +555,34 @@ fun NativeLibRoot(onAction: (String, String, String) -> Unit) {
 
     // Dock 玻璃图层：与主页/搜索同配方（半尺寸录、BlurEffect 75 Clamp、饱和 1.85）
     val layer = rememberGraphicsLayer()
+    // 3.91.1：顶部条带图层（换源菜单在资料库页的玻璃底，照搜索
+    // searchLayerTop 的成例：半径 70、饱和 2.0，菜单开时才录）
+    val layerTop = rememberGraphicsLayer()
     var layerFxSet by remember { mutableStateOf(false) }
+    var topFxSet by remember { mutableStateOf(false) }
     SideEffect {
         st.libLayer = layer
+        st.libLayerTop = layerTop
+        if (!topFxSet && Build.VERSION.SDK_INT >= 31) {
+            topFxSet = true
+            try {
+                layerTop.renderEffect = androidx.compose.ui.graphics.BlurEffect(
+                    70f, 70f, TileMode.Clamp
+                )
+                val s2 = 2.0f
+                layerTop.colorFilter = ColorFilter.colorMatrix(
+                    ColorMatrix(
+                        floatArrayOf(
+                            0.213f + 0.787f * s2, 0.715f - 0.715f * s2, 0.072f - 0.072f * s2, 0f, 0f,
+                            0.213f - 0.213f * s2, 0.715f + 0.285f * s2, 0.072f - 0.072f * s2, 0f, 0f,
+                            0.213f - 0.213f * s2, 0.715f - 0.715f * s2, 0.072f + 0.928f * s2, 0f, 0f,
+                            0f, 0f, 0f, 1f, 0f
+                        )
+                    )
+                )
+            } catch (_: Exception) {
+            }
+        }
         if (!layerFxSet && Build.VERSION.SDK_INT >= 31) {
             layerFxSet = true
             try {
@@ -646,7 +679,7 @@ fun NativeLibRoot(onAction: (String, String, String) -> Unit) {
     }).dp
 
     Box(
-        Modifier.fillMaxSize().background(pal.bg).clipToBounds()
+        Modifier.fillMaxSize().clipToBounds()
             .onGloballyPositioned {
                 val p = it.positionInWindow()
                 st.winLeftPx = p.x.toInt()
@@ -657,7 +690,7 @@ fun NativeLibRoot(onAction: (String, String, String) -> Unit) {
             Modifier.fillMaxSize()
                 .drawWithContent {
                     val frame = recordFrame
-                    if (st.rootShown && frame >= 0) {
+                    if (st.active() && frame >= 0) {
                         try {
                             val cds = this
                             val strip = 240.dp.toPx()
@@ -678,20 +711,48 @@ fun NativeLibRoot(onAction: (String, String, String) -> Unit) {
                         } catch (_: Exception) {
                         }
                     }
+                    // 3.91.1：换源菜单打开时录顶部 320dp 条（菜单玻璃
+                    // 底，照搜索页同款门控，平时不录、零开销）
+                    if (st.active() && NativeHomeStore.platMenuShown) {
+                        try {
+                            val cds2 = this
+                            val topStrip = 320.dp.toPx()
+                            layerTop.record(
+                                androidx.compose.ui.unit.IntSize(
+                                    (size.width / 2f).toInt().coerceAtLeast(1),
+                                    (topStrip / 2f).toInt().coerceAtLeast(1)
+                                )
+                            ) {
+                                scale(0.5f, 0.5f, Offset.Zero) {
+                                    with(cds2) { drawContent() }
+                                }
+                            }
+                        } catch (_: Exception) {
+                        }
+                    }
                     drawContent()
                 }
+                .background(pal.bg)
         ) {
-            LazyColumn(
-                state = listState,
-                contentPadding = PaddingValues(
-                    start = 20.dp, end = 20.dp,
-                    top = topInset, bottom = bottomInset
-                )
-            ) {
-                for (blk in st.blocks) {
-                    if (blk.hidden) continue
-                    item(key = "lib-" + blk.key) {
-                        LibBlockSection(blk, pal, dark, onAction)
+            // 3.91.1：滚动视口照搜索页 3.88.6 的结构——视口从标题行
+            // 下缘开始，内容滑到页顶就在标题区下方裁掉（原先
+            // LazyColumn 占满全屏、topInset 只是首项内边距，滑动时
+            // 内容一路钻进标题区/状态栏底下，与网页不符）
+            Column(Modifier.fillMaxSize()) {
+                Spacer(Modifier.height(topInset))
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(
+                        start = 20.dp, end = 20.dp,
+                        top = 0.dp, bottom = bottomInset
+                    )
+                ) {
+                    for (blk in st.blocks) {
+                        if (blk.hidden) continue
+                        item(key = "lib-" + blk.key) {
+                            LibBlockSection(blk, pal, dark, onAction)
+                        }
                     }
                 }
             }

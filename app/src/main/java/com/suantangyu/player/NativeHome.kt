@@ -183,7 +183,12 @@ object NativeHomeStore {
     // 自然露出；visibleNow 的 detail 条款只留给图层录制等内部逻辑
     fun headerNow(): Boolean =
         enabled && (NativeDockStore.page == "home" ||
-            (NativeDockStore.page == "search" && NativeSearchStore.received)) &&
+            (NativeDockStore.page == "search" && NativeSearchStore.received) ||
+            // 3.91.1：资料库页也归标题行管（网页的标题/胶囊在 App 里
+            // 被 native-homehdr 全局藏掉，只有原生标题行这一份；
+            // 3.91.0 漏了资料库，cheng 实锤没标题没胶囊）。门控只看
+            // 页签、不等资料库快照——桥断了标题行也得在
+            NativeDockStore.page == "lib") &&
             rectWidthPx > 0 && rectHeightPx > 0
 
     fun blurActive(): Boolean =
@@ -1404,6 +1409,10 @@ fun HomeHeaderNative() {
                     NativeSearchStore.hdrTitle.isNotEmpty()
                 ) {
                     NativeSearchStore.hdrTitle
+                } else if (NativeDockStore.page == "lib") {
+                    // 网页 TITLES.lib 是写死常量，壳照抄（搜索页标题会
+                    // 随 AI 搜索变，才走快照；资料库不变）
+                    "资料库"
                 } else {
                     st.titleText
                 },
@@ -1640,8 +1649,32 @@ fun HomePlatMenu(onSelect: (String) -> Unit, onDismiss: () -> Unit) {
             val searchLayer = if (NativeSearchStore.topBlurActive()) {
                 NativeSearchStore.searchLayerTop
             } else null
+            // 3.91.1：资料库页切资料库的顶部条带图层（3.89.0 搜索页
+            // 同病：切错图层等于没糊）；资料库页不落主页条带（那是
+            // 主页的旧画面），无图层时走下面的实底回落
+            val libLayer = if (NativeLibStore.topBlurActive()) {
+                NativeLibStore.libLayerTop
+            } else null
             val topLayer = st.homeLayerTop
-            if (searchLayer != null && Build.VERSION.SDK_INT >= 31) {
+            if (libLayer != null && Build.VERSION.SDK_INT >= 31) {
+                var mWinPos by remember { mutableStateOf(Offset.Zero) }
+                Box(
+                    Modifier.matchParentSize()
+                        .onGloballyPositioned { mWinPos = it.positionInWindow() }
+                        .drawWithContent {
+                            translate(
+                                left = (NativeLibStore.winLeftPx - mWinPos.x),
+                                top = (NativeLibStore.winTopPx - mWinPos.y)
+                            ) {
+                                scale(2f, 2f, Offset.Zero) { drawLayer(libLayer) }
+                            }
+                            drawRect(
+                                if (st.dark) Color(44, 44, 46).copy(alpha = 0.72f)
+                                else Color.White.copy(alpha = 0.72f)
+                            )
+                        }
+                )
+            } else if (searchLayer != null && Build.VERSION.SDK_INT >= 31) {
                 var mWinPos by remember { mutableStateOf(Offset.Zero) }
                 Box(
                     Modifier.matchParentSize()
@@ -1659,7 +1692,9 @@ fun HomePlatMenu(onSelect: (String) -> Unit, onDismiss: () -> Unit) {
                             )
                         }
                 )
-            } else if (topLayer != null && Build.VERSION.SDK_INT >= 31) {
+            } else if (topLayer != null && Build.VERSION.SDK_INT >= 31 &&
+                NativeDockStore.page != "lib"
+            ) {
                 var mWinPos by remember { mutableStateOf(Offset.Zero) }
                 Box(
                     Modifier.matchParentSize()

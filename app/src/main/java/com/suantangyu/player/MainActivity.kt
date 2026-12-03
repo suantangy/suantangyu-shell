@@ -741,7 +741,8 @@ class MainActivity : AppCompatActivity() {
                     }
             ) {
                 if (NativeHomeStore.platMenuShown &&
-                    (NativeDockStore.page == "home" || NativeDockStore.page == "search")
+                    (NativeDockStore.page == "home" || NativeDockStore.page == "search" ||
+                        NativeDockStore.page == "lib")
                 ) {
                     HomePlatMenu(
                         onSelect = { id ->
