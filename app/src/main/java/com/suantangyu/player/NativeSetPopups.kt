@@ -196,7 +196,10 @@ private fun PopGhostBtn(
 /** .btn-pink：主题色底白字、圆角 10 */
 @Composable
 private fun PopPinkBtn(
-    text: String, modifier: Modifier = Modifier, height: Dp = 48.dp,
+    // 默认高 45：网页 .btn-pink 无固定高＝padding 12×2＋16px 字
+    // 行高（他机 WebView 约 1.21 倍）≈44–45；3.93.0 按 48 写，
+    // cheng 双图量测粉钮 App 恒比网页高约 2.7 CSS px
+    text: String, modifier: Modifier = Modifier, height: Dp = 45.dp,
     fontSize: Float = 16f, bold: Boolean = true, enabled: Boolean = true,
     padH: Dp = 0.dp,
     onClick: () -> Unit
