@@ -383,7 +383,13 @@ private fun AiConfigPopup(
                         bold = false, enabled = !st.popBusy, padH = 14.dp
                     ) { onAction("aiModels", payload(), "") }
                 }
-                Spacer(Modifier.height(12.dp))
+                // 网页粉钮行：外层 div margin-top 12 ＋ .btn-pink 类
+                // 自带 margin-top 10（按钮在 flex 行内再下沉 10）＝
+                // 视觉间距 22。3.93.0 只算了 div 的 12——cheng
+                // 2026-12-04 逐元素量测：唯独此缝 App 比网页小约
+                // 10 CSS px，其余元素位置全对齐（更新弹窗的粉钮有
+                // 行内 margin:0，不受此类规矩影响）
+                Spacer(Modifier.height(22.dp))
                 Row {
                     PopPinkBtn(
                         "测试连接", Modifier.weight(1f)
