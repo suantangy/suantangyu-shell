@@ -501,25 +501,21 @@ private fun SetSegRow(
     }
 }
 
-/* 卡头行：标＋提（音源卡多两个日志钮，行高 CSS 推算、待真机核） */
+/* 卡头行：标＋提。下内边距 10——标题到线 49.14，与分段行标题到轨道顶同距
+   （cheng 2026-12-04 定）。日志钮已移出卡头、放到源列表下方。 */
 @Composable
 private fun SetHeadRow(
-    label: String, hint: String, pal: SetPal, divider: Boolean,
-    extra: (@Composable () -> Unit)? = null
+    label: String, hint: String, pal: SetPal, divider: Boolean
 ) {
     Column {
         Column(
             Modifier.fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.29.dp)
+                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 10.dp)
         ) {
             Text(label, style = searchTextStyle(16f, 21.14f, pal.label))
             if (hint.isNotEmpty()) {
                 Spacer(Modifier.height(2.dp))
                 Text(hint, style = searchTextStyle(12f, 16f, pal.label3))
-            }
-            if (extra != null) {
-                Spacer(Modifier.height(6.dp))
-                extra()
             }
         }
         if (divider) SetHairline(pal)
@@ -1182,27 +1178,33 @@ fun NativeSetRoot(onAction: (String, String, String) -> Unit) {
                                     "音源管理",
                                     "导入 LX Music 自定义音源脚本；关闭的音源不会参与解析",
                                     pal, divider = true
-                                ) {
-                                    Row(
-                                        horizontalArrangement =
-                                            androidx.compose.foundation.layout
-                                                .Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        SetLogBtn("脚本日志", pal) {
-                                            onAction("lxLog", "", "")
-                                        }
-                                        if (st.bgLog) {
-                                            SetLogBtn("后台日志", pal) {
-                                                onAction("bgLog", "", "")
-                                            }
-                                        }
-                                    }
-                                }
+                                )
                                 st.sources.forEachIndexed { i, src ->
                                     SetSourceCard(
                                         i, src, pal, dark,
                                         last = i == st.sources.lastIndex, onAction
                                     )
+                                }
+                                /* 日志钮行（cheng 2026-12-04 定）：从卡头移到源列表
+                                   下方、添加音源之上；上下间距照源卡行规矩 14/14.29 */
+                                Row(
+                                    Modifier.fillMaxWidth()
+                                        .padding(
+                                            start = 16.dp, end = 16.dp,
+                                            top = 14.dp, bottom = 14.29.dp
+                                        ),
+                                    horizontalArrangement =
+                                        androidx.compose.foundation.layout
+                                            .Arrangement.spacedBy(8.dp)
+                                ) {
+                                    SetLogBtn("脚本日志", pal) {
+                                        onAction("lxLog", "", "")
+                                    }
+                                    if (st.bgLog) {
+                                        SetLogBtn("后台日志", pal) {
+                                            onAction("bgLog", "", "")
+                                        }
+                                    }
                                 }
                                 SetAddPanel(pal, onAction)
                             }
