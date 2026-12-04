@@ -356,7 +356,10 @@ private fun AiConfigPopup(
                     fProto = v
                     onAction("aiProto", v, "")
                 }
-                Spacer(Modifier.height(8.dp))
+                // 网页此处是 seg 的 margin-bottom 8 ＋ .field 类自带
+                // margin-top 8 ＝ 16（.field { margin-top: 8px } 全局
+                // 规矩，3.93.0 漏算了类自带那 8，卡矮一截）
+                Spacer(Modifier.height(16.dp))
                 PopField(
                     fUrl, { fUrl = it },
                     st.popUrlPh.ifEmpty { "API地址" }, pal,
@@ -390,8 +393,13 @@ private fun AiConfigPopup(
                         "启用AI服务", Modifier.weight(1f)
                     ) { onAction("aiGen", payload(), "") }
                 }
+                // 网页 #aiStatusHint 是常在的空 div：margin-top 8 恒
+                // 占位、空时高 0。此前原生「有字才渲染整块」，空态少
+                // 8dp，卡再矮一截（与上条合计约 16 CSS px，cheng
+                // 2026-12-04 双图量测 App 卡比网页矮约 21 CSS px、
+                // 中心其实同为 -1px，是矮了显得没居中）
+                Spacer(Modifier.height(8.dp))
                 if (st.popHint.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
                     Text(
                         st.popHint,
                         style = searchTextStyle(12f, 16f, pal.label3)
