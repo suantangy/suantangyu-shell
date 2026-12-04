@@ -157,8 +157,16 @@ object NativeSetStore {
     fun active(): Boolean =
         received && NativeDockStore.page == "set" && overlay.isEmpty()
 
+    // 3.93.2：Dock 糊底的在供判定改看 rootShown，不再经 active()
+    // 的 overlay 条款——那是让位时代的残留：弹窗开着时设置页明明
+    // 还在屏上，糊底却被判不在供，Dock 掉到旧截图位图兜底（位图
+    // 还会被弹窗期间的新截取刷成压暗后的页面），开弹窗约 1.7 秒
+    // 后 Dock 独自再暗一档（cheng 录屏＋逐帧亮度实测）。录制本身
+    // 仍按 active() 冻结（弹窗下页面静止，冻帧即正解）；旧网页
+    // 让位时 rootShown=false，本判定同为假、回退行为不变
     fun blurActive(): Boolean =
-        active() && setLayer != null && Build.VERSION.SDK_INT >= 31
+        received && NativeDockStore.page == "set" && rootShown &&
+            setLayer != null && Build.VERSION.SDK_INT >= 31
 
     fun topBlurActive(): Boolean =
         active() && setLayerTop != null && Build.VERSION.SDK_INT >= 31
