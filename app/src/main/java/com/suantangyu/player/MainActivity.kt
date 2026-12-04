@@ -1242,15 +1242,18 @@ class MainActivity : AppCompatActivity() {
             val wasOverlay = NativeSetStore.overlay
             NativeSetStore.parse(json)
             // 3.93.0：popReady（网页 1_208+）时弹窗已原生化、本页
-            // 不让位，下面的回位延迟与垫底对齐只服务旧网页回退
-            if (!NativeSetStore.popReady &&
+            // 不让位，下面的回位延迟与垫底对齐只服务旧网页回退。
+            // 3.93.1：闸改 popCapable（能力闩）——popReady 在关弹窗
+            // 的快照里必然为假（pop=null），3.93.0 因此每次关弹窗
+            // 都误触回位延迟把原生页藏 300ms
+            if (!NativeSetStore.popCapable &&
                 wasOverlay.isNotEmpty() && NativeSetStore.overlay.isEmpty()
             ) {
                 setReshowPending = true
                 setComposeView?.removeCallbacks(setReshowRunnable)
                 setComposeView?.postDelayed(setReshowRunnable, 300)
             }
-            if (!NativeSetStore.popReady &&
+            if (!NativeSetStore.popCapable &&
                 wasOverlay.isEmpty() && NativeSetStore.overlay.isNotEmpty()
             ) {
                 setReshowPending = false
@@ -1285,13 +1288,14 @@ class MainActivity : AppCompatActivity() {
     /** 3.92.0：设置页视图显隐。网页弹窗（overlay）在场时让出，
      * 弹窗与垫底页都归网页画（与 1_206 分工一致）。
      * 3.93.0：popReady（网页 1_208+）时弹窗已原生化、不再让位，
-     * 让位/回位延迟只服务旧网页的回退路径 */
+     * 让位/回位延迟只服务旧网页的回退路径。
+     * 3.93.1：闸改 popCapable，理由见 onSetState */
     private fun syncSetView() {
         val sv = setComposeView ?: return
         val st = NativeSetStore
         val show = st.received && NativeDockStore.page == "set" &&
-            (st.popReady || st.overlay.isEmpty()) &&
-            (st.popReady || !setReshowPending)
+            (st.popCapable || st.overlay.isEmpty()) &&
+            (st.popCapable || !setReshowPending)
         if (show) {
             if (sv.visibility != View.VISIBLE) sv.visibility = View.VISIBLE
             st.rootShown = true

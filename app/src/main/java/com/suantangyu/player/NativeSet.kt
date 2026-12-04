@@ -131,6 +131,13 @@ object NativeSetStore {
     // popReady 为真时弹窗由壳原生画、设置页不再让位；旧网页无 pop
     // 时 popReady 恒假、走原让位路径（双向部署顺序都安全）
     var popReady by mutableStateOf(false)
+    // 3.93.1：popCapable 是「网页会发 pop」的能力闩——快照里只要
+    // 出现过 pop 键（哪怕值是 null）就永久置真。让位/回位延迟/
+    // 对齐/压暗这套旧交接机器必须按能力关停，不能按 popReady
+    // （弹窗开着才真）：关弹窗的那份快照 pop=null、popReady 必
+    // 然翻假，3.93.0 因此每次关弹窗都误触 300ms 回位延迟、把
+    // 原生页藏起来露了网页版的顶（cheng 两段录屏实锤）
+    var popCapable by mutableStateOf(false)
     var popProto by mutableStateOf("")
     var popUrl by mutableStateOf("")
     var popKey by mutableStateOf("")
@@ -279,6 +286,7 @@ object NativeSetStore {
             disclaimer = o.optString("disclaimer", "")
             overlay = o.optString("overlay", "")
             bgLog = o.optBoolean("bgLog", false)
+            if (o.has("pop")) popCapable = true
             val pop = if (o.isNull("pop")) null else o.optJSONObject("pop")
             popReady = pop != null && overlay.isNotEmpty()
             if (pop != null) {

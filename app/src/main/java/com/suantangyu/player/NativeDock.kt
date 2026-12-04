@@ -1256,7 +1256,7 @@ private fun DockRootContent(
     val setDimF by animateFloatAsState(
         if (NativeDockStore.page == "set" &&
             NativeSetStore.overlay.isNotEmpty() &&
-            !NativeSetStore.popReady
+            !NativeSetStore.popCapable
         ) 0.55f else 1f,
         tween(300), label = "dkSetDim"
     )
@@ -1422,7 +1422,7 @@ private fun DockRootContent(
         // 把 Dock 周围的页面区域压了第二遍，边缘一圈深带，cheng 指出
         if (NativeDockStore.page == "set" &&
             NativeSetStore.overlay.isNotEmpty() &&
-            !NativeSetStore.popReady
+            !NativeSetStore.popCapable
         ) {
             val dockHDp = with(LocalDensity.current) {
                 (constraints.maxHeight - NativeDockStore.regionTopPx)
