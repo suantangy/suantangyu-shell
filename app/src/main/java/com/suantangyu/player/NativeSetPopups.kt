@@ -39,6 +39,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -487,12 +494,59 @@ private fun SrcEditorPopup(
         "kuwo" to "酷我", "migu" to "咪咕"
     )
     PopMask(dismissible = true, onDismiss = { onAction("srcCancel", "", "") }) {
-        Column(
+        // 3.93.10（cheng 拍板）：卡底改真毛玻璃——网页原卡就是玻璃
+        // （白/深灰 0.72＋blur 40＋饱和 200/180），0.94 平透会让底下
+        // 的字透上来。料是设置页整页半尺寸录层（popBlurActive），
+        // 画法照换源菜单的 setLayer 支；料不可用时回落不透明实底
+        val glass = st.popBlurActive()
+        val darkNow = NativeDockStore.dark
+        Box(
             Modifier.widthIn(max = 340.dp).fillMaxWidth()
                 .heightIn(max = maxH - 32.dp)
-                .verticalScroll(rememberScrollState())
                 .clip(RoundedCornerShape(12.dp))
-                .background(pal.card.copy(alpha = 0.94f))
+                .then(
+                    if (glass) Modifier
+                    else Modifier.background(pal.card)
+                )
+                .border(
+                    0.5.dp,
+                    if (darkNow) Color.White.copy(alpha = 0.12f)
+                    else Color.White.copy(alpha = 0.55f),
+                    RoundedCornerShape(12.dp)
+                )
+        ) {
+            if (glass) {
+                val popLayer = st.setPopLayer
+                if (popLayer != null) {
+                    var cWinPos by remember { mutableStateOf(Offset.Zero) }
+                    Box(
+                        Modifier.matchParentSize()
+                            .onGloballyPositioned {
+                                cWinPos = it.positionInWindow()
+                            }
+                            .drawWithContent {
+                                translate(
+                                    left = (NativeSetStore.winLeftPx - cWinPos.x),
+                                    top = (NativeSetStore.winTopPx - cWinPos.y)
+                                ) {
+                                    scale(2f, 2f, Offset.Zero) {
+                                        drawLayer(popLayer)
+                                    }
+                                }
+                                drawRect(
+                                    if (darkNow) {
+                                        Color(44, 44, 46).copy(alpha = 0.72f)
+                                    } else {
+                                        Color.White.copy(alpha = 0.72f)
+                                    }
+                                )
+                            }
+                    )
+                }
+            }
+        Column(
+            Modifier.fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 14.dp)
         ) {
             Text(
@@ -601,6 +655,7 @@ private fun SrcEditorPopup(
                     }
                 }
             }
+        }
         }
     }
 }

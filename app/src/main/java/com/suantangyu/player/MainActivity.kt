@@ -783,7 +783,7 @@ class MainActivity : AppCompatActivity() {
             ) {
                 if (NativeHomeStore.platMenuShown &&
                     (NativeDockStore.page == "home" || NativeDockStore.page == "search" ||
-                        NativeDockStore.page == "lib")
+                        NativeDockStore.page == "lib" || NativeDockStore.page == "set")
                 ) {
                     HomePlatMenu(
                         onSelect = { id ->
@@ -1274,6 +1274,13 @@ class MainActivity : AppCompatActivity() {
 
     /** 3.92.0：设置页点击回线到网页 __aqSetAction */
     private fun setAction(act: String, a: String, b: String) {
+        if (act == "srcAddLocal") {
+            try {
+                pickScriptFile()
+            } catch (_: Exception) {
+            }
+            return
+        }
         fun esc(s: String): String = s
             .replace("\\", "\\\\")
             .replace("'", "\\'")
