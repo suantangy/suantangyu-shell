@@ -121,9 +121,6 @@ object NativeSetStore {
     var dataVersion by mutableStateOf(0)
     var setLayer by mutableStateOf<GraphicsLayer?>(null)
     var setLayerTop by mutableStateOf<GraphicsLayer?>(null)
-    // 3.93.10：编辑/导入音源弹窗的毛玻璃料（整页半尺寸录，弹窗开时冻帧）
-    var setPopLayer by mutableStateOf<GraphicsLayer?>(null)
-    var popLayerReady by mutableStateOf(false)
     var winLeftPx by mutableStateOf(0)
     var winTopPx by mutableStateOf(0)
     var rootShown by mutableStateOf(false)
@@ -174,13 +171,6 @@ object NativeSetStore {
 
     fun topBlurActive(): Boolean =
         active() && setLayerTop != null && Build.VERSION.SDK_INT >= 31
-
-    // 3.93.10：音源编辑/导入弹窗在场且玻璃料已录好（rootShown 保证
-    // 设置页真在屏上；录制在 NativeSetRoot 的 draw 里按 overlay 触发）
-    fun popBlurActive(): Boolean =
-        received && NativeDockStore.page == "set" && rootShown &&
-            overlay == "srcEditor" && popLayerReady &&
-            setPopLayer != null && Build.VERSION.SDK_INT >= 31
 
     // 分段/音源开关本地预演（照资料库 3.91.2 成例）：点击当场先
     // 翻本地态、动画立即起步，快照回来对齐（同值确认；异值且预
@@ -304,7 +294,6 @@ object NativeSetStore {
             ver = o.optString("ver", "")
             disclaimer = o.optString("disclaimer", "")
             overlay = o.optString("overlay", "")
-            if (overlay != "srcEditor") popLayerReady = false
             bgLog = o.optBoolean("bgLog", false)
             if (o.has("pop")) popCapable = true
             val pop = if (o.isNull("pop")) null else o.optJSONObject("pop")
@@ -819,56 +808,11 @@ fun NativeSetRoot(onAction: (String, String, String) -> Unit) {
     // Dock 玻璃图层：与主页/搜索/资料库同配方（半尺寸录、BlurEffect 75 Clamp、饱和 1.85）
     val layer = rememberGraphicsLayer()
     val layerTop = rememberGraphicsLayer()
-    val layerPop = rememberGraphicsLayer()
     var layerFxSet by remember { mutableStateOf(false) }
     var topFxSet by remember { mutableStateOf(false) }
-    var popFxSet by remember { mutableStateOf(false) }
     SideEffect {
         st.setLayer = layer
         st.setLayerTop = layerTop
-        st.setPopLayer = layerPop
-        if (!popFxSet && Build.VERSION.SDK_INT >= 31) {
-            popFxSet = true
-            try {
-                // 网页 .src-editor：blur(40px) saturate(200%)；半尺寸录
-                // 制的等效半径照 Dock 48px<->75 的比例取 62
-                layerPop.renderEffect = androidx.compose.ui.graphics.BlurEffect(
-                    62f, 62f, TileMode.Clamp
-                )
-                val s3 = 2.0f
-                layerPop.colorFilter = ColorFilter.colorMatrix(
-                    ColorMatrix(
-                        floatArrayOf(
-                            0.213f + 0.787f * s3, 0.715f - 0.715f * s3, 0.072f - 0.072f * s3, 0f, 0f,
-                            0.213f - 0.213f * s3, 0.715f + 0.285f * s3, 0.072f - 0.072f * s3, 0f, 0f,
-                            0.213f - 0.213f * s3, 0.715f - 0.715f * s3, 0.072f + 0.928f * s3, 0f, 0f,
-                            0f, 0f, 0f, 1f, 0f
-                        )
-                    )
-                )
-            } catch (_: Exception) {
-            }
-        }
-        if (!topFxSet && Build.VERSION.SDK_INT >= 31) {
-            topFxSet = true
-            try {
-                layerTop.renderEffect = androidx.compose.ui.graphics.BlurEffect(
-                    70f, 70f, TileMode.Clamp
-                )
-                val s2 = 2.0f
-                layerTop.colorFilter = ColorFilter.colorMatrix(
-                    ColorMatrix(
-                        floatArrayOf(
-                            0.213f + 0.787f * s2, 0.715f - 0.715f * s2, 0.072f - 0.072f * s2, 0f, 0f,
-                            0.213f - 0.213f * s2, 0.715f + 0.285f * s2, 0.072f - 0.072f * s2, 0f, 0f,
-                            0.213f - 0.213f * s2, 0.715f - 0.715f * s2, 0.072f + 0.928f * s2, 0f, 0f,
-                            0f, 0f, 0f, 1f, 0f
-                        )
-                    )
-                )
-            } catch (_: Exception) {
-            }
-        }
         if (!layerFxSet && Build.VERSION.SDK_INT >= 31) {
             layerFxSet = true
             try {
@@ -1000,25 +944,6 @@ fun NativeSetRoot(onAction: (String, String, String) -> Unit) {
                                     }
                                 }
                             }
-                        } catch (_: Exception) {
-                        }
-                    }
-                    // 3.93.10：编辑/导入音源弹窗在场时整页半尺寸录一层
-                    // 给弹窗当毛玻璃底（弹窗下页面静止，冻帧即正解）
-                    if (st.overlay == "srcEditor" && st.rootShown) {
-                        try {
-                            val cds4 = this
-                            layerPop.record(
-                                androidx.compose.ui.unit.IntSize(
-                                    (size.width / 2f).toInt().coerceAtLeast(1),
-                                    (size.height / 2f).toInt().coerceAtLeast(1)
-                                )
-                            ) {
-                                scale(0.5f, 0.5f, Offset.Zero) {
-                                    with(cds4) { drawContent() }
-                                }
-                            }
-                            st.popLayerReady = true
                         } catch (_: Exception) {
                         }
                     }

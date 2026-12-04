@@ -39,13 +39,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -494,56 +487,15 @@ private fun SrcEditorPopup(
         "kuwo" to "酷我", "migu" to "咪咕"
     )
     PopMask(dismissible = true, onDismiss = { onAction("srcCancel", "", "") }) {
-        // 3.93.10（cheng 拍板）：卡底改真毛玻璃——网页原卡就是玻璃
-        // （白/深灰 0.72＋blur 40＋饱和 200/180），0.94 平透会让底下
-        // 的字透上来。料是设置页整页半尺寸录层（popBlurActive），
-        // 画法照换源菜单的 setLayer 支；料不可用时回落不透明实底
-        val glass = st.popBlurActive()
-        val darkNow = NativeDockStore.dark
+        // 3.93.11（cheng 定）：与其它弹窗统一实底——编辑/导入是
+        // 唯一一张玻璃卡太另类；网页 1_213 同步改实底，两边一致。
+        // 玻璃录层机器（3.93.10）随之整套撤除
         Box(
             Modifier.widthIn(max = 340.dp).fillMaxWidth()
                 .heightIn(max = maxH - 32.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .then(
-                    if (glass) Modifier
-                    else Modifier.background(pal.card)
-                )
-                .border(
-                    0.5.dp,
-                    if (darkNow) Color.White.copy(alpha = 0.12f)
-                    else Color.White.copy(alpha = 0.55f),
-                    RoundedCornerShape(12.dp)
-                )
+                .background(pal.card)
         ) {
-            if (glass) {
-                val popLayer = st.setPopLayer
-                if (popLayer != null) {
-                    var cWinPos by remember { mutableStateOf(Offset.Zero) }
-                    Box(
-                        Modifier.matchParentSize()
-                            .onGloballyPositioned {
-                                cWinPos = it.positionInWindow()
-                            }
-                            .drawWithContent {
-                                translate(
-                                    left = (NativeSetStore.winLeftPx - cWinPos.x),
-                                    top = (NativeSetStore.winTopPx - cWinPos.y)
-                                ) {
-                                    scale(2f, 2f, Offset.Zero) {
-                                        drawLayer(popLayer)
-                                    }
-                                }
-                                drawRect(
-                                    if (darkNow) {
-                                        Color(44, 44, 46).copy(alpha = 0.72f)
-                                    } else {
-                                        Color.White.copy(alpha = 0.72f)
-                                    }
-                                )
-                            }
-                    )
-                }
-            }
         Column(
             Modifier.fillMaxWidth()
                 .verticalScroll(rememberScrollState())
