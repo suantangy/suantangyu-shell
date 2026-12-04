@@ -469,7 +469,8 @@ private fun AiModelPopup(
     }
 }
 
-/** 编辑音源（网页是毛玻璃卡：底色 0.72 白＋糊；原生页是平底
+/** 编辑音源／导入音源共用此卡（3.93.9 起标题随 pop.mode 切；
+ * 网页是毛玻璃卡：底色 0.72 白＋糊；原生页是平底
  * 灰＋白卡，0.94 实底的观感差最小，先用它） */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -495,7 +496,7 @@ private fun SrcEditorPopup(
                 .padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 14.dp)
         ) {
             Text(
-                "编辑音源", textAlign = TextAlign.Center,
+                if (st.popSrcMode == "import") "导入音源" else "编辑音源", textAlign = TextAlign.Center,
                 style = searchTextStyle(17f, 23f, pal.label)
                     .copy(fontWeight = FontWeight(700)),
                 modifier = Modifier.fillMaxWidth()

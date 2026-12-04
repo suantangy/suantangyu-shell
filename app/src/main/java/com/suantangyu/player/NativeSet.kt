@@ -146,6 +146,7 @@ object NativeSetStore {
     var popHint by mutableStateOf("")
     var popBusy by mutableStateOf(false)
     var popModels by mutableStateOf<List<String>>(emptyList())
+    var popSrcMode by mutableStateOf("edit")
     var popSrcName by mutableStateOf("")
     var popSrcUrl by mutableStateOf("")
     var popSrcPlats by mutableStateOf<List<String>>(emptyList())
@@ -311,6 +312,7 @@ object NativeSetStore {
                     mList.add(ma.optString(i, ""))
                 }
                 popModels = mList
+                popSrcMode = pop.optString("mode", "edit")
                 popSrcName = pop.optString("name", "")
                 popSrcUrl = pop.optString("url", "")
                 val pl = pop.optJSONArray("plats")
@@ -729,42 +731,6 @@ private fun SetSourceCard(
 }
 
 @Composable
-private fun SetField(
-    value: String, placeholder: String, pal: SetPal, onValue: (String) -> Unit
-) {
-    val bivr = remember { BringIntoViewRequester() }
-    val scope = rememberCoroutineScope()
-    Box(
-        Modifier.fillMaxWidth().height(38.57.dp)
-            .clip(RoundedCornerShape(8.dp)).background(pal.fill)
-            .bringIntoViewRequester(bivr)
-            .onFocusChanged {
-                if (it.isFocused) scope.launch { bivr.bringIntoView() }
-            },
-        contentAlignment = Alignment.CenterStart
-    ) {
-        BasicTextField(
-            value = value, onValueChange = onValue, singleLine = true,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-            textStyle = searchTextStyle(14f, 16.9f, pal.label),
-            cursorBrush = SolidColor(pal.label),
-            decorationBox = { inner ->
-                Box {
-                    if (value.isEmpty()) {
-                        Text(
-                            placeholder, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = searchTextStyle(14f, 16.9f, pal.label3)
-                        )
-                    }
-                    inner()
-                }
-            }
-        )
-    }
-}
-
-@Composable
 private fun SetBigBtn(
     text: String, primary: Boolean, pal: SetPal,
     modifier: Modifier, onClick: () -> Unit
@@ -799,8 +765,8 @@ private fun SetBigBtn(
 private fun SetAddPanel(
     pal: SetPal, onAction: (String, String, String) -> Unit
 ) {
-    val st = NativeSetStore
-    val accent = NativeDockStore.accent
+    // 3.93.9（网页 1_211，cheng 定）：添加面板只剩标题＋副标题＋两钮；
+    // 在线导入开「导入音源」弹窗（与编辑音源同卡），本地文件照旧走系统选文件器
     Column {
         SetHairline(pal)
         Column(
@@ -808,70 +774,6 @@ private fun SetAddPanel(
                 .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp)
         ) {
             Text("添加音源", style = searchTextStyle(16f, 21.14f, pal.label))
-            Spacer(Modifier.height(8.dp))
-            SetField(st.formName, "名称，如：星河入梦 / 松间听雨 / 我的源", pal) {
-                st.formName = it
-            }
-            Text(
-                "对接平台（可多选）",
-                Modifier.padding(top = 10.dp, bottom = 4.dp),
-                style = searchTextStyle(12f, 14.5f, pal.label3)
-            )
-            Row(
-                Modifier.fillMaxWidth().height(29.43.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement =
-                    androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)
-            ) {
-                for (opt in st.addPlatOpts) {
-                    val on = st.formPlats.contains(opt.v)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) {
-                            st.formPlats =
-                                if (on) st.formPlats - opt.v else st.formPlats + opt.v
-                        }
-                    ) {
-                        Box(
-                            Modifier.size(18.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(if (on) accent else Color.Transparent)
-                                .then(
-                                    if (on) Modifier else Modifier.border(
-                                        1.dp, pal.label3, RoundedCornerShape(4.dp)
-                                    )
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (on) {
-                                Canvas(Modifier.size(11.dp)) {
-                                    drawLine(
-                                        Color.White,
-                                        Offset(size.width * 0.15f, size.height * 0.52f),
-                                        Offset(size.width * 0.40f, size.height * 0.78f),
-                                        strokeWidth = 1.8.dp.toPx(), cap = StrokeCap.Round
-                                    )
-                                    drawLine(
-                                        Color.White,
-                                        Offset(size.width * 0.40f, size.height * 0.78f),
-                                        Offset(size.width * 0.86f, size.height * 0.24f),
-                                        strokeWidth = 1.8.dp.toPx(), cap = StrokeCap.Round
-                                    )
-                                }
-                            }
-                        }
-                        Spacer(Modifier.width(6.dp))
-                        Text(opt.t, style = searchTextStyle(14f, 17f, pal.label))
-                    }
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            SetField(st.formUrl, "JS 在线地址 https://…/xxx.js", pal) {
-                st.formUrl = it
-            }
             Text(
                 "在线 URL 拉取，或从本地选择 .js 音源文件",
                 Modifier.padding(top = 6.dp),
@@ -883,13 +785,7 @@ private fun SetAddPanel(
                     androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
             ) {
                 SetBigBtn("在线导入", true, pal, Modifier.weight(177.71f)) {
-                    val plats = st.addPlatOpts
-                        .filter { st.formPlats.contains(it.v) }
-                        .joinToString(",") { it.v }
-                    onAction(
-                        "srcAddOnline",
-                        st.formName + "\n" + st.formUrl + "\n" + plats, ""
-                    )
+                    onAction("srcImport", "", "")
                 }
                 SetBigBtn("本地文件", false, pal, Modifier.weight(153.71f)) {
                     onAction("srcAddLocal", "", "")
