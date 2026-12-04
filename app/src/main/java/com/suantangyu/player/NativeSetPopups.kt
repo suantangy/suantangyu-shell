@@ -84,8 +84,7 @@ fun NativeSetPopups(onAction: (String, String, String) -> Unit) {
             }
             "srcEditor" -> SrcEditorPopup(pal, maxHeight, onAction)
             "update" -> UpdatePopup(pal, onAction)
-            "lxLog" -> LogPopup(pal, cardMaxH, lx = true, onAction)
-            "bgLog" -> LogPopup(pal, cardMaxH, lx = false, onAction)
+            "bgLog" -> LogPopup(pal, cardMaxH, onAction)
         }
     }
 }
@@ -643,12 +642,15 @@ private fun UpdatePopup(
     }
 }
 
-/** 日志查看器（脚本/后台共用骨架）：显示行由网页算好推送；
- * 复制全文由壳直读日志文件尾 600 行（同 getScriptLog 口径），
+/** 日志查看器（cheng 2026-12-04 定：脚本日志并入后台日志，统一叫「日志」）：
+ * 分段 全部/关键行/脚本行——全部/关键行是引擎日志（网页过滤后推送），
+ * 脚本行是网页清洗后的脚本分段行（显示规矩仍由网页 cleanScriptLogLines 单源，
+ * 行首时间戳灰显同旧脚本日志）；显示行统一经 popBgLines 推送、按 seg 切换。
+ * 复制全部跟随页签所属的那份日志、永远给原文：壳直读对应文件尾 600 行，
  * 反馈照网页规矩——按钮变「已复制」3 秒回弹、期间禁用 */
 @Composable
 private fun LogPopup(
-    pal: SetPal, maxH: Dp, lx: Boolean,
+    pal: SetPal, maxH: Dp,
     onAction: (String, String, String) -> Unit
 ) {
     val st = NativeSetStore
@@ -663,17 +665,19 @@ private fun LogPopup(
     }
     var segOpt by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(st.popBgSeg) { segOpt = null }
-    val lines = if (lx) st.popLines else st.popBgLines
+    val seg = segOpt ?: st.popBgSeg
+    val isScript = seg == "script"
+    val lines = st.popBgLines
     val listState = rememberLazyListState()
-    LaunchedEffect(lines.size, if (lx) "" else st.popBgSeg) {
-        if (!lx && lines.isNotEmpty()) {
+    LaunchedEffect(lines.size, seg) {
+        if (!isScript && lines.isNotEmpty()) {
             listState.scrollToItem(lines.size - 1)
         }
     }
     PopMask(dismissible = false, onDismiss = {}) {
         LxCard(
-            pal, if (lx) "脚本日志" else "后台日志", maxH,
-            onClose = { onAction(if (lx) "lxClose" else "bgClose", "", "") },
+            pal, "日志", maxH,
+            onClose = { onAction("bgClose", "", "") },
             foot = {
                 PopGhostBtn(
                     if (copied) "已复制" else "复制全部", pal,
@@ -682,7 +686,7 @@ private fun LogPopup(
                     val text = try {
                         val f = java.io.File(
                             ctx.filesDir,
-                            if (lx) "lx_script.log" else "lx_engine.log"
+                            if (isScript) "lx_script.log" else "lx_engine.log"
                         )
                         if (f.exists()) {
                             f.readLines(Charsets.UTF_8)
@@ -697,22 +701,23 @@ private fun LogPopup(
                 Spacer(Modifier.width(10.dp))
                 PopGhostBtn(
                     "关闭", pal, Modifier.weight(1f)
-                ) { onAction(if (lx) "lxClose" else "bgClose", "", "") }
+                ) { onAction("bgClose", "", "") }
             }
         ) {
-            if (!lx) {
-                Box(
-                    Modifier.padding(
-                        start = 14.dp, end = 14.dp, top = 10.dp
-                    )
-                ) {
-                    PopSeg(
-                        listOf("all" to "全部", "key" to "关键行"),
-                        segOpt ?: st.popBgSeg, pal
-                    ) { v ->
-                        segOpt = v
-                        onAction("bgSeg", v, "")
-                    }
+            Box(
+                Modifier.padding(
+                    start = 14.dp, end = 14.dp, top = 10.dp
+                )
+            ) {
+                PopSeg(
+                    listOf(
+                        "all" to "全部", "key" to "关键行",
+                        "script" to "脚本行"
+                    ),
+                    seg, pal
+                ) { v ->
+                    segOpt = v
+                    onAction("bgSeg", v, "")
                 }
             }
             LazyColumn(
@@ -722,7 +727,7 @@ private fun LogPopup(
                 )
             ) {
                 items(lines) { line ->
-                    if (lx) {
+                    if (isScript) {
                         LxLogLine(line, pal)
                     } else {
                         Text(

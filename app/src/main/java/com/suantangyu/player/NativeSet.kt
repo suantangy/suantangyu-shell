@@ -502,7 +502,7 @@ private fun SetSegRow(
 }
 
 /* 卡头行：标＋提。下内边距 10——标题到线 49.14，与分段行标题到轨道顶同距
-   （cheng 2026-12-04 定）。日志钮已移出卡头、放到源列表下方。 */
+   （cheng 2026-12-04 定）。日志入口已并入元数据卡的「日志」行。 */
 @Composable
 private fun SetHeadRow(
     label: String, hint: String, pal: SetPal, divider: Boolean
@@ -519,26 +519,6 @@ private fun SetHeadRow(
             }
         }
         if (divider) SetHairline(pal)
-    }
-}
-
-@Composable
-private fun SetLogBtn(text: String, pal: SetPal, onClick: () -> Unit) {
-    Box(
-        Modifier.height(26.57.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(NativeDockStore.accent)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null, onClick = onClick
-            )
-            .padding(horizontal = 12.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text, maxLines = 1,
-            style = searchTextStyle(12f, 16f, Color.White)
-        )
     }
 }
 
@@ -1185,27 +1165,6 @@ fun NativeSetRoot(onAction: (String, String, String) -> Unit) {
                                         last = i == st.sources.lastIndex, onAction
                                     )
                                 }
-                                /* 日志钮行（cheng 2026-12-04 定）：从卡头移到源列表
-                                   下方、添加音源之上；上下间距照源卡行规矩 14/14.29 */
-                                Row(
-                                    Modifier.fillMaxWidth()
-                                        .padding(
-                                            start = 16.dp, end = 16.dp,
-                                            top = 14.dp, bottom = 14.29.dp
-                                        ),
-                                    horizontalArrangement =
-                                        androidx.compose.foundation.layout
-                                            .Arrangement.spacedBy(8.dp)
-                                ) {
-                                    SetLogBtn("脚本日志", pal) {
-                                        onAction("lxLog", "", "")
-                                    }
-                                    if (st.bgLog) {
-                                        SetLogBtn("后台日志", pal) {
-                                            onAction("bgLog", "", "")
-                                        }
-                                    }
-                                }
                                 SetAddPanel(pal, onAction)
                             }
                         }
@@ -1228,6 +1187,32 @@ fun NativeSetRoot(onAction: (String, String, String) -> Unit) {
                                     Text(
                                         "Suantangyu",
                                         style = searchTextStyle(14f, 16.9f, pal.label2)
+                                    )
+                                }
+                                SetHairline(pal)
+                                /* 日志行（cheng 2026-12-04 定）：脚本/后台日志合并
+                                   入口，照版本行样式——左标题＋右「查看」文字钮 */
+                                Row(
+                                    Modifier.fillMaxWidth()
+                                        .padding(
+                                            start = 16.dp, end = 16.dp,
+                                            top = 14.dp, bottom = 14.29.dp
+                                        ),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "日志",
+                                        style = searchTextStyle(16f, 21.14f, pal.label)
+                                    )
+                                    Spacer(Modifier.weight(1f))
+                                    Text(
+                                        "查看",
+                                        style = searchTextStyle(14f, 16.9f, pal.label2),
+                                        modifier = Modifier.clickable(
+                                            interactionSource =
+                                                remember { MutableInteractionSource() },
+                                            indication = null
+                                        ) { onAction("log", "", "") }
                                     )
                                 }
                                 SetHairline(pal)
