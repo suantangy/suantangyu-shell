@@ -277,11 +277,7 @@ private fun PopSeg(
             Box(
                 Modifier.weight(1f).height(32.dp)
                     .then(
-                        if (on) Modifier.shadow(
-                            4.dp, RoundedCornerShape(6.dp),
-                            ambientColor = accent.copy(alpha = 0.35f),
-                            spotColor = accent.copy(alpha = 0.35f)
-                        ) else Modifier
+                        if (on) Modifier.segOnShadow(accent) else Modifier
                     )
                     .background(
                         if (on) accent else Color.Transparent,

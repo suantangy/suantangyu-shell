@@ -393,6 +393,31 @@ private fun Modifier.setCardShadow(): Modifier = this.drawBehind {
     )
 }
 
+/* 网页 .seg button.on 的 box-shadow: 0 2px 8px accent 35% 手绘版。
+ * 3.92.1 用 Modifier.shadow(4.dp, ambient/spot=accent 0.35)——cheng
+ * 2026-12-04 双图实测证伪：App 选中钮四周轨道像素 R-B≈0、无一点
+ * 粉晕，网页钮下 4px 处 R-B=+29、左侧 10px 内 +9..+14。高程彩色
+ * 阴影在他这台机上不落色，改走 setCardShadow 同款 BlurMaskFilter
+ * 手绘（该手法卡片阴影已验过）。画在 background 之前、不被裁 */
+internal fun Modifier.segOnShadow(accent: Color): Modifier = this.drawBehind {
+    val r = 6.dp.toPx()
+    val oy = 2.dp.toPx()
+    val paint = android.graphics.Paint().apply {
+        color = android.graphics.Color.argb(
+            (0.35f * 255).toInt(),
+            (accent.red * 255).toInt(),
+            (accent.green * 255).toInt(),
+            (accent.blue * 255).toInt()
+        )
+        maskFilter = android.graphics.BlurMaskFilter(
+            8.dp.toPx() / 2f, android.graphics.BlurMaskFilter.Blur.NORMAL
+        )
+    }
+    drawContext.canvas.nativeCanvas.drawRoundRect(
+        0f, oy, size.width, size.height + oy, r, r, paint
+    )
+}
+
 /* 卡片容器：网页 .set-block（bg-pure、圆角 14、淡阴影） */
 @Composable
 private fun SetCard(pal: SetPal, content: @Composable () -> Unit) {
@@ -443,11 +468,7 @@ private fun SetSegRow(
                 Box(
                     Modifier.weight(1f).height((segH - 4f).dp)
                         .then(
-                            if (on) Modifier.shadow(
-                                4.dp, RoundedCornerShape(6.dp),
-                                ambientColor = accent.copy(alpha = 0.35f),
-                                spotColor = accent.copy(alpha = 0.35f)
-                            ) else Modifier
+                            if (on) Modifier.segOnShadow(accent) else Modifier
                         )
                         .background(
                             if (on) accent else Color.Transparent,
