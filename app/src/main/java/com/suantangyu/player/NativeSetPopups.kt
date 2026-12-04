@@ -490,6 +490,10 @@ private fun SrcEditorPopup(
         // 3.93.11（cheng 定）：与其它弹窗统一实底——编辑/导入是
         // 唯一一张玻璃卡太另类；网页 1_213 同步改实底，两边一致。
         // 玻璃录层机器（3.93.10）随之整套撤除
+        // 3.93.12（cheng 令）：卡高向网页对齐（305->340）——网页
+        // .src-ed-label 是 margin 10/4、.field 自带 margin-top 8、
+        // .src-ed-actions margin-top 16＋.btn-pink 自带 10，逐项折进
+        // 下列 spacer；勾选行行盒网页约 30，原生原为 17
         Box(
             Modifier.widthIn(max = 340.dp).fillMaxWidth()
                 .heightIn(max = maxH - 32.dp)
@@ -509,14 +513,14 @@ private fun SrcEditorPopup(
             )
             Spacer(Modifier.height(12.dp))
             Text("名称", style = searchTextStyle(12f, 16f, pal.label3))
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(12.dp))
             PopField(fName, { fName = it }, "", pal, Modifier.fillMaxWidth())
             Spacer(Modifier.height(10.dp))
             Text(
                 "对接平台（可多选）",
                 style = searchTextStyle(12f, 16f, pal.label3)
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(4.dp))
             FlowRow(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
@@ -525,7 +529,7 @@ private fun SrcEditorPopup(
                 for ((v, t) in platOpts) {
                     val on = v in fPlats
                     Row(
-                        Modifier.clickable(
+                        Modifier.height(30.dp).clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
                         ) {
@@ -565,17 +569,17 @@ private fun SrcEditorPopup(
                     }
                 }
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(10.dp))
             Text(
                 "接口 / JS 地址",
                 style = searchTextStyle(12f, 16f, pal.label3)
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(12.dp))
             PopField(
                 fUrl, { fUrl = it }, "https://…", pal,
                 Modifier.fillMaxWidth()
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(26.dp))
             Row {
                 PopGhostBtn(
                     "取消", pal, Modifier.weight(1f).height(48.dp)
