@@ -1078,7 +1078,7 @@ object LxResolver {
             if (!attempts.contains(t)) attempts.add(t)
         }
         var scriptErr: String? = null
-        for (tq in attempts) {
+        for ((ai, tq) in attempts.withIndex()) {
             val payload = JSONObject()
                 .put("action", "musicUrl")
                 .put("source", code)
@@ -1099,6 +1099,13 @@ object LxResolver {
             if (url != null && url.trim().startsWith("http", true)) {
                 return url.trim()
             }
+            // 3.108.5（cheng 拍板）：第一问干净落空（没址、没报错）
+            // 就收手——其余档等外层逐档下走时再问，不在本档连问。
+            // 旧行为一档连问三四档、降档后又从头重问，一首歌一个
+            // 脚本最多九问，白烧数秒（2026-12-05 点播 6 秒实证）。
+            // 第一问是报错才照旧问完余档：报错即冻源×平台，冻之前
+            // 让它把本档能出的低档货出完，别误冻一个能干活的源。
+            if (ai == 0 && scriptErr == null) return null
         }
         if (scriptErr != null) throw LxEngine.ScriptCallException(scriptErr)
         return null
