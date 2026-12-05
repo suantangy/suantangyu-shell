@@ -164,9 +164,10 @@ private fun LxCard(
 
 @Composable
 private fun PopHairline(pal: SetPal) {
+    // 3.93.13：线色向网页 .lxlog 头/脚 border 看齐（#e3e6ed），不再用 separator 深灰
     Box(
         Modifier.fillMaxWidth().height(1.dp)
-            .background(pal.separator)
+            .background(pal.borderWeb)
     )
 }
 
@@ -238,7 +239,9 @@ private fun PopField(
         singleLine = true,
         textStyle = TextStyle(
             color = pal.label, fontSize = 14.sp,
-            letterSpacing = (-0.14).sp
+            // 3.93.13：网页 .field 被 UA 样式重置为 letter-spacing normal，
+            // 原生此前带 −0.14sp 紧缩、长 URL 整串窄约 7px；改 0 向网页看齐
+            letterSpacing = 0.sp
         ),
         cursorBrush = SolidColor(NativeDockStore.accent),
         modifier = modifier.height(38.57.dp)
@@ -252,7 +255,7 @@ private fun PopField(
                 if (value.isEmpty()) {
                     Text(
                         placeholder, maxLines = 1,
-                        style = searchTextStyle(14f, 18f, pal.label3)
+                        style = searchTextStyle(14f, 18f, pal.label3, lsEm = 0f)
                     )
                 }
                 inner()
@@ -460,7 +463,7 @@ private fun AiModelPopup(
                         )
                         Box(
                             Modifier.fillMaxWidth().height(0.5.dp)
-                                .background(pal.separator)
+                                .background(pal.borderWeb)
                         )
                     }
                 }
@@ -539,7 +542,7 @@ private fun SrcEditorPopup(
                     ) {
                         Box(
                             Modifier.size(16.dp)
-                                .clip(RoundedCornerShape(3.dp))
+                                .clip(RoundedCornerShape(2.2.dp))
                                 .background(
                                     if (on) NativeDockStore.accent
                                     else Color.Transparent
@@ -547,7 +550,7 @@ private fun SrcEditorPopup(
                                 .border(
                                     1.dp,
                                     if (on) NativeDockStore.accent else pal.label3,
-                                    RoundedCornerShape(3.dp)
+                                    RoundedCornerShape(2.2.dp)
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
@@ -559,7 +562,9 @@ private fun SrcEditorPopup(
                                     p.lineTo(size.width * 0.88f, size.height * 0.22f)
                                     drawPath(
                                         p, Color.White,
-                                        style = Stroke(width = 1.6.dp.toPx())
+                                        // 3.93.13：勾线向网页原生 checkbox 看齐
+                                        // （实测笔画约为原 1.6 的 1.7 倍）
+                                        style = Stroke(width = 2.7.dp.toPx())
                                     )
                                 }
                             }

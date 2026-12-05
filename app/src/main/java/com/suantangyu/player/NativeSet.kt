@@ -71,7 +71,11 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -348,6 +352,10 @@ class SetPal(private val dark: Boolean) {
     val label2 = if (dark) Color(0x99EBEBF5) else Color(0xB83C3C43)
     val label3 = if (dark) Color(0x73EBEBF5) else Color(0x8C3C3C43)
     val separator = if (dark) Color(0x26FFFFFF) else Color(0x2E3C3C43)
+
+    // 网页边框色（3.93.13）：网页 --border 从未被定义、恒回退 #e3e6ed
+    // （深浅两色同值）；弹窗分割线与声明卡描边向它看齐，不再用 separator 的深灰
+    val borderWeb = Color(0xFFE3E6ED)
     val fill = Color(120, 120, 128).copy(alpha = if (dark) 0.32f else 0.12f)
     val switchOff = Color(120, 120, 128).copy(alpha = if (dark) 0.40f else 0.28f)
     val switchOn = if (dark) Color(0xFF30D158) else Color(0xFF34C759)
@@ -453,7 +461,7 @@ private fun SetSegRow(
         Text(seg.label, style = searchTextStyle(16f, 21.14f, pal.label))
         if (seg.hint.isNotEmpty()) {
             Spacer(Modifier.height(2.dp))
-            Text(seg.hint, style = searchTextStyle(12f, 16f, pal.label3))
+            Text(setHintAnnotated(seg.hint), style = searchTextStyle(12f, 16f, pal.label3))
         }
         Spacer(Modifier.height(10.dp))
         Row(
@@ -505,6 +513,27 @@ private fun SetSegRow(
 
 /* 卡头行：标＋提。下内边距 10——标题到线 49.14，与分段行标题到轨道顶同距
    （cheng 2026-12-04 定）。日志入口已并入元数据卡的「日志」行。 */
+/** 副标题拉丁段收紧（3.93.13，cheng 令向网页看齐）：网页引擎的拉丁字宽
+ * 比原生窄约 1%——纯中文行两边逐字对位，含数字/拉丁的行 App 逐步走宽
+ * （外观行行尾 +2.2px）。中文段保持全局 −0.01em，拉丁段（拉丁字母、
+ * 数字及段内标点空格）再多收 0.13px/字（12sp 下合计 −0.25sp）。 */
+private fun isLatinRunChar(c: Char): Boolean =
+    c.code < 0x2000 || c.code in 0x2010..0x2027
+
+fun setHintAnnotated(text: String): AnnotatedString = buildAnnotatedString {
+    var i = 0
+    while (i < text.length) {
+        val tight = isLatinRunChar(text[i])
+        var j = i + 1
+        while (j < text.length && isLatinRunChar(text[j]) == tight) j++
+        val seg = text.substring(i, j)
+        if (tight) {
+            withStyle(SpanStyle(letterSpacing = (-0.25).sp)) { append(seg) }
+        } else append(seg)
+        i = j
+    }
+}
+
 @Composable
 private fun SetHeadRow(
     label: String, hint: String, pal: SetPal, divider: Boolean
@@ -517,7 +546,7 @@ private fun SetHeadRow(
             Text(label, style = searchTextStyle(16f, 21.14f, pal.label))
             if (hint.isNotEmpty()) {
                 Spacer(Modifier.height(2.dp))
-                Text(hint, style = searchTextStyle(12f, 16f, pal.label3))
+                Text(setHintAnnotated(hint), style = searchTextStyle(12f, 16f, pal.label3))
             }
         }
         if (divider) SetHairline(pal)
@@ -775,7 +804,7 @@ private fun SetAddPanel(
         ) {
             Text("添加音源", style = searchTextStyle(16f, 21.14f, pal.label))
             Text(
-                "在线 URL 拉取，或从本地选择 .js 音源文件",
+                setHintAnnotated("在线 URL 拉取，或从本地选择 .js 音源文件"),
                 Modifier.padding(top = 2.dp),
                 style = searchTextStyle(12f, 16f, pal.label3)
             )
@@ -1137,7 +1166,7 @@ fun NativeSetRoot(onAction: (String, String, String) -> Unit) {
                                         .clip(RoundedCornerShape(16.dp))
                                         .background(pal.card)
                                         .border(
-                                            0.5.dp, pal.separator,
+                                            0.5.dp, pal.borderWeb,
                                             RoundedCornerShape(16.dp)
                                         )
                                         .padding(16.dp)
