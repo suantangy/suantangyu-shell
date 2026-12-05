@@ -915,7 +915,9 @@ fun NativePlayerRoot(
     onQueue: () -> Unit,
     onOpenWeb: () -> Unit,
     onTool: (String) -> Unit,
-    onComposed: () -> Unit = {}
+    onComposed: () -> Unit = {},
+    // 3.96.0：数据模式下没有网页播放页可回，「网页版」入口不显示
+    showWebBtn: Boolean = true
 ) {
     val st = NativePlayerStore
     if (!st.visible) return
@@ -1694,16 +1696,19 @@ fun NativePlayerRoot(
                     ToolItem("ktv", "跟唱", toolFg, accent, st.ktvOn, cellW) { onTool("ktv") }
                     ToolItem("more", "切源", toolFg, accent, false, cellW) { onTool("more") }
                     // 壳专属:回网页播放页(网页版工具卡无此项,原生需要这个出口)
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.width(cellW)
-                            .clip(RoundedCornerShape(12.dp))
-                            .aqClickable { onOpenWeb() }
-                            .padding(vertical = 5.dp)
-                    ) {
-                        SvgIcon(P_GRID, 24.dp, toolFg)
-                        Spacer(Modifier.height(3.dp))
-                        Text("网页版", color = toolFg, fontSize = 11.sp, maxLines = 1, letterSpacing = (-0.11).sp)
+                    // 3.96.0：数据模式下网页播放页不存在，此入口不显示
+                    if (showWebBtn) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.width(cellW)
+                                .clip(RoundedCornerShape(12.dp))
+                                .aqClickable { onOpenWeb() }
+                                .padding(vertical = 5.dp)
+                        ) {
+                            SvgIcon(P_GRID, 24.dp, toolFg)
+                            Spacer(Modifier.height(3.dp))
+                            Text("网页版", color = toolFg, fontSize = 11.sp, maxLines = 1, letterSpacing = (-0.11).sp)
+                        }
                     }
                 }
             }

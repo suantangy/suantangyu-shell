@@ -76,6 +76,9 @@ class MainActivity : AppCompatActivity() {
     companion object {
         /** 你的 Cloudflare Pages 地址，换了部署地址就改这里 */
         const val START_URL = "https://m.858600.xyz/"
+        /** 3.96.0：数据模式入口（同源、同一部署里的 shell.html，
+         * 页面带 __AQ_DATA_MODE__ 标记、播放页 UI 永不打开） */
+        const val DATA_URL = "https://m.858600.xyz/shell.html"
         const val ACTION_CONTROL = "com.suantangyu.player.CONTROL"
         /** 3.69.0：APK 内置页面版本（assets/web/index.html），与页面 aq-ver 标记对应 */
         const val BUNDLED_PAGE_VER = 157
@@ -95,6 +98,11 @@ class MainActivity : AppCompatActivity() {
     private var wantInitialLoad = false
     private var pageLoadStarted = false
     private var pageReady = false
+    // 3.96.0：数据模式（shell.html 加载成功）。404 回落普通入口
+    // 时置 false，工具流/网页版按钮/回落逻辑随之回到旧行为；
+    // 仅本进程内有效，下次启动重新试 shell.html
+    @Volatile
+    var webDataMode = true
     private var revealed = false
     private var earlyInjected = false
     /** 网页桥（本地音乐授权文件夹回调要回调用） */
@@ -245,7 +253,7 @@ class MainActivity : AppCompatActivity() {
             }
         } catch (_: Exception) {
         }
-        webView.loadUrl(START_URL)
+        webView.loadUrl(DATA_URL)
     }
 
     private fun injectSafeArea() {        if (!::webView.isInitialized) return
@@ -332,6 +340,23 @@ class MainActivity : AppCompatActivity() {
                 // 本地直供让页面各构建阶段挤成一帧闪，走网络后阶段拉开如
                 // WebToApp 壳）。拦截函数保留空壳，防后续误接回本地供页。
                 return null
+            }
+
+            // 3.96.0：shell.html 还没部署（404）→ 回落普通入口、
+            // 本进程切回旧行为，装壳与部署的先后不再有关系
+            override fun onReceivedHttpError(
+                view: WebView,
+                request: WebResourceRequest,
+                errorResponse: WebResourceResponse
+            ) {
+                super.onReceivedHttpError(view, request, errorResponse)
+                if (webDataMode && request.isForMainFrame &&
+                    errorResponse.statusCode == 404 &&
+                    request.url.toString().contains("shell.html")
+                ) {
+                    webDataMode = false
+                    view.loadUrl(START_URL)
+                }
             }
 
             override fun onPageFinished(view: WebView, url: String) {
@@ -832,14 +857,24 @@ class MainActivity : AppCompatActivity() {
                         runJsOnPage("window.__aqOpenWebPlayer&&window.__aqOpenWebPlayer()")
                     },
                     onTool = { tool ->
-                        NativePlayerStore.hideSignal++
-                        runJsOnPage("window.__aqOpenWebPlayer&&window.__aqOpenWebPlayer()")
-                        playerPollHandler.postDelayed({
+                        if (webDataMode) {
+                            // 3.96.0：数据模式没有网页播放页可开——命令
+                            // 直发：纯状态工具（跟唱等）照常生效，界面类
+                            // 工具（海报墙/音效/故事/评论等）待原生化
                             runJsOnPage(
                                 "window.__aqPlayerCmd&&window.__aqPlayerCmd('tool:$tool')"
                             )
-                        }, 750)
+                        } else {
+                            NativePlayerStore.hideSignal++
+                            runJsOnPage("window.__aqOpenWebPlayer&&window.__aqOpenWebPlayer()")
+                            playerPollHandler.postDelayed({
+                                runJsOnPage(
+                                    "window.__aqPlayerCmd&&window.__aqPlayerCmd('tool:$tool')"
+                                )
+                            }, 750)
+                        }
                     },
+                    showWebBtn = !webDataMode,
                 )
                 NativeQueueRoot(
                     onPlay = { key -> nativeQueuePlay(key) },
@@ -940,9 +975,10 @@ class MainActivity : AppCompatActivity() {
         }
         // 兜底：700ms 内播放页没合成出来（composeBeat 没跳），自动回落网页
         // 播放页，绝不让点迷你条变成没反应。3.82.1 起常驻。
+        // 3.96.0：数据模式没有网页播放页可回落，此兜底停用。
         val beatBefore = NativePlayerStore.composeBeat
         uiHandler.postDelayed({
-            if (NativePlayerStore.visible && NativePlayerStore.composeBeat == beatBefore) {
+            if (!webDataMode && NativePlayerStore.visible && NativePlayerStore.composeBeat == beatBefore) {
                 NativePlayerStore.visible = false
                 onNativePlayerHidden()
                 runJsOnPage("window.__aqOpenWebPlayer&&window.__aqOpenWebPlayer()")
