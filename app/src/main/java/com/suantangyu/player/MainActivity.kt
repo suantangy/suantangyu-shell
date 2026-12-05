@@ -1337,6 +1337,8 @@ class MainActivity : AppCompatActivity() {
     /** 3.88.0：搜索页输入/点击回线到网页 __aqSearchAction（参数含用户
      * 输入的原文，必须转义后再拼 JS 字符串） */
     private fun searchAction(act: String, a: String, b: String) {
+        // 3.98.0：原生搜索引擎接管时动作走本地（取数/解析/播放全在壳内）
+        if (NativeSearchEngine.action(act, a, b)) return
         fun esc(s: String): String = s
             .replace("\\", "\\\\")
             .replace("'", "\\'")

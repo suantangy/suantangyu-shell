@@ -252,7 +252,12 @@ object NativeHomeStore {
                 rectLeftPx = r.optInt(0); rectTopPx = r.optInt(1)
                 rectWidthPx = r.optInt(2); rectHeightPx = r.optInt(3)
             }
+            val prevPlat = plat
             plat = o.optString("plat", "qq")
+            if (prevPlat != plat) {
+                // 3.98.0：站源切换后原生搜索按新站重搜（网页同款行为）
+                try { NativeSearchEngine.onPlatformChanged() } catch (_: Exception) {}
+            }
             dark = o.optBoolean("dark")
             duoPlat = o.optString("duoPlat", "")
             platMenuOpen = o.optBoolean("platMenu", false)

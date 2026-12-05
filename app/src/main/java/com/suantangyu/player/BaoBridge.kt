@@ -506,7 +506,25 @@ class BaoBridge(private val activity: MainActivity) {
     /** 3.88.0：网页推搜索页快照（1_199 __aqSearchPush 发起） */
     @JavascriptInterface
     fun postSearch(json: String) {
+        // 3.98.0：原生搜索引擎接管时，网页搜索快照只收割 aiActive
+        // （AI 配置在设置里改动后要能把接管权收回去），其余不进 store
+        if (NativeSearchEngine.owns()) {
+            try {
+                val o = org.json.JSONObject(json)
+                if (o.has("aiActive")) {
+                    NativeSearchStore.aiActive = o.optBoolean("aiActive", false)
+                }
+            } catch (_: Exception) {}
+            return
+        }
         activity.onSearchState(json)
+    }
+
+    /** 3.98.0：网页推收藏键集（keyOf 列表），原生搜索据此算 liked；
+     * 收藏存储仍归网页单写（1_222 起 toggleFav 与开机各推一次） */
+    @JavascriptInterface
+    fun postFavKeys(json: String) {
+        NativeSearchEngine.setFavKeys(json)
     }
 
     /** 1_205/3.91.0: shell draws the library page natively */

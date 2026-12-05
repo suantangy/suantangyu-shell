@@ -120,6 +120,9 @@ data class SearchSingerPage(
 
 object NativeSearchStore {
     var received by mutableStateOf(false)
+    // 3.98.0：AI 搜索激活标记（网页快照 aiActive）——激活时原生
+    // 搜索引擎不接管，动作原样转发网页
+    var aiActive by mutableStateOf(false)
     var tab by mutableStateOf("song")
     var ph by mutableStateOf("歌曲、歌手、专辑、歌单")
     var hdrTitle by mutableStateOf("")
@@ -165,6 +168,7 @@ object NativeSearchStore {
     fun parse(json: String) {
         try {
             val o = JSONObject(json)
+            if (o.has("aiActive")) aiActive = o.optBoolean("aiActive", false)
             tab = o.optString("tab", "song")
             ph = o.optString("ph", ph)
             hdrTitle = o.optString("hdrTitle", "")
