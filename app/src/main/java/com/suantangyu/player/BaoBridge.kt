@@ -534,6 +534,28 @@ class BaoBridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun hasNativeLyrics(): Boolean = NativeLyricsEngine.owns()
 
+    // 3.102.0：存储接管——页面开机同步拉取、写入同步回推
+    @JavascriptInterface
+    fun hasNativeStorage(): Boolean = true
+
+    @JavascriptInterface
+    fun storageDump(): String {
+        activity?.let { NativeStorage.init(it) }
+        return NativeStorage.dumpJson()
+    }
+
+    @JavascriptInterface
+    fun storageSet(key: String, value: String) {
+        activity?.let { NativeStorage.init(it) }
+        NativeStorage.set(key, value)
+    }
+
+    @JavascriptInterface
+    fun storageDel(key: String) {
+        activity?.let { NativeStorage.init(it) }
+        NativeStorage.del(key)
+    }
+
     /** 3.100.0：网页入口转交详情打开请求（对象 JSON，含 kind） */
     @JavascriptInterface
     fun postDetailOpen(json: String) {

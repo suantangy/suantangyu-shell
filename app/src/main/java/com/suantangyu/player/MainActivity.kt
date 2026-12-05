@@ -303,6 +303,13 @@ class MainActivity : AppCompatActivity() {
         insetsController.isAppearanceLightNavigationBars = true
 
         // 3.99.0：主页数据本地化引擎开机装载（数据页在场才推送）
+        // 3.102.0：存储接管先行初始化（页面开机要同步拉取），并用已存
+        // 的平台给 NativeHomeStore 播种，省得等主页推送校正
+        try {
+            NativeStorage.init(this)
+            val savedPlat = NativeStorage.get("aq_plat")
+            if (!savedPlat.isNullOrEmpty()) NativeHomeStore.plat = savedPlat
+        } catch (_: Exception) {}
         try { NativeHomeEngine.boot(this) } catch (_: Exception) {}
 
         webView = WebView(this)
