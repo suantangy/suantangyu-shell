@@ -865,7 +865,10 @@ class MainActivity : AppCompatActivity() {
                         runJsOnPage("window.__aqOpenWebPlayer&&window.__aqOpenWebPlayer()")
                     },
                     onTool = { tool ->
-                        if (webDataMode) {
+                        if (tool == "trans" && webDataMode && NativeLyricsEngine.owns()) {
+                            // 3.101.0：译文开关归歌词引擎（网页侧已无词可翻）
+                            NativeLyricsEngine.toggleTrans()
+                        } else if (webDataMode) {
                             // 3.96.0：数据模式没有网页播放页可开——命令
                             // 直发：纯状态工具（跟唱等）照常生效，界面类
                             // 工具（海报墙/音效/故事/评论等）待原生化
@@ -1029,6 +1032,10 @@ class MainActivity : AppCompatActivity() {
                 NativePlayerStore.lyrics = emptyList()
                 NativePlayerStore.fav = false
                 NativePlayerStore.quality = ""
+                // 3.101.0：歌词本地化——当前歌变了，引擎自己取词
+                if (webDataMode) {
+                    try { NativeLyricsEngine.onSongChanged(svc.currentSongJson()) } catch (_: Exception) {}
+                }
             }
         } catch (_: Exception) {
         }
@@ -1455,8 +1462,15 @@ class MainActivity : AppCompatActivity() {
                 NativePlayerStore.commentOn = o.optBoolean("commentOn", true)
                 NativePlayerStore.dmOn = o.optBoolean("dmOn")
                 NativePlayerStore.ktvOn = o.optBoolean("ktvOn")
-                NativePlayerStore.transOn = o.optBoolean("transOn")
-                val arr = if (songMatch) o.optJSONArray("lyrics") else null
+                // 3.101.0：歌词引擎接管时 transOn/lyrics 归引擎，推送的只转发 ktvOn
+                val lyricsOwned = webDataMode && NativeLyricsEngine.owns()
+                if (lyricsOwned) {
+                    try { NativeLyricsEngine.setKtvOn(o.optBoolean("ktvOn")) } catch (_: Exception) {}
+                    NativePlayerStore.transOn = NativeLyricsEngine.transOn
+                } else {
+                    NativePlayerStore.transOn = o.optBoolean("transOn")
+                }
+                val arr = if (songMatch && !lyricsOwned) o.optJSONArray("lyrics") else null
                 val list = ArrayList<PlayerLine>()
                 if (arr != null) {
                     for (i in 0 until arr.length()) {
@@ -1478,7 +1492,7 @@ class MainActivity : AppCompatActivity() {
                         )
                     }
                 }
-                NativePlayerStore.lyrics = list
+                if (!lyricsOwned) NativePlayerStore.lyrics = list
             } catch (_: Exception) {
             }
         }

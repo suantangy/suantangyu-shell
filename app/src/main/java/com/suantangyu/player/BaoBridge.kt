@@ -531,6 +531,9 @@ class BaoBridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun hasNativeDetailData(): Boolean = NativeDetailEngine.owns()
 
+    @JavascriptInterface
+    fun hasNativeLyrics(): Boolean = NativeLyricsEngine.owns()
+
     /** 3.100.0：网页入口转交详情打开请求（对象 JSON，含 kind） */
     @JavascriptInterface
     fun postDetailOpen(json: String) {

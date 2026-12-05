@@ -2831,6 +2831,17 @@ class KeepAliveService : Service() {
     }
 
     /** 3.80.0：原生队列读脑快照（队列/当前键/模式/播放态）。封面字段序与网页 songCover 对齐 */
+    /** 3.101.0：歌词引擎取当前歌完整对象（按脑内当前键在队列里找） */
+    fun currentSongJson(): JSONObject? {
+        val k = brainCurrentKey()
+        if (k.isEmpty()) return null
+        for (i in brainQueue.indices) {
+            val key = if (i < brainQueueKeys.size) brainQueueKeys[i] else ""
+            if (key == k) return brainQueue[i]
+        }
+        return null
+    }
+
     fun queueUiSnapshot(): JSONObject {
         val arr = org.json.JSONArray()
         val coverFields = arrayOf(
