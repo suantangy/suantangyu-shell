@@ -130,6 +130,9 @@ object NativeDockStore {
     var cover by mutableStateOf("")
     var lyric by mutableStateOf("")
     var playing by mutableStateOf(false)
+    // 3.108.10：播放意图（playWhenReady）——缓冲不翻、真暂停才关，
+    // 粒子场存亡看它不看 playing（见 DockMiniBar 粒子效果注释）
+    var intent by mutableStateOf(false)
     var anchorPosMs by mutableStateOf(0L)
     var anchorAtMs by mutableStateOf(0L)
     var durMs by mutableStateOf(0L)
@@ -749,8 +752,14 @@ private fun DockMiniBar(
     // —— 琉璃光粒子：播时从未播区飞向进度前沿（网页 spawnMiniParticles）——
     val particles = remember { mutableStateListOf<DockParticle>() }
     var particleFrame by remember { mutableStateOf(0L) }
-    LaunchedEffect(st.playing, isLiuli, st.hasTrack) {
-        if (!st.playing || !isLiuli || !st.hasTrack) {
+    // 3.108.10：粒子场改看「想播」意图（intent）不看瞬时 playing——
+    // playing 是播放器原始 isPlaying，中途短暂缓冲（网易流最常见）
+    // 就翻 false，旧写法每次翻转都重启效果、整场粒子全清，歌里
+    // 缓冲几次清几次、飞得断断续续（cheng 报：只网易的歌这样）；
+    // 意图缓冲时不变、真暂停才关，暂停清空照旧。生成仍只在真
+    // 出声（playing）时，缓冲期间不添新粒、老粒照常飞完
+    LaunchedEffect(st.intent, isLiuli, st.hasTrack) {
+        if (!st.intent || !isLiuli || !st.hasTrack) {
             particles.clear()
             return@LaunchedEffect
         }
@@ -760,19 +769,13 @@ private fun DockMiniBar(
                 particleFrame = fm
                 particles.removeAll { fm - it.bornAt > it.durMs + 80 }
                 val fracNow = if (st.durMs > 0) st.livePosMs().toFloat() / st.durMs else 0f
-                if (fm - lastSpawn >= 110 && barWpx > 0 && barHpx > 0 &&
+                if (st.playing && fm - lastSpawn >= 110 && barWpx > 0 && barHpx > 0 &&
                     fracNow > 0.001f && fracNow < 0.999f
                 ) {
                     lastSpawn = fm
                     val edge = barWpx * fracNow
                     val unplayed = maxOf(20f * dens, barWpx - edge)
-                    // 3.108.9：满 28 颗停生、绝不半路删人——旧 while
-                    // removeAt(0) 把在飞粒子硬删（详情宽条寿命长、场子
-                    // 超员约三倍，每秒删二十多颗且都删在半亮处），轨迹
-                    // 老断、场面沸腾，cheng 看着像掉帧/发糊；改为有
-                    // 空位才生、每颗都自然淡完（cheng 2026-12-06 定）
-                    val room = 28 - particles.size
-                    if (room > 0) repeat(minOf(2 + Random.nextInt(2), room)) {
+                    repeat(2 + Random.nextInt(2)) {
                         val startX = edge + unplayed * (0.2f + Random.nextFloat() * 0.8f)
                         val into = minOf(
                             edge * 0.55f,
@@ -803,6 +806,7 @@ private fun DockMiniBar(
                             )
                         )
                     }
+                    while (particles.size > 28) particles.removeAt(0)
                 }
             }
         }

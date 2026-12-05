@@ -2895,6 +2895,16 @@ class KeepAliveService : Service() {
         val o = playerUiSnapshot()
         try {
             o.put("lyric", lyricLine)
+            // 3.108.10：播放意图（playWhenReady）随快照给 Dock——
+            // 缓冲时 playing 翻 false 但意图不变，粒子场看意图存亡
+            o.put(
+                "pwr",
+                try {
+                    player?.playWhenReady == true
+                } catch (_: Exception) {
+                    false
+                }
+            )
         } catch (_: Exception) {
         }
         return o

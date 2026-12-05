@@ -952,6 +952,7 @@ class MainActivity : AppCompatActivity() {
             NativeDockStore.cover = o.optString("cover")
             NativeDockStore.lyric = o.optString("lyric")
             NativeDockStore.playing = o.optBoolean("playing")
+            NativeDockStore.intent = o.optBoolean("pwr")
             NativeDockStore.rate = o.optDouble("rate", 1.0).toFloat()
             NativeDockStore.anchorPosMs = o.optLong("pos")
             NativeDockStore.anchorAtMs = SystemClock.elapsedRealtime()
