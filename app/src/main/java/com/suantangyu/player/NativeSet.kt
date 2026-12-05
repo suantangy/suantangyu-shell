@@ -838,6 +838,29 @@ fun NativeSetRoot(onAction: (String, String, String) -> Unit) {
     SideEffect {
         st.setLayer = layer
         st.setLayerTop = layerTop
+        // 3.93.17：顶部条带图层的模糊补挂（照搜索页同款：Blur 70 Clamp
+        // ＋饱和 2.0）——此前 topFxSet 只声明未使用，layerTop 录的是
+        // 清晰原图，设置页换源菜单只压 0.72 罩、底字透出（cheng 截图实锤）
+        if (!topFxSet && Build.VERSION.SDK_INT >= 31) {
+            topFxSet = true
+            try {
+                layerTop.renderEffect = androidx.compose.ui.graphics.BlurEffect(
+                    70f, 70f, TileMode.Clamp
+                )
+                val s2 = 2.0f
+                layerTop.colorFilter = ColorFilter.colorMatrix(
+                    ColorMatrix(
+                        floatArrayOf(
+                            0.213f + 0.787f * s2, 0.715f - 0.715f * s2, 0.072f - 0.072f * s2, 0f, 0f,
+                            0.213f - 0.213f * s2, 0.715f + 0.285f * s2, 0.072f - 0.072f * s2, 0f, 0f,
+                            0.213f - 0.213f * s2, 0.715f - 0.715f * s2, 0.072f + 0.928f * s2, 0f, 0f,
+                            0f, 0f, 0f, 1f, 0f
+                        )
+                    )
+                )
+            } catch (_: Exception) {
+            }
+        }
         if (!layerFxSet && Build.VERSION.SDK_INT >= 31) {
             layerFxSet = true
             try {
