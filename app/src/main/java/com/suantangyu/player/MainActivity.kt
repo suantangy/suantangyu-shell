@@ -801,6 +801,10 @@ class MainActivity : AppCompatActivity() {
                         // ignores the web's collapsed value while the native
                         // home is up, which also swallowed that tap-expand
                         NativeDockStore.collapsed = false
+                        // 3.95.1：切页回原生时顺手关掉网页播放页（工具流
+                        // 把它开在 WebView 里、没关会透过主页顶部透明
+                        // 带漏出标题；closeNowPlaying 自带未开守卫）
+                        runJsOnPage("window.__aqCloseWebPlayer&&window.__aqCloseWebPlayer()")
                         runJsOnPage("window.__aqDockGo&&window.__aqDockGo('$p')")
                     },
                     onToggle = { nativePlayerToggle() },
@@ -910,6 +914,8 @@ class MainActivity : AppCompatActivity() {
 
     /** 桥入口（BaoBridge.showNativePlayer 已切主线程） */
     fun showNativePlayer(dark: Boolean, accentHex: String) {
+        // 3.95.1：开原生播放页前先关网页播放页（同上，没关会漏标题）
+        runJsOnPage("window.__aqCloseWebPlayer&&window.__aqCloseWebPlayer()")
         playerLastDark = dark
         NativePlayerStore.pageDark = dark
         playerLastAccent = accentHex
