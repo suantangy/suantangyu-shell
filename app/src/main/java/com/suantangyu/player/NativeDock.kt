@@ -123,13 +123,7 @@ object NativeDockStore {
     var accentHex by mutableStateOf("#fa2d48")
     var npAccent by mutableStateOf(Color(0xFFFA2D48))
     var imeOpen by mutableStateOf(false)
-    // 3.85.1 真毛玻璃：MainActivity 截取 Dock 背后网页画面糊化后垫底（backdropTopPx=截取区顶边窗口坐标）
-    var backdrop by mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
-    var backdropTopPx by mutableStateOf(-1)
-    var backdropScale by mutableStateOf(0.25f)
     var regionTopPx by mutableStateOf(-1)
-    // 3.85.4：底图位移补偿（截取后页面又滚过的距离，切片绘制时平移＋纵向拉伸补边）
-    var backdropShiftPx by mutableStateOf(0)
     var hasTrack by mutableStateOf(false)
     var title by mutableStateOf("")
     var artist by mutableStateOf("")
@@ -284,8 +278,10 @@ private fun DockHalo(radiusDp: Float, offYDp: Float, blurDp: Float, alpha: Float
 }
 
 /**
- * 3.85.1 真毛玻璃切片：把 MainActivity 截好的糊化图按本元素在窗口中的位置对位画出，
- * 再压一层与网页玻璃同值的罩（wash）。须放在已被 clip 的容器内当第一个子元素。
+ * 真毛玻璃切片：把当前页面视图录制的 GraphicsLayer（已挂模糊+饱和）
+ * 按本元素在窗口中的位置对位画出，再压一层与网页玻璃同值的罩（wash）。
+ * 须放在已被 clip 的容器内当第一个子元素。3.94.0 起只有图层一路，
+ * 旧的 WebView 截图位图兜底已整套删除。
  */
 @Composable
 private fun DockBackdropSlice(wash: Brush) {
@@ -436,28 +432,10 @@ private fun DockBackdropSlice(wash: Brush) {
         )
         return
     }
-    val bmp = st.backdrop ?: return
-    Box(
-        Modifier.fillMaxSize()
-            .onGloballyPositioned { winPos = it.positionInWindow() }
-            .drawBehind {
-                val scale = st.backdropScale
-                val dstW = (bmp.width / scale).roundToInt()
-                val dstH = (bmp.height / scale).roundToInt()
-                val shift = st.backdropShiftPx
-                drawImage(
-                    bmp,
-                    srcOffset = IntOffset.Zero,
-                    srcSize = IntSize(bmp.width, bmp.height),
-                    dstOffset = IntOffset(
-                        -winPos.x.roundToInt(),
-                        -(winPos.y - st.backdropTopPx).roundToInt() - shift
-                    ),
-                    dstSize = IntSize(dstW, dstH + maxOf(0, shift))
-                )
-                drawRect(wash, size = size)
-            }
-    )
+    // 3.94.0：截图位图兜底已整套删除——无任何页面图层在供时不再画
+    // 切片，Dock 靠 dockGlass 自身的渐变底＋边框＋阴影撑住（同网页
+    // 无 backdrop 时的观感）；位图截取机器（captureDockBackdrop 等）
+    // 与网页 1_182/1_183 滚动通知同步退役
 }
 
 /** 与 dockGlass 的底色同值：有截取图时改由切片画（图在下、罩在上） */
@@ -728,11 +706,11 @@ private fun DockSideBtn(
                         val sc = 0.72f + 0.28f * t
                         scaleX = sc; scaleY = sc; alpha = t
                     }
-                    .dockGlass(shape, dark, shown = false, bg = NativeDockStore.backdrop == null)
+                    .dockGlass(shape, dark, shown = false, bg = true)
                     .clip(shape).dockPress(0.9f) { onClick() },
                 contentAlignment = Alignment.Center
             ) {
-                if (NativeDockStore.backdrop != null || NativeHomeStore.blurActive() || NativeDetailStore.blurActive() || NativeSearchStore.blurActive() || NativeLibStore.blurActive() || NativeDockStore.detail) DockBackdropSlice(dockWash(false, dark))
+                if (NativeHomeStore.blurActive() || NativeDetailStore.blurActive() || NativeSearchStore.blurActive() || NativeLibStore.blurActive() || NativeSetStore.blurActive() || NativeDockStore.detail) DockBackdropSlice(dockWash(false, dark))
                 if (home) DockSvg(D_HOME, 24.dp, col) else DockSearchIcon(24.dp, col)
             }
         }
@@ -817,7 +795,7 @@ private fun DockMiniBar(
         DockHalo(if (isNetease) 18f else miniH / 2f, shOff, shBlur, shAlpha, shAlpha2)
         Box(
             Modifier.fillMaxSize()
-                .dockGlass(shape, dark, shown = true, bg = st.backdrop == null)
+                .dockGlass(shape, dark, shown = true, bg = true)
                 .clip(shape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -825,7 +803,7 @@ private fun DockMiniBar(
                 ) { onOpenPlayer() }
         ) {
             // 3.90.13：闸放宽为任一图层在供就画——原先只认主页，详情/搜索在场时两条只剩白渐变、压不住亮内容
-            if (st.backdrop != null || NativeHomeStore.blurActive() || NativeDetailStore.blurActive() || NativeSearchStore.blurActive() || NativeLibStore.blurActive() || NativeDockStore.detail) DockBackdropSlice(dockWash(true, dark))
+            if (NativeHomeStore.blurActive() || NativeDetailStore.blurActive() || NativeSearchStore.blurActive() || NativeLibStore.blurActive() || NativeSetStore.blurActive() || NativeDockStore.detail) DockBackdropSlice(dockWash(true, dark))
             if (isLiuli && frac > 0f) {
                 // 网页 .mini-fill：固定 --pink #fa2d48（不随主题色），渐变
                 // 26/18/8/2 还要再乘 mask（72% 前全显、88% 处 .45、末端 0），
@@ -977,7 +955,7 @@ private fun DockTabBar(
         else -> RoundedCornerShape(28.dp)
     }
     Box(Modifier.fillMaxWidth().height(tabH.dp).clipToBounds()) {
-        val hasBd = NativeDockStore.backdrop != null || NativeHomeStore.blurActive() || NativeDetailStore.blurActive() || NativeSearchStore.blurActive() || NativeLibStore.blurActive() || NativeDockStore.detail
+        val hasBd = NativeHomeStore.blurActive() || NativeDetailStore.blurActive() || NativeSearchStore.blurActive() || NativeLibStore.blurActive() || NativeSetStore.blurActive() || NativeDockStore.detail
         val inner = if (isNetease) {
             // 网易风通栏：无整圈边框/阴影，只有顶边线；内容坐在上方 60dp
             if (hasBd) Modifier.fillMaxSize()

@@ -340,8 +340,6 @@ class MainActivity : AppCompatActivity() {
                 pageReady = true
                 injectSafeArea()
                 maybeReveal()
-                // 3.85.1：新页渲染完补截一张毛玻璃底图
-                uiHandler.postDelayed({ captureDockBackdrop(true) }, 500)
             }
         }
         // 进度起来后 DOM 基本可用，提前注入一次，缩短隐身等待（最终显示仍以校验为准）
@@ -1012,8 +1010,6 @@ class MainActivity : AppCompatActivity() {
         runOnUiThread {
             try {
                 val o = org.json.JSONObject(json)
-                val oldCollapsed = NativeDockStore.collapsed
-                val oldDetail = NativeDockStore.detail
                 NativeDockStore.page = o.optString("page", "home")
                 // 3.90.12：detail 先存原值；生效值在详情页在场期间
                 // 顶住不放——网页关闭一开始就推 detail=false，若立刻
@@ -1051,24 +1047,12 @@ class MainActivity : AppCompatActivity() {
                 NativeDockStore.enabled = true
                 if (!wasEnabled) {
                     syncNativeComposeVisibility()
-                    // 3.85.1：真毛玻璃截取循环启动（滚动监听＋2.5s 兜底）
-                    startDockBackdropLoop()
-                    uiHandler.postDelayed({ captureDockBackdrop(true) }, 350)
                 }
                 refreshNativeDock()
                 syncHomeView()
                 syncSearchView()
                 syncLibView()
                 syncSetView()
-                if (NativeDockStore.collapsed != oldCollapsed ||
-                    NativeDockStore.detail != oldDetail
-                ) {
-                    // 3.85.5：收起/详情切换时 Dock 要动约 .8s，沿途连拍底图，
-                    // 防移动中糊影错位、条身发白（cheng 报收起效果与网页不同的一项）
-                    for (d in longArrayOf(120, 320, 560, 820)) {
-                        uiHandler.postDelayed({ captureDockBackdrop(true) }, d)
-                    }
-                }
             } catch (_: Exception) {
             }
         }
@@ -1131,32 +1115,6 @@ class MainActivity : AppCompatActivity() {
         lyricPushRetry.run()
     }
 
-    // —— 3.85.1 真毛玻璃：截 Dock 背后的网页画面 → 缩小 → 糊化+增艳 → 供 NativeDock 切片垫底 ——
-    private var dockBackdropBusy = false
-    // 3.85.5：忙时来了强制截取先记账，现行截取一落地立刻补一张（不丢帧）
-    private var dockCapturePending = false
-    private var lastDockBackdropAt = 0L
-    private var lastDockScrollY = -1
-    private var dockBackdropLoopStarted = false
-    private val dockBackdropLoop = object : Runnable {
-        override fun run() {
-            captureDockBackdrop()
-            uiHandler.postDelayed(this, 2500)
-        }
-    }
-
-    private val dockSettleCapture = Runnable { captureDockBackdrop(true) }
-
-    // 3.85.4 位移补偿账本：dockScrollY=网页最近报的滚动位置（设备 px），
-    // dockCaptureScrollY=现行底图截取那一刻的滚动位置；切片按两者之差平移，
-    // 截取间隙里糊影跟着内容走，不再滞后一拍
-    @Volatile private var dockScrollY = 0
-    @Volatile private var dockCaptureScrollY = 0
-
-    private fun dockShiftNow(): Int =
-        (dockScrollY - dockCaptureScrollY).coerceIn(-260, 340)
-
-    /** 3.85.2/3.85.4：网页在滚 → 先按位移补偿顶一帧，同时重截＋停稳补截 */
     /** 3.86.0 原生主页：网页推快照（桥线程进来，切主线程落状态） */
     fun onHomeState(json: String) {
         runOnUiThread {
@@ -1408,148 +1366,6 @@ class MainActivity : AppCompatActivity() {
             }
             NativeHomeStore.platMenuShown = true
         }
-    }
-
-    fun onDockScroll(scrollTop: Int) {
-        runOnUiThread {
-            if (scrollTop >= 0) {
-                dockScrollY = scrollTop
-                NativeDockStore.backdropShiftPx = dockShiftNow()
-            }
-            // 3.85.5：位移已超出拉伸能糊弄的范围（>150px）立刻强制重截，不等节流
-            if (kotlin.math.abs(NativeDockStore.backdropShiftPx) > 150) {
-                captureDockBackdrop(true)
-            } else {
-                captureDockBackdrop()
-            }
-            uiHandler.removeCallbacks(dockSettleCapture)
-            uiHandler.postDelayed(dockSettleCapture, 110)
-        }
-    }
-
-    private fun startDockBackdropLoop() {
-        if (dockBackdropLoopStarted) return
-        dockBackdropLoopStarted = true
-        try {
-            webView.viewTreeObserver.addOnScrollChangedListener {
-                val y = webView.scrollY
-                if (y != lastDockScrollY) {
-                    lastDockScrollY = y
-                    captureDockBackdrop()
-                }
-            }
-        } catch (_: Exception) {
-        }
-        uiHandler.postDelayed(dockBackdropLoop, 600)
-    }
-
-    private fun captureDockBackdrop(force: Boolean = false) {
-        if (!NativeDockStore.enabled || NativeDockStore.imeOpen) return
-        if (!::webView.isInitialized) return
-        val top = (NativeDockStore.regionTopPx - 260).coerceAtLeast(0)
-        if (NativeDockStore.regionTopPx < 0 || webView.width <= 0 || webView.height <= top + 40) return
-        val capScrollY = dockScrollY
-        val now = SystemClock.uptimeMillis()
-        if (!force && now - lastDockBackdropAt < 70) return
-        if (dockBackdropBusy) {
-            if (force) dockCapturePending = true
-            return
-        }
-        lastDockBackdropAt = now
-        dockBackdropBusy = true
-        try {
-            val scale = 0.25f
-            val regionH = webView.height - top
-            val bw = (webView.width * scale).toInt().coerceAtLeast(1)
-            val bh = (regionH * scale).toInt().coerceAtLeast(1)
-            val raw = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(raw)
-            canvas.scale(scale, scale)
-            canvas.translate(0f, -top.toFloat())
-            webView.draw(canvas)
-            Thread {
-                try {
-                    val out = blurAndSaturate(raw, 35)
-                    runOnUiThread {
-                        NativeDockStore.backdrop = out.asImageBitmap()
-                        NativeDockStore.backdropTopPx = top
-                        NativeDockStore.backdropScale = scale
-                        dockCaptureScrollY = capScrollY
-                        NativeDockStore.backdropShiftPx = dockShiftNow()
-                        if (dockCapturePending) {
-                            dockCapturePending = false
-                            captureDockBackdrop(true)
-                        }
-                    }
-                } catch (_: Exception) {
-                } finally {
-                    dockBackdropBusy = false
-                }
-            }.start()
-        } catch (_: Exception) {
-            dockBackdropBusy = false
-        }
-    }
-
-    /** 小图糊化：滑动窗盒式模糊横竖各三遍（近似高斯，边缘不发板）＋饱和 2.2（网页 .mini/.tabbar 是 saturate(220%) blur(48px)） */
-    private fun blurAndSaturate(src: Bitmap, radius: Int): Bitmap {
-        val w = src.width
-        val h = src.height
-        val px = IntArray(w * h)
-        src.getPixels(px, 0, w, 0, 0, w, h)
-        val tmp = IntArray(w * h)
-        val n = radius * 2 + 1
-        fun passH() {
-            for (y in 0 until h) {
-                val row = y * w
-                var sr = 0; var sg = 0; var sb = 0; var sa = 0
-                for (k in -radius..radius) {
-                    val c = px[row + k.coerceIn(0, w - 1)]
-                    sa += android.graphics.Color.alpha(c); sr += android.graphics.Color.red(c)
-                    sg += android.graphics.Color.green(c); sb += android.graphics.Color.blue(c)
-                }
-                for (x in 0 until w) {
-                    tmp[row + x] = android.graphics.Color.argb(sa / n, sr / n, sg / n, sb / n)
-                    val co = px[row + (x - radius).coerceIn(0, w - 1)]
-                    val ci = px[row + (x + radius + 1).coerceIn(0, w - 1)]
-                    sa += android.graphics.Color.alpha(ci) - android.graphics.Color.alpha(co)
-                    sr += android.graphics.Color.red(ci) - android.graphics.Color.red(co)
-                    sg += android.graphics.Color.green(ci) - android.graphics.Color.green(co)
-                    sb += android.graphics.Color.blue(ci) - android.graphics.Color.blue(co)
-                }
-            }
-            System.arraycopy(tmp, 0, px, 0, px.size)
-        }
-        fun passV() {
-            for (x in 0 until w) {
-                var sr = 0; var sg = 0; var sb = 0; var sa = 0
-                for (k in -radius..radius) {
-                    val c = px[k.coerceIn(0, h - 1) * w + x]
-                    sa += android.graphics.Color.alpha(c); sr += android.graphics.Color.red(c)
-                    sg += android.graphics.Color.green(c); sb += android.graphics.Color.blue(c)
-                }
-                for (y in 0 until h) {
-                    tmp[y * w + x] = android.graphics.Color.argb(sa / n, sr / n, sg / n, sb / n)
-                    val co = px[(y - radius).coerceIn(0, h - 1) * w + x]
-                    val ci = px[(y + radius + 1).coerceIn(0, h - 1) * w + x]
-                    sa += android.graphics.Color.alpha(ci) - android.graphics.Color.alpha(co)
-                    sr += android.graphics.Color.red(ci) - android.graphics.Color.red(co)
-                    sg += android.graphics.Color.green(ci) - android.graphics.Color.green(co)
-                    sb += android.graphics.Color.blue(ci) - android.graphics.Color.blue(co)
-                }
-            }
-            System.arraycopy(tmp, 0, px, 0, px.size)
-        }
-        passH(); passV(); passH(); passV(); passH(); passV()
-        val blurred = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        blurred.setPixels(px, 0, w, 0, 0, w, h)
-        val cm = ColorMatrix()
-        cm.setSaturation(1.85f)
-        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val c2 = Canvas(out)
-        val paint = Paint().apply { colorFilter = ColorMatrixColorFilter(cm) }
-        c2.drawBitmap(blurred, 0f, 0f, paint)
-        return out
     }
 
     /** 网页 postPlayerData 入口（桥线程→主线程） */

@@ -471,18 +471,6 @@ class BaoBridge(private val activity: MainActivity) {
         activity.onDockState(json)
     }
 
-    /** 3.85.2：网页滚动（内层容器）在滚 → 通知壳重截毛玻璃底图，1_182 滚动监听发起 */
-    @JavascriptInterface
-    fun postDockScroll() {
-        activity.onDockScroll(-1)
-    }
-
-    /** 3.85.4：1_183 起滚动通知带滚动位置（设备 px），壳据此给底图做位移补偿 */
-    @JavascriptInterface
-    fun postDockScroll(scrollTop: Int) {
-        activity.onDockScroll(scrollTop)
-    }
-
     /** 3.86.0 原生主页：网页问壳有没有（老壳无此法、网页自动走网页主页） */
     @JavascriptInterface
     fun hasNativeHome(): Boolean = true
