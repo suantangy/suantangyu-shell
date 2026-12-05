@@ -1149,9 +1149,9 @@ fun NativeSetRoot(onAction: (String, String, String) -> Unit) {
                                         ) { onAction("checkUpdate", "", "") }
                                     )
                                 }
-                                // 网页关于卡末行后也有线：块内尾随 script 元素，
-                                // 版本行不是 :last-child、边框照画（沙盒实测）
-                                SetHairline(pal)
+                                // 3.93.15：卡底贴边线删除（cheng 定，与其它卡统一）；
+                                // 此前照网页原样保留（块内尾随 script 使版本行
+                                // 不是 :last-child、边框照画），网页 1_216 同步压掉
                             }
                         }
                         if (st.disclaimer.isNotEmpty()) {
