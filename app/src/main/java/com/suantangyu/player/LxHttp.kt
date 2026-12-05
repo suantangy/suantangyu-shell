@@ -28,6 +28,10 @@ object LxHttp {
         timeoutSec: Int = 15
     ): Raw {
         val conn = URL(url).openConnection() as HttpURLConnection
+        // 3.108.6：连接复用——正文读到 EOF 就把连接留给系统连接池
+        // 复用（旧行为每次 finally 里 disconnect，脚本每个请求都从
+        // 头握手，慢网一回几百毫秒）；只有没读干净/出错才断开丢弃
+        var reusable = false
         try {
             conn.requestMethod = method
             conn.instanceFollowRedirects = true
@@ -55,25 +59,33 @@ object LxHttp {
                     val sb = StringBuilder()
                     val buf = CharArray(8192)
                     var total = 0
+                    var eof = false
                     while (true) {
                         val n = reader.read(buf)
-                        if (n <= 0) break
+                        if (n <= 0) {
+                            eof = true
+                            break
+                        }
                         total += n
                         if (total > 4_000_000) break
                         sb.append(buf, 0, n)
                     }
+                    if (eof) reusable = true
                     sb.toString()
                 }
             }
+            if (stream == null) reusable = true
             val hdrs = HashMap<String, String>()
             for ((k, v) in conn.headerFields) {
                 if (k != null && v != null && v.isNotEmpty()) hdrs[k] = v[0]
             }
             return Raw(status, text, hdrs)
         } finally {
-            try {
-                conn.disconnect()
-            } catch (_: Exception) {
+            if (!reusable) {
+                try {
+                    conn.disconnect()
+                } catch (_: Exception) {
+                }
             }
         }
     }

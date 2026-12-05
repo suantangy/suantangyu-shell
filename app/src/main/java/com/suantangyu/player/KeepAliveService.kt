@@ -2230,6 +2230,7 @@ class KeepAliveService : Service() {
         rescueSettled = false
         rescueStartMs = android.os.SystemClock.elapsedRealtime()
         swapExec.execute {
+            probeBudgetTl.set(1000L)
             var candViaQq = false
             val newUrl = try {
                 val prov = LxResolver.resolveProv(
@@ -2244,6 +2245,8 @@ class KeepAliveService : Service() {
                 }
             } catch (_: Exception) {
                 ""
+            } finally {
+                probeBudgetTl.remove()
             }
             tickHandler.post {
                 val pp = player
@@ -2406,6 +2409,15 @@ class KeepAliveService : Service() {
     private val probeVerdictCache =
         java.util.Collections.synchronizedMap(HashMap<String, ProbeVerdict>())
 
+    // 3.108.6（cheng 拍板）：探针等待预算按路分——点播/回链是人正
+    // 等着出声的路，探针最多等 1 秒，没结论就算通过先播；后台路
+    // （预取、停车场探针）保持 3 秒慢慢验，误判代价不一样（停车场
+    // 探针误判会冤枉跳歌）。探针在解析线程内同步调用，ThreadLocal
+    // 正好按路隔离。
+    private val probeBudgetTl = ThreadLocal<Long>()
+
+    private fun probeBudgetMs(): Long = probeBudgetTl.get() ?: 3000L
+
     private fun probeUrlOnce(url: String): ProbeVerdict {
         probeVerdictCache[url]?.let { return it }
         val verdict = probeUrlOnceUncached(url)
@@ -2516,7 +2528,7 @@ class KeepAliveService : Service() {
                     .disableCache()
                     .build()
             req?.start()
-            if (!latch.await(3, java.util.concurrent.TimeUnit.SECONDS)) {
+            if (!latch.await(probeBudgetMs(), java.util.concurrent.TimeUnit.MILLISECONDS)) {
                 try { req?.cancel() } catch (_: Exception) {}
                 ProbeVerdict.OK
             } else {
@@ -3775,12 +3787,15 @@ class KeepAliveService : Service() {
         val gen = brainOpGen
         val exec = if (isStart || cause == "next" || cause == "prev") swapExec else resolveExec
         exec.execute {
+            probeBudgetTl.set(1000L)
             val url = try {
                 LxResolver.resolve(
                     desc, configSources, configQuality, configAutoDown, lxEngine()
                 ) { m -> engineLog(m) }
             } catch (_: Exception) {
                 null
+            } finally {
+                probeBudgetTl.remove()
             }
             tickHandler.post {
                 if (isStart) brainStartBusy = false else brainAdvanceBusy = false
