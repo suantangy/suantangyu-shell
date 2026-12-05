@@ -1813,6 +1813,12 @@ object NativeSearchEngine {
         }
     }
 
+    /** 3.105.0：收藏写入原生化后由 NativeFavs 通知刷新 liked 标记 */
+    fun refreshFavs() {
+        favKeys = AqData.favKeys
+        if (started) push()
+    }
+
     // ---------------- 搜索主流程（网页 doSearch 的移植） ----------------
 
     private fun doSearch(forceSong: Boolean = false) {
@@ -2234,11 +2240,15 @@ object NativeSearchEngine {
             "like" -> {
                 val idx = a.toIntOrNull() ?: return true
                 val s = singerPage?.songs?.getOrNull(idx) ?: cacheSong.getOrNull(idx) ?: return true
-                // 本地先翻（网页 postFavKeys 回来再校准），存储仍归网页单写
-                val k = keyOf(s)
-                favKeys = if (favKeys.contains(k)) favKeys - k else favKeys + k
-                push()
-                runJs("window.__aqToggleFavSong&&window.__aqToggleFavSong('" + escJs(s.toString()) + "')")
+                if (NativeFavs.owns()) {
+                    NativeFavs.toggleSong(s)
+                } else {
+                    // 本地先翻（网页 postFavKeys 回来再校准），存储仍归网页单写
+                    val k = keyOf(s)
+                    favKeys = if (favKeys.contains(k)) favKeys - k else favKeys + k
+                    push()
+                    runJs("window.__aqToggleFavSong&&window.__aqToggleFavSong('" + escJs(s.toString()) + "')")
+                }
             }
             "rowLong" -> {
                 val idx = a.toIntOrNull() ?: return true
@@ -2303,10 +2313,14 @@ object NativeSearchEngine {
                 val idx = a.toIntOrNull() ?: return true
                 val tIdx = b.toIntOrNull() ?: return true
                 val s = albumEx[idx]?.songs?.getOrNull(tIdx) ?: return true
-                val k = keyOf(s)
-                favKeys = if (favKeys.contains(k)) favKeys - k else favKeys + k
-                push()
-                runJs("window.__aqToggleFavSong&&window.__aqToggleFavSong('" + escJs(s.toString()) + "')")
+                if (NativeFavs.owns()) {
+                    NativeFavs.toggleSong(s)
+                } else {
+                    val k = keyOf(s)
+                    favKeys = if (favKeys.contains(k)) favKeys - k else favKeys + k
+                    push()
+                    runJs("window.__aqToggleFavSong&&window.__aqToggleFavSong('" + escJs(s.toString()) + "')")
+                }
             }
             "more" -> {
                 val sp = singerPage

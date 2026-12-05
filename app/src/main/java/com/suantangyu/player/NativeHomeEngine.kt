@@ -803,7 +803,11 @@ object NativeHomeEngine {
             "ns" -> nsList.getOrNull(idx)?.let { playQueue(nsList, it) }
             "hot" -> hotWin.getOrNull(idx)?.let { playQueue(hotSongs, it) }
             "hotLike" -> hotWin.getOrNull(idx)?.let {
-                runJs("window.__aqToggleFavSong&&window.__aqToggleFavSong('" + escJs(it.toString()) + "')")
+                if (NativeFavs.owns()) {
+                    NativeFavs.toggleSong(it)
+                } else {
+                    runJs("window.__aqToggleFavSong&&window.__aqToggleFavSong('" + escJs(it.toString()) + "')")
+                }
             }
             "hotDownload" -> hotWin.getOrNull(idx)?.let {
                 if (!NativeDownloads.download(it.toString())) {

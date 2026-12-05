@@ -132,6 +132,9 @@ object NativeDetailEngine {
         mainHandler.post {
             try {
                 NativeDetailStore.parse(json)
+                // 3.105.0：Dock 的 detail 标记改原生自给（原靠数据页
+                // dock 推送）——详情在场就顶住，释放仍走 onHidden 时序
+                if (NativeDetailStore.rootShown) NativeDockStore.detail = true
             } catch (_: Exception) {
             }
         }
@@ -154,6 +157,17 @@ object NativeDetailEngine {
             if (open) push()
         } catch (_: Exception) {
         }
+    }
+
+    /** 3.105.0：收藏写入原生化后由 NativeFavs 直接喂键集 */
+    fun setFavPlKeysNative(set: Set<String>) {
+        favPlKeys = set
+        if (open) push()
+    }
+
+    /** 3.105.0：收藏变化后刷新 liked 标记 */
+    fun refreshFavs() {
+        if (open) push()
     }
 
     private fun cacheKey(kind: String, source: String, id: String): String = "$kind:$source:$id"
@@ -470,10 +484,14 @@ object NativeDetailEngine {
                 if (!open) return false
                 val i = arg.toIntOrNull() ?: 0
                 val sg = dSongs.getOrNull(i) ?: return true
-                val willLike = !AqData.favKeys.contains(AqData.keyOf(sg))
-                AqData.favKeys = if (willLike) AqData.favKeys + AqData.keyOf(sg) else AqData.favKeys - AqData.keyOf(sg)
-                push()
-                runJs("window.__aqToggleFavSong&&window.__aqToggleFavSong('" + escJs(sg.toString()) + "')")
+                if (NativeFavs.owns()) {
+                    NativeFavs.toggleSong(sg)
+                } else {
+                    val willLike = !AqData.favKeys.contains(AqData.keyOf(sg))
+                    AqData.favKeys = if (willLike) AqData.favKeys + AqData.keyOf(sg) else AqData.favKeys - AqData.keyOf(sg)
+                    push()
+                    runJs("window.__aqToggleFavSong&&window.__aqToggleFavSong('" + escJs(sg.toString()) + "')")
+                }
                 return true
             }
             "download" -> {
@@ -497,11 +515,15 @@ object NativeDetailEngine {
                 pl.put("source", dSource)
                 pl.put("kind", dKind.ifEmpty { "playlist" })
                 pl.put("intro", dInfo.optString("intro", "").ifEmpty { dInfo.optString("desc", "") })
-                // 本地先翻（postFavPlKeys 回推再校准）
-                val k = favPlKeyOf(dId, dKind, dSource)
-                favPlKeys = if (favPlKeys.contains(k)) favPlKeys - k else favPlKeys + k
-                push()
-                runJs("window.__aqToggleFavPlaylist&&window.__aqToggleFavPlaylist('" + escJs(pl.toString()) + "')")
+                if (NativeFavs.owns()) {
+                    NativeFavs.togglePlaylist(pl)
+                } else {
+                    // 本地先翻（postFavPlKeys 回推再校准）
+                    val k = favPlKeyOf(dId, dKind, dSource)
+                    favPlKeys = if (favPlKeys.contains(k)) favPlKeys - k else favPlKeys + k
+                    push()
+                    runJs("window.__aqToggleFavPlaylist&&window.__aqToggleFavPlaylist('" + escJs(pl.toString()) + "')")
+                }
                 return true
             }
             "rowLong" -> {
@@ -515,9 +537,13 @@ object NativeDetailEngine {
                             liked,
                             onPlay = { playQueue(dSongs, i) },
                             onLike = {
-                                AqData.favKeys = if (liked) AqData.favKeys - AqData.keyOf(sg) else AqData.favKeys + AqData.keyOf(sg)
-                                push()
-                                runJs("window.__aqToggleFavSong&&window.__aqToggleFavSong('" + escJs(sg.toString()) + "')")
+                                if (NativeFavs.owns()) {
+                                    NativeFavs.toggleSong(sg)
+                                } else {
+                                    AqData.favKeys = if (liked) AqData.favKeys - AqData.keyOf(sg) else AqData.favKeys + AqData.keyOf(sg)
+                                    push()
+                                    runJs("window.__aqToggleFavSong&&window.__aqToggleFavSong('" + escJs(sg.toString()) + "')")
+                                }
                             },
                             onDownload = {
                                 if (!NativeDownloads.download(sg.toString())) {

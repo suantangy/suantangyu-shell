@@ -310,6 +310,9 @@ class MainActivity : AppCompatActivity() {
             val savedPlat = NativeStorage.get("aq_plat")
             if (!savedPlat.isNullOrEmpty()) NativeHomeStore.plat = savedPlat
         } catch (_: Exception) {}
+        // 3.105.0：音源配置与 Dock 外观改壳自给（不再等数据页推送）
+        try { NativeSources.refresh() } catch (_: Exception) {}
+        try { NativeDockSync.apply() } catch (_: Exception) {}
         try { NativeHomeEngine.boot(this) } catch (_: Exception) {}
 
         webView = WebView(this)
@@ -477,7 +480,7 @@ class MainActivity : AppCompatActivity() {
             } else if (NativeDockStore.page == "search" && NativeSearchStore.received) {
                 // 3.88.7：搜索页返回先回主页页签，不直接退出
                 NativeDockStore.collapsed = false
-                runJsOnPage("window.__aqDockGo&&window.__aqDockGo('home')")
+                goPageNative("home")
             } else if (NativeDockStore.page == "set" && NativeSetStore.popReady &&
                 NativeSetStore.overlay.isNotEmpty()
             ) {
@@ -500,7 +503,7 @@ class MainActivity : AppCompatActivity() {
                 // 3.92.0：设置页返回先回主页页签（同搜索页）；网页
                 // 弹窗在场时不拦，落到 WebView 历史（日志卡靠它关）
                 NativeDockStore.collapsed = false
-                runJsOnPage("window.__aqDockGo&&window.__aqDockGo('home')")
+                goPageNative("home")
             } else if (webView.canGoBack()) webView.goBack() else finish()
         }
 
@@ -845,7 +848,7 @@ class MainActivity : AppCompatActivity() {
                         // 把它开在 WebView 里、没关会透过主页顶部透明
                         // 带漏出标题；closeNowPlaying 自带未开守卫）
                         runJsOnPage("window.__aqCloseWebPlayer&&window.__aqCloseWebPlayer()")
-                        runJsOnPage("window.__aqDockGo&&window.__aqDockGo('$p')")
+                        goPageNative(p)
                     },
                     onToggle = { nativePlayerToggle() },
                     onNext = { nativePlayerStep(next = true) },
@@ -863,7 +866,17 @@ class MainActivity : AppCompatActivity() {
                     onNext = { nativePlayerStep(next = true) },
                     onSeek = { pos -> nativePlayerSeek(pos) },
                     onMode = { runJsOnPage("window.__aqPlayerCmd&&window.__aqPlayerCmd('mode')") },
-                    onFav = { runJsOnPage("window.__aqPlayerCmd&&window.__aqPlayerCmd('fav')") },
+                    onFav = {
+                        // 3.105.0：数据模式喜欢归 NativeFavs 直写存储
+                        if (webDataMode) {
+                            val sj = KeepAliveService.instance?.currentSongJson()
+                            if (sj != null) {
+                                NativePlayerStore.fav = NativeFavs.toggleSong(sj)
+                            }
+                        } else {
+                            runJsOnPage("window.__aqPlayerCmd&&window.__aqPlayerCmd('fav')")
+                        }
+                    },
                     onRate = { r -> nativePlayerRate(r) },
                     onSleep = { mins, after, label -> nativePlayerSleep(mins, after, label) },
                     onQueue = { showNativeQueue(playerLastDark, playerLastAccent) },
@@ -1042,7 +1055,37 @@ class MainActivity : AppCompatActivity() {
                 // 3.101.0：歌词本地化——当前歌变了，引擎自己取词
                 if (webDataMode) {
                     try { NativeLyricsEngine.onSongChanged(svc.currentSongJson()) } catch (_: Exception) {}
+                    // 3.105.0：播放器杂项自给（原数据页推送字段）——喜欢/
+                    // 进度条样式/故事/评论/弹幕/跟唱标记全从存储与引擎算
+                    try {
+                        val sj = svc.currentSongJson()
+                        NativePlayerStore.fav = sj != null &&
+                            AqData.favKeys.contains(AqData.keyOf(sj))
+                        NativePlayerStore.seekStyle = NativeStorage.get("aq_np_seek") ?: "orbit"
+                        NativePlayerStore.storyOn = NativeAi.storyOn()
+                        val srcp = (sj?.optString("source") ?: "").lowercase()
+                        NativePlayerStore.commentOn = srcp == "qq" || srcp == "tx" ||
+                            srcp == "netease" || srcp == "wy" || srcp == "kuwo" || srcp == "kw" ||
+                            srcp == "kugou" || srcp == "kg" || srcp == "migu" || srcp == "mg"
+                        NativePlayerStore.dmOn = (NativeStorage.get("aq_dm_on") ?: "0") == "1"
+                        val ktv = (NativeStorage.get("aq_ktv_on") ?: "0") == "1"
+                        NativePlayerStore.ktvOn = ktv
+                        NativeLyricsEngine.setKtvOn(ktv)
+                        NativePlayerStore.npAccent =
+                            androidx.compose.ui.graphics.Color(
+                                android.graphics.Color.parseColor(NativeTheme.npAccentHex())
+                            )
+                    } catch (_: Exception) {}
                 }
+            }
+            // 3.105.0：音质标签每拍自给（地址落地后才能推档，照网页
+            // detectQualityFromUrl || 设置档 → qLabel）
+            if (webDataMode) {
+                try {
+                    NativePlayerStore.quality = NativeTheme.playQualityLabel(
+                        svc.currentPlayUrl(), svc.currentQualitySetting()
+                    )
+                } catch (_: Exception) {}
             }
         } catch (_: Exception) {
         }
@@ -1070,8 +1113,35 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** 3.85.0：网页推 Dock 状态入口（桥线程→主线程，1_181 __aqDockPush） */
+    /** 3.105.0：Dock 外观自给后的生效点（NativeDockSync 调用） */
+    fun onNativeDockSync() {
+        val wasEnabled = NativeDockStore.enabled
+        NativeDockStore.enabled = true
+        if (!wasEnabled) {
+            try { syncNativeComposeVisibility() } catch (_: Exception) {}
+        }
+        try { refreshNativeDock() } catch (_: Exception) {}
+    }
+
+    /** 3.105.0：切页——数据模式归原生自己（设 page＋同步各视图），
+     * 回落模式仍走网页 go() */
+    fun goPageNative(p: String) {
+        if (webDataMode) {
+            NativeDockStore.page = p
+            try { refreshNativeDock() } catch (_: Exception) {}
+            try { syncHomeView() } catch (_: Exception) {}
+            try { syncSearchView() } catch (_: Exception) {}
+            try { syncLibView() } catch (_: Exception) {}
+            try { syncSetView() } catch (_: Exception) {}
+        } else {
+            runJsOnPage("window.__aqDockGo&&window.__aqDockGo('$p')")
+        }
+    }
+
     fun onDockState(json: String) {
         runOnUiThread {
+            // 3.105.0：数据模式下 Dock 全部字段已原生自给，页面推送整份忽略
+            if (webDataMode) return@runOnUiThread
             try {
                 val o = org.json.JSONObject(json)
                 NativeDockStore.page = o.optString("page", "home")
@@ -1446,6 +1516,10 @@ class MainActivity : AppCompatActivity() {
     /** 网页 postPlayerData 入口（桥线程→主线程） */
     fun onPlayerData(json: String) {
         runOnUiThread {
+            // 3.105.0：数据模式下播放器字段（喜欢/音质/进度条样式/故事/
+            // 评论/弹幕/跟唱标记/歌词）全由壳自给（refreshNativePlayer
+            // 按存储、脑子、歌词引擎填），页面推送整份忽略
+            if (webDataMode) return@runOnUiThread
             try {
                 val o = JSONObject(json)
                 // 3.84.38：推送带的 key 与页面正在显示的歌对不上时
@@ -1604,11 +1678,67 @@ class MainActivity : AppCompatActivity() {
         nativeQueueEdit("move", key, to)
     }
 
-    /** 编辑命令回网页执行（队列的唯一编辑者仍是网页，它改完自会快照回脑） */
+    /** 队列编辑：回落模式回网页执行（它改完自会快照回脑）；
+     * 3.105.0 起数据模式归原生——按脑子完整队列改完直接发快照
+     * （与各引擎点播同一条 ACTION_QUEUE_SNAPSHOT 通道），curKey
+     * 语义照网页 queueRemoveAt/queueMoveAt：删的不是当前歌时不变，
+     * 删的正是当前歌时顺延到同位的那首，删空则停播 */
     private fun nativeQueueEdit(action: String, key: String, arg: Int) {
-        val js = "window.__aqQueueEdit && window.__aqQueueEdit(" +
-            org.json.JSONObject.quote(action) + "," +
-            org.json.JSONObject.quote(key) + "," + arg + ")"
-        runJsOnPage(js)
+        if (!webDataMode) {
+            val js = "window.__aqQueueEdit && window.__aqQueueEdit(" +
+                org.json.JSONObject.quote(action) + "," +
+                org.json.JSONObject.quote(key) + "," + arg + ")"
+            runJsOnPage(js)
+            return
+        }
+        val svc = KeepAliveService.instance ?: return
+        try {
+            val ui = svc.queueUiSnapshot()
+            var curKey = ui.optString("curKey")
+            val mode = ui.optString("mode", "list")
+            val full = svc.currentQueueFull()
+            val list = ArrayList<org.json.JSONObject>()
+            for (i in 0 until full.length()) {
+                full.optJSONObject(i)?.let { list.add(it) }
+            }
+            val idx = list.indexOfFirst { AqData.keyOf(it) == key }
+            if (idx < 0) return
+            when (action) {
+                "remove" -> {
+                    val removedCurrent = AqData.keyOf(list[idx]) == curKey
+                    list.removeAt(idx)
+                    if (removedCurrent) {
+                        curKey = if (list.isEmpty()) "" else
+                            AqData.keyOf(list[minOf(idx, list.size - 1)])
+                    }
+                }
+                "move" -> {
+                    val to = arg.coerceIn(0, list.size - 1)
+                    if (to == idx) return
+                    val it = list.removeAt(idx)
+                    list.add(to, it)
+                }
+                else -> return
+            }
+            val snap = org.json.JSONObject()
+                .put("v", 3)
+                .put("mode", mode)
+                .put("curKey", curKey)
+                .put("queue", org.json.JSONArray(list))
+            startService(
+                android.content.Intent(this, KeepAliveService::class.java).apply {
+                    setAction(KeepAliveService.ACTION_QUEUE_SNAPSHOT)
+                    putExtra("json", snap.toString())
+                }
+            )
+            if (list.isEmpty()) {
+                startService(
+                    android.content.Intent(this, KeepAliveService::class.java).apply {
+                        setAction(KeepAliveService.ACTION_NATIVE_STOP)
+                    }
+                )
+            }
+        } catch (_: Exception) {
+        }
     }
 }

@@ -358,6 +358,18 @@ class KeepAliveService : Service() {
 
     // —— 3.103.0：LX 残余原生化——音源测试与下载取址借脑子的引擎/配置 ——
 
+    /** 3.105.0：播放器音质标签自给用——当前播放地址与设置档 */
+    fun currentPlayUrl(): String = nativeUrl
+
+    fun currentQualitySetting(): String = configQuality
+
+    /** 3.105.0：队列编辑原生化用——脑子里的完整队列（非 UI 精简版） */
+    fun currentQueueFull(): JSONArray {
+        val out = JSONArray()
+        for (s in brainQueue) out.put(s)
+        return out
+    }
+
     /** 测试/下载用的源配置快照（下标与设置页一致） */
     fun srcCfgAt(idx: Int): LxResolver.SrcCfg? = configSources.getOrNull(idx)
 

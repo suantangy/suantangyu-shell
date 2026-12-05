@@ -623,12 +623,18 @@ class BaoBridge(private val activity: MainActivity) {
     fun storageSet(key: String, value: String) {
         activity?.let { NativeStorage.init(it) }
         NativeStorage.set(key, value)
+        // 3.105.0：音源配置相关键变化时壳自刷新脑子配置
+        try { NativeSources.onStorageChanged(key) } catch (_: Exception) {}
+        // 3.105.0：Dock 样式/主题相关键变化时壳自刷新 Dock 外观
+        try { NativeDockSync.onStorageChanged(key) } catch (_: Exception) {}
     }
 
     @JavascriptInterface
     fun storageDel(key: String) {
         activity?.let { NativeStorage.init(it) }
         NativeStorage.del(key)
+        try { NativeSources.onStorageChanged(key) } catch (_: Exception) {}
+        try { NativeDockSync.onStorageChanged(key) } catch (_: Exception) {}
     }
 
     /** 3.100.0：网页入口转交详情打开请求（对象 JSON，含 kind） */

@@ -1,13 +1,17 @@
 package com.suantangyu.player
 
+import android.content.Intent
 import android.widget.Toast
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * 3.103.0：下载取址原生化（LX 残余第二件）——取址改走脑子解析链
- * （KeepAliveService.resolveForDownloadNative），拿到地址后经网页
- * __aqDownloadDone 做记账（文件名/已下载名单/壳原生下载递交），
- * 页面自己的 LX 取址（resolveForDownload）不再被数据模式调用。
+ * 3.103.0：下载取址原生化——取址走脑子解析链
+ * （KeepAliveService.resolveForDownloadNative）。
+ * 3.105.0：记账也原生化——原本经 __aqDownloadDone 回交数据页做的
+ * 文件名/已下载名单/壳原生下载递交全搬进壳（逐条照网页
+ * downloadWithUrl 的原生分支）；aq_dl 写 NativeStorage 后经
+ * __aqSyncDl（网页 1_229）对齐页面镜像，防资料库旧名单覆写。
  */
 object NativeDownloads {
 
@@ -33,15 +37,67 @@ object NativeDownloads {
                 toast("无下载地址")
                 return@execute
             }
-            val act = MainActivity.instance ?: return@execute
-            act.runJsOnPage(
-                "window.__aqDownloadDone&&window.__aqDownloadDone(" +
-                    JSONObject.quote(songJson) + "," +
-                    JSONObject.quote(got.first) + "," +
-                    (if (got.second) "true" else "false") + ")"
-            )
+            bookkeeping(song, got.first)
         }
         return true
+    }
+
+    /** 照网页 downloadWithUrl 的壳原生分支：算文件名、递下载、记名单 */
+    private fun bookkeeping(song: JSONObject, url: String) {
+        val act = MainActivity.instance ?: return
+        var ext = "mp3"
+        if (Regex("flac", RegexOption.IGNORE_CASE).containsMatchIn(url)) ext = "flac"
+        else if (Regex("m4a|mp4|aac", RegexOption.IGNORE_CASE).containsMatchIn(url)) ext = "m4a"
+        val filename = safeFilename(song, ext)
+        val key = AqData.keyOf(song)
+        try {
+            val payload = JSONObject()
+            payload.put("key", key)
+            payload.put("url", url)
+            payload.put("name", song.optString("name"))
+            payload.put("artist", song.optString("artist"))
+            payload.put("filename", filename)
+            val intent = Intent(act, KeepAliveService::class.java).apply {
+                action = KeepAliveService.ACTION_DOWNLOAD
+                putExtra("json", payload.toString())
+            }
+            act.startService(intent)
+        } catch (_: Exception) {
+        }
+        // 名单记账：[song].concat(去同 key).slice(0, 80) → aq_dl
+        val out = JSONArray()
+        out.put(song)
+        try {
+            val raw = NativeStorage.get("aq_dl")
+            val old = if (raw != null) JSONArray(raw) else JSONArray()
+            var n = 1
+            for (i in 0 until old.length()) {
+                if (n >= 80) break
+                val x = old.optJSONObject(i) ?: continue
+                if (AqData.keyOf(x) == key) continue
+                out.put(x)
+                n++
+            }
+        } catch (_: Exception) {
+        }
+        NativeStorage.set("aq_dl", out.toString())
+        try {
+            act.runJsOnPage(
+                "window.__aqSyncDl&&window.__aqSyncDl(" + JSONObject.quote(out.toString()) + ")"
+            )
+        } catch (_: Exception) {
+        }
+        toast("已开始下载，完成后会提示")
+    }
+
+    /** 照网页 safeFilename：name - artist、非法字符换 _、空白折叠、80 字截断 */
+    private fun safeFilename(song: JSONObject, ext: String): String {
+        var name = (song.optString("name").ifEmpty { "song" }) + " - " +
+            (song.optString("artist").ifEmpty { "unknown" })
+        name = name.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+            .replace(Regex("\\s+"), " ").trim()
+        if (name.length > 80) name = name.substring(0, 80)
+        return name + "." + ext.ifEmpty { "mp3" }
     }
 
     private fun toast(msg: String) {

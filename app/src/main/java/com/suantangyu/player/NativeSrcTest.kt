@@ -191,6 +191,31 @@ object NativeSrcTest {
     }
 
     private fun apply(idx: Int, testing: Boolean, qmap: JSONObject, platmap: JSONObject, ok: Boolean?) {
+        // 3.105.0：结果先直写 NativeStorage 的 aq_sources（壳是真相源），
+        // 再经 __aqApplySrcTest 同步页面内存与设置快照（页面删除后只剩直写）
+        try {
+            val raw = NativeStorage.get("aq_sources")
+            if (raw != null) {
+                val arr = org.json.JSONArray(raw)
+                val s = arr.optJSONObject(idx)
+                if (s != null) {
+                    if (testing) {
+                        s.put("_testing", true)
+                    } else {
+                        s.remove("_testing")
+                        s.remove("_testToken")
+                    }
+                    s.put("_qmap", qmap)
+                    s.put("_platmap", platmap)
+                    if (ok != null) {
+                        s.put("_test", JSONObject().put("ok", ok).put("at", System.currentTimeMillis()))
+                        s.put("_qtest", JSONObject().put("ok", ok).put("at", System.currentTimeMillis()))
+                    }
+                    NativeStorage.set("aq_sources", arr.toString())
+                }
+            }
+        } catch (_: Exception) {
+        }
         val payload = JSONObject()
             .put("testing", testing)
             .put("qmap", qmap)
