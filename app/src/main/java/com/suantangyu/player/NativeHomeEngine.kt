@@ -643,6 +643,98 @@ object NativeHomeEngine {
         loadAll()
     }
 
+    // —— 3.108.0：开机自动播放（原数据页 maybeResumeLastPlay 移植） ——
+    @Volatile
+    private var resumeTried = false
+
+    private fun maybeResumeLastPlay() {
+        if (resumeTried) return
+        if (NativeStorage.get("aq_resume") != "1") return
+        io.execute {
+            try {
+                val snap = KeepAliveService.instance?.queueUiSnapshot()
+                val q = snap?.optJSONArray("queue")
+                if (q != null && q.length() > 0) return@execute
+                if (snap?.optBoolean("playing") == true) return@execute
+                resumeTried = true
+                val src = NativeStorage.get("aq_auto_src") ?: "guess"
+                var list: List<JSONObject> = when (src) {
+                    "rec" -> recList.ifEmpty {
+                        try { AqData.fetchRecommendFromCharts(24, false) } catch (_: Exception) { emptyList() }
+                    }
+                    "playlist" -> {
+                        var songs: List<JSONObject> = emptyList()
+                        val pls = homePlaylists?.ifEmpty { null }
+                            ?: try { AqData.loadRandomHomePlaylists() } catch (_: Exception) { emptyList() }
+                        if (pls.isNotEmpty()) {
+                            val pl = pls[(Math.random() * pls.size).toInt()]
+                            val id = pl.optString("id").ifEmpty { pl.optString("dissid") }
+                                .ifEmpty { pl.optString("tid") }.ifEmpty { pl.optString("pid") }
+                            val psrc = pl.optString("source").ifEmpty { AqData.plat() }
+                            try {
+                                songs = when {
+                                    psrc == "netease" && id.isNotEmpty() -> AqData.neteasePlaylistSongs(id)
+                                    psrc == "kuwo" && id.isNotEmpty() -> AqData.kuwoPlaylistSongs(id)
+                                    psrc == "kugou" && id.isNotEmpty() -> AqData.kugouPlaylistSongs(id)
+                                    id.isNotEmpty() -> AqData.playlistSongsQQ(id)
+                                    else -> emptyList()
+                                }
+                            } catch (_: Exception) {
+                                songs = emptyList()
+                            }
+                            if (songs.isEmpty() && pl.optString("name").isNotEmpty()) {
+                                songs = try { AqData.searchSongs(pl.optString("name"), 1) } catch (_: Exception) { emptyList() }
+                            }
+                        }
+                        songs
+                    }
+                    "rank" -> {
+                        var songs: List<JSONObject> = emptyList()
+                        val boards = rankPool.ifEmpty {
+                            try { AqData.toplistOverview() } catch (_: Exception) { emptyList() }
+                        }
+                        if (boards.isNotEmpty()) {
+                            val b = boards[(Math.random() * boards.size).toInt()]
+                            val pack = try {
+                                AqData.toplistDetail(
+                                    b.optString("topId").ifEmpty { b.optString("id") },
+                                    b.optString("source").ifEmpty { AqData.plat() }, b
+                                )
+                            } catch (_: Exception) { null }
+                            val arr = pack?.optJSONArray("songs")
+                            if (arr != null) {
+                                val out = ArrayList<JSONObject>()
+                                for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { out.add(it) }
+                                songs = out
+                            }
+                        }
+                        songs
+                    }
+                    else -> guessList.ifEmpty {
+                        try { AqData.fetchGuessLike(40) } catch (_: Exception) { emptyList() }
+                    }
+                }
+                list = list.filter {
+                    it.optString("songmid").isNotEmpty() || it.optString("id").isNotEmpty() ||
+                        it.optString("name").isNotEmpty()
+                }
+                if (list.isEmpty() && src != "guess") {
+                    list = guessList.ifEmpty {
+                        try { AqData.fetchGuessLike(40) } catch (_: Exception) { emptyList() }
+                    }.filter { it.optString("name").isNotEmpty() }
+                }
+                if (list.isEmpty()) {
+                    resumeTried = false
+                    return@execute
+                }
+                val startIdx = (Math.random() * minOf(list.size, 8)).toInt()
+                playQueue(list, list[startIdx])
+            } catch (_: Exception) {
+                resumeTried = false
+            }
+        }
+    }
+
     fun onPlatformChanged() {
         if (!booted) return
         loadAll()
@@ -747,6 +839,8 @@ object NativeHomeEngine {
             recList = list.take(24)
             push()
         }
+        // 3.108.0：主页数据到位后试一次开机自动播放（内部有闩与守卫）
+        mainHandler.postDelayed({ maybeResumeLastPlay() }, 2500)
     }
 
     private fun refreshHomePlaylists() {
