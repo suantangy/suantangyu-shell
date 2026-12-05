@@ -148,9 +148,13 @@ class MainActivity : AppCompatActivity() {
 
         // 3.108.0：纯原生——不再创建/加载数据页 WebView。根容器只做
         // 承载位（底色随主题：与原页面开机底色同语义，防露黑/露白闪）
+        // 3.108.7：浅色底改页面底色 #F3F3F6（网页 --bg）——原纯白会
+        // 在内容视图未覆盖的标题栏一条上露成白带（cheng 截图实证：
+        // 网页标题栏底 #f3f3f5、App 纯白 #ffffff）；深色黑与网页
+        // 深色 --bg #000 一致，不动
         val root = android.widget.FrameLayout(this)
         root.setBackgroundColor(
-            if (NativeDockStore.dark) Color.BLACK else Color.WHITE
+            if (NativeDockStore.dark) Color.BLACK else Color.parseColor("#F3F3F6")
         )
         rootFrame = root
         setContentView(root)

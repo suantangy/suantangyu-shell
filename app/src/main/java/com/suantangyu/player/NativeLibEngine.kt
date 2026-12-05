@@ -276,7 +276,7 @@ object NativeLibEngine {
                 Intent(act, KeepAliveService::class.java)
                     .setAction(KeepAliveService.ACTION_BRAIN_CMD)
                     .putExtra("cmd", "playkey")
-                    .putExtra("arg", AqData.keyOf(start))
+                    .putExtra("key", AqData.keyOf(start))
             )
         } catch (_: Exception) {
         }

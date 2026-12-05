@@ -134,7 +134,10 @@ object NativeDetailEngine {
                 NativeDetailStore.parse(json)
                 // 3.105.0：Dock 的 detail 标记改原生自给（原靠数据页
                 // dock 推送）——详情在场就顶住，释放仍走 onHidden 时序
-                if (NativeDetailStore.rootShown) NativeDockStore.detail = true
+                // 3.108.7：条件改跟引擎自身的 open——原判 rootShown 是
+                // 详情界面画出后才置的异步信号，push 回调先到就漏置，
+                // 迷你条整场不拉长（cheng 真机录屏实证的竞态）
+                if (open) NativeDockStore.detail = true
                 try { MainActivity.instance?.onNativeDetailPush() } catch (_: Exception) {}
             } catch (_: Exception) {
             }
@@ -200,6 +203,9 @@ object NativeDetailEngine {
         seq += 1
         openTs = System.currentTimeMillis()
         open = true
+        // 3.108.7：Dock 的 detail 标记在打开瞬间同步置真，不再等
+        // push 的异步回调（与 rootShown 的竞态见 push 内注释）
+        NativeDockStore.detail = true
         heroSrc = ""
         wallUrl = ""
         dSub = sub.ifEmpty { "加载中…" }
@@ -431,7 +437,7 @@ object NativeDetailEngine {
                 Intent(act, KeepAliveService::class.java)
                     .setAction(KeepAliveService.ACTION_BRAIN_CMD)
                     .putExtra("cmd", "playkey")
-                    .putExtra("arg", AqData.keyOf(start))
+                    .putExtra("key", AqData.keyOf(start))
             )
             mainHandler.postDelayed({ push() }, 350)
         } catch (_: Exception) {

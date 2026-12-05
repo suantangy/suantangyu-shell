@@ -207,10 +207,15 @@ object NativeHomeStore {
 
     /**
      * 3.97.0：数据页快照的 rect/titleRect/platRect 恒为 0（无布局可量）。
-     * 按网页 .header 的设计常量合成（CSS px × dpr；沙盒实测 1_220 全量版
-     * 在 393 CSS 宽下：标题 [20,15,·,30]、胶囊高 30/顶 15/右边距 20、
-     * 内容区顶 = 安全区 + 51）。safeTopCss 与注入网页的 --fm-safe-top
-     * 同源（状态栏 + 8 校准），所以合成位置与网页版标题落点一致。
+     * 按网页 .header 的设计常量合成（CSS px × dpr）。safeTopCss 与注入
+     * 网页的 --fm-safe-top 同源（状态栏 + 8 校准）。
+     * 3.108.7：标题顶/内容区顶两常数各减 7（15→8、51→44）——原值出自
+     * 沙盒实测（标题 [20,15,·,30]、内容区顶 = 安全区 + 51），沙盒环境
+     * 比真机网页版系统性多出约 7px，焊进公式后真机上四页标题与内容
+     * 顶统一下移约 7 CSS px（cheng 2026-12-06 双截图逐项实测：标题字
+     * 高与各段间距皆一致，差全在标题上方）。网页公式：标题顶 = 安全
+     * 区 + 8（.header padding-top = safe-t + 8）、内容区顶 = 安全区 +
+     * 44（8 + 行高 29.9 + padding-bottom 6 ≈ 43.9）。
      * 胶囊宽按文案估算（.plat-btn 内距 8+10、点 8、两处 gap 6、
      * 三角 7+1；名宽上限 52），首帧由 HomePlatCapsule 实测回填修正。
      */
@@ -218,7 +223,7 @@ object NativeHomeStore {
         if (titleRectW > 0) { rectSynth = false; return }
         if (dprF <= 0f || screenWPx <= 0 || screenHPx <= 0) return
         val d = dprF.toDouble()
-        val topCss = 15.0 + safeTopCss
+        val topCss = 8.0 + safeTopCss
         titleRectL = (20.0 * d).toInt()
         titleRectT = (topCss * d).toInt()
         titleRectW = (100.0 * d).toInt()
@@ -238,7 +243,7 @@ object NativeHomeStore {
             platRectL = screenWPx - ((20.0 + capW) * d).toInt()
         }
         rectLeftPx = 0
-        rectTopPx = ((51.0 + safeTopCss) * d).toInt()
+        rectTopPx = ((44.0 + safeTopCss) * d).toInt()
         rectWidthPx = screenWPx
         rectHeightPx = (screenHPx - rectTopPx).coerceAtLeast(0)
         rectSynth = true

@@ -448,6 +448,10 @@ private fun dockWash(shown: Boolean, dark: Boolean): Brush {
     }
 }
 
+// 3.108.7：坐标存「占条宽/条高的比例」而非像素——切页/收起时条宽
+// 在动画中变化，像素坐标会让粒子被裁、挤团、跳位（cheng 录屏
+// 实证）；比例坐标随条一起伸缩，相对位置不变。生成时按当时像素
+// 算完再除以条宽/条高，绘制时乘画布实宽/实高。
 private class DockParticle(
     val startX: Float, val endX: Float, val y0: Float, val dy: Float,
     val durMs: Long, val s0: Float, val bornAt: Long
@@ -756,7 +760,7 @@ private fun DockMiniBar(
                 particleFrame = fm
                 particles.removeAll { fm - it.bornAt > it.durMs + 80 }
                 val fracNow = if (st.durMs > 0) st.livePosMs().toFloat() / st.durMs else 0f
-                if (fm - lastSpawn >= 110 && barWpx > 0 &&
+                if (fm - lastSpawn >= 110 && barWpx > 0 && barHpx > 0 &&
                     fracNow > 0.001f && fracNow < 0.999f
                 ) {
                     lastSpawn = fm
@@ -777,7 +781,8 @@ private fun DockMiniBar(
                         val dyv = (Random.nextFloat() - 0.5f) * 36f * dens
                         particles.add(
                             DockParticle(
-                                startX, endX, y0, dyv,
+                                startX / barWpx, endX / barWpx,
+                                y0 / barHpx, dyv / barHpx,
                                 (2000 + Random.nextFloat() * 1300).toLong(),
                                 0.7f + Random.nextFloat() * 0.6f, fm
                             )
@@ -831,8 +836,8 @@ private fun DockMiniBar(
                     for (p in particles) {
                         val prog = ((fm - p.bornAt).toFloat() / p.durMs).coerceIn(0f, 1f)
                         val e = ParticleEase.transform(prog)
-                        val x = p.startX + (p.endX - p.startX) * e
-                        val y = p.y0 + p.dy * e
+                        val x = (p.startX + (p.endX - p.startX) * e) * size.width
+                        val y = (p.y0 + p.dy * e) * size.height
                         val a = if (prog < 0.12f) 0.85f * (prog / 0.12f)
                         else 0.85f * (1f - (prog - 0.12f) / 0.88f)
                         val s = p.s0 + (0.35f - p.s0) * prog
