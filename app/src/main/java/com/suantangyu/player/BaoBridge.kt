@@ -21,6 +21,25 @@ import java.net.URL
  */
 class BaoBridge(private val activity: MainActivity) {
 
+    companion object {
+        // 3.106.0：原生资料库引擎要直接读本地音乐缓存/触发导入与重扫
+        @Volatile
+        var instance: BaoBridge? = null
+    }
+
+    init {
+        instance = this
+    }
+
+    /** 3.106.0：本地音乐名单缓存（扫描结果，与推给页面的同一份） */
+    fun localSongsCached(): org.json.JSONArray {
+        return try {
+            org.json.JSONArray(localPrefs().getString("cache", "[]") ?: "[]")
+        } catch (_: Exception) {
+            org.json.JSONArray()
+        }
+    }
+
     /** 设置页只显示壳版本：网页通过它读取壳的 versionName（3.1.1 起），网页自身版本不再显示 */
     @JavascriptInterface
     fun getShellVersion(): String {
@@ -627,6 +646,8 @@ class BaoBridge(private val activity: MainActivity) {
         try { NativeSources.onStorageChanged(key) } catch (_: Exception) {}
         // 3.105.0：Dock 样式/主题相关键变化时壳自刷新 Dock 外观
         try { NativeDockSync.onStorageChanged(key) } catch (_: Exception) {}
+        // 3.106.0：资料库名单相关键变化时引擎补推
+        try { NativeLibEngine.onStorageChanged(key) } catch (_: Exception) {}
     }
 
     @JavascriptInterface
@@ -635,6 +656,7 @@ class BaoBridge(private val activity: MainActivity) {
         NativeStorage.del(key)
         try { NativeSources.onStorageChanged(key) } catch (_: Exception) {}
         try { NativeDockSync.onStorageChanged(key) } catch (_: Exception) {}
+        try { NativeLibEngine.onStorageChanged(key) } catch (_: Exception) {}
     }
 
     /** 3.100.0：网页入口转交详情打开请求（对象 JSON，含 kind） */
@@ -693,6 +715,8 @@ class BaoBridge(private val activity: MainActivity) {
     /** 3.91.0：网页推资料库快照（1_205 __aqLibPush 发起） */
     @JavascriptInterface
     fun postLib(json: String) {
+        // 3.106.0：资料库归原生引擎时页面快照整份丢弃
+        if (NativeLibEngine.owns()) return
         activity.onLibState(json)
     }
 
@@ -865,6 +889,8 @@ class BaoBridge(private val activity: MainActivity) {
             localPrefs().edit().putString("cache", songs.toString()).apply()
         } catch (_: Exception) {
         }
+        // 3.106.0：资料库归原生引擎时同步刷新它的本地段
+        try { NativeLibEngine.onLocalChanged() } catch (_: Exception) {}
         activity.runJsOnPage(
             "window.__aqLocalList && window.__aqLocalList(" +
                 org.json.JSONObject.quote(localStateJson(songs)) + ")"
@@ -946,6 +972,19 @@ class BaoBridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun requestLocalCover(songmid: String) {
         Thread {
+            val dataUri = computeLocalCoverDataUri(songmid)
+            activity.runJsOnPage(
+                "window.__aqLocalCover && window.__aqLocalCover(" +
+                    org.json.JSONObject.quote(songmid) + "," +
+                    org.json.JSONObject.quote(dataUri) + ")"
+            )
+        }.start()
+    }
+
+    /** 3.106.0：本地封面 data URI 的同步计算（磁盘缓存优先、未命中
+     * MMR/文件头抠图），requestLocalCover 与原生资料库引擎共用。
+     * 须在工作线程调用。 */
+    fun computeLocalCoverDataUri(songmid: String): String {
             var dataUri = ""
             try {
                 val docId = songmid.removePrefix("local:")
@@ -1012,12 +1051,7 @@ class BaoBridge(private val activity: MainActivity) {
                 }
             } catch (_: Exception) {
             }
-            activity.runJsOnPage(
-                "window.__aqLocalCover && window.__aqLocalCover(" +
-                    org.json.JSONObject.quote(songmid) + "," +
-                    org.json.JSONObject.quote(dataUri) + ")"
-            )
-        }.start()
+            return dataUri
     }
 
     // —— 封面抠图（3.62.0）：FLAC 图片块 / ID3v2 APIC 直接解析 ——

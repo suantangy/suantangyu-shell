@@ -313,6 +313,8 @@ class MainActivity : AppCompatActivity() {
         // 3.105.0：音源配置与 Dock 外观改壳自给（不再等数据页推送）
         try { NativeSources.refresh() } catch (_: Exception) {}
         try { NativeDockSync.apply() } catch (_: Exception) {}
+        // 3.106.0：资料库归原生引擎，开机先推一份
+        try { NativeLibEngine.push() } catch (_: Exception) {}
         try { NativeHomeEngine.boot(this) } catch (_: Exception) {}
 
         webView = WebView(this)
@@ -1128,6 +1130,10 @@ class MainActivity : AppCompatActivity() {
     fun goPageNative(p: String) {
         if (webDataMode) {
             NativeDockStore.page = p
+            // 3.106.0：进资料库页时引擎补推一份最新名单
+            if (p == "lib") {
+                try { NativeLibEngine.push() } catch (_: Exception) {}
+            }
             try { refreshNativeDock() } catch (_: Exception) {}
             try { syncHomeView() } catch (_: Exception) {}
             try { syncSearchView() } catch (_: Exception) {}
@@ -1317,6 +1323,8 @@ class MainActivity : AppCompatActivity() {
 
     /** 3.91.0：资料库点击回线到网页 __aqLibAction */
     private fun libAction(act: String, a: String, b: String) {
+        // 3.106.0：资料库归原生引擎（数据模式），回落模式仍走页面
+        if (NativeLibEngine.action(act, a, b)) return
         fun esc(s: String): String = s
             .replace("\\", "\\\\")
             .replace("'", "\\'")

@@ -87,6 +87,7 @@ object NativeDownloads {
             )
         } catch (_: Exception) {
         }
+        try { NativeLibEngine.push() } catch (_: Exception) {}
         toast("已开始下载，完成后会提示")
     }
 

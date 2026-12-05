@@ -152,5 +152,6 @@ object NativeFavs {
         try { NativeSearchEngine.refreshFavs() } catch (_: Exception) {}
         try { NativeHomeEngine.push() } catch (_: Exception) {}
         try { NativeDetailEngine.refreshFavs() } catch (_: Exception) {}
+        try { NativeLibEngine.push() } catch (_: Exception) {}
     }
 }

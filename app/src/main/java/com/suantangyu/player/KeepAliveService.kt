@@ -3632,6 +3632,16 @@ class KeepAliveService : Service() {
         sleepStopParked = false
         brainCurKey = key
         brainPlayed.add(key)
+        // 3.106.0：历史记录归壳（原数据页在采纳脑子播放时 pushRecent）
+        try {
+            if (MainActivity.instance?.webDataMode == true) {
+                val bi = brainQueueKeys.indexOf(key)
+                if (bi >= 0 && bi < brainQueue.size) {
+                    NativeLibEngine.recordRecent(brainQueue[bi])
+                }
+            }
+        } catch (_: Exception) {
+        }
         if (brainHistory.lastOrNull() != key) {
             brainHistory.add(key)
             while (brainHistory.size > 200) brainHistory.removeAt(0)
