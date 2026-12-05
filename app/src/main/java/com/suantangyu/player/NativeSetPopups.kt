@@ -102,12 +102,13 @@ private fun PopMask(
         Box(
             Modifier.fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.45f))
-                .then(
-                    if (dismissible) Modifier.clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) { onDismiss() } else Modifier
-                )
+                // 3.93.16：遮罩恒吃触摸——不可关的弹窗也只许拦、不许穿透
+                // （此前 dismissible=false 时遮罩无任何手势处理，点黑区会
+                // 穿到下面的页面/Dock 上，cheng 录屏实锤切到了资料库）
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { if (dismissible) onDismiss() }
         )
         Box(
             Modifier.fillMaxSize().imePadding()
@@ -689,13 +690,20 @@ private fun LogPopup(
     val seg = segOpt ?: st.popBgSeg
     val isScript = seg == "script"
     val lines = st.popBgLines
-    val listState = rememberLazyListState()
+    // 3.93.16：初始位置直接钉在底部（cheng 报打开日志内容跳动：此前列表
+    // 先以顶部渲染一帧、再被下面的 Effect 拽到底部，整屏换一次内容）。
+    // 快照在弹窗挂载前已带 lines，首帧即定位；Effect 保留给页签切换/新行
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex =
+            if (isScript) 0 else (lines.size - 1).coerceAtLeast(0)
+    )
     LaunchedEffect(lines.size, seg) {
         if (!isScript && lines.isNotEmpty()) {
             listState.scrollToItem(lines.size - 1)
         }
     }
-    PopMask(dismissible = false, onDismiss = {}) {
+    // 3.93.16：点黑区关闭（cheng 定，同其它弹窗）
+    PopMask(dismissible = true, onDismiss = { onAction("bgClose", "", "") }) {
         LxCard(
             pal, "日志", maxH,
             onClose = { onAction("bgClose", "", "") },
