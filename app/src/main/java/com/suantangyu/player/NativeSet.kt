@@ -352,10 +352,6 @@ class SetPal(private val dark: Boolean) {
     val label2 = if (dark) Color(0x99EBEBF5) else Color(0xB83C3C43)
     val label3 = if (dark) Color(0x73EBEBF5) else Color(0x8C3C3C43)
     val separator = if (dark) Color(0x26FFFFFF) else Color(0x2E3C3C43)
-
-    // 网页边框色（3.93.13）：网页 --border 从未被定义、恒回退 #e3e6ed
-    // （深浅两色同值）；弹窗分割线与声明卡描边向它看齐，不再用 separator 的深灰
-    val borderWeb = Color(0xFFE3E6ED)
     val fill = Color(120, 120, 128).copy(alpha = if (dark) 0.32f else 0.12f)
     val switchOff = Color(120, 120, 128).copy(alpha = if (dark) 0.40f else 0.28f)
     val switchOn = if (dark) Color(0xFF30D158) else Color(0xFF34C759)
@@ -1161,14 +1157,13 @@ fun NativeSetRoot(onAction: (String, String, String) -> Unit) {
                         if (st.disclaimer.isNotEmpty()) {
                             item(key = "set-gap4") { Spacer(Modifier.height(20.dp)) }
                             item(key = "set-tg") {
+                                // 3.93.14：声明卡与其它四卡统一边缘（cheng 定）：
+                                // 去描边、补同款手绘淡阴影、圆角 16→14 同 SetCard
                                 Box(
                                     Modifier.fillMaxWidth()
-                                        .clip(RoundedCornerShape(16.dp))
+                                        .setCardShadow()
+                                        .clip(RoundedCornerShape(14.dp))
                                         .background(pal.card)
-                                        .border(
-                                            0.5.dp, pal.borderWeb,
-                                            RoundedCornerShape(16.dp)
-                                        )
                                         .padding(16.dp)
                                 ) {
                                     Text(

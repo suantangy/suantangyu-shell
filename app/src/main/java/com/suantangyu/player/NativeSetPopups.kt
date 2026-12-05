@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -164,10 +165,12 @@ private fun LxCard(
 
 @Composable
 private fun PopHairline(pal: SetPal) {
-    // 3.93.13：线色向网页 .lxlog 头/脚 border 看齐（#e3e6ed），不再用 separator 深灰
+    // 3.93.14：与设置页行线全参数统一（cheng 定）——1 设备像素＋pal.separator，
+    // 与 SetHairline 完全一致（3.93.13 的 1dp＋#e3e6ed 只活了一版）
     Box(
-        Modifier.fillMaxWidth().height(1.dp)
-            .background(pal.borderWeb)
+        Modifier.fillMaxWidth()
+            .height(with(LocalDensity.current) { 1.toDp() })
+            .background(pal.separator)
     )
 }
 
@@ -462,8 +465,9 @@ private fun AiModelPopup(
                             )
                         )
                         Box(
-                            Modifier.fillMaxWidth().height(0.5.dp)
-                                .background(pal.borderWeb)
+                            Modifier.fillMaxWidth()
+                                .height(with(LocalDensity.current) { 1.toDp() })
+                                .background(pal.separator)
                         )
                     }
                 }
