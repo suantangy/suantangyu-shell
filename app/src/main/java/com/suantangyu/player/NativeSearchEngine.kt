@@ -2248,7 +2248,8 @@ object NativeSearchEngine {
                 } else when (tab) {
                     "singer" -> cacheSinger.getOrNull(idx)?.let { openSinger(it) }
                     "playlist" -> cachePlaylist.getOrNull(idx)?.let {
-                        runJs("window.__aqOpenPlSearch&&window.__aqOpenPlSearch('" + escJs(it.toString()) + "')")
+                        // 3.108.4：详情打开归原生引擎（原经网页入口转交）
+                        NativeDetailEngine.openFromJson(it.toString())
                     }
                     "song" -> cacheSong.getOrNull(idx)?.let { playSong(it, cacheSong) }
                 }

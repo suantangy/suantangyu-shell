@@ -898,7 +898,8 @@ object NativeHomeEngine {
             }
             "channel" -> channels.getOrNull(idx)?.let { playChannel(it) }
             "playlist" -> (homePlaylists ?: emptyList()).getOrNull(idx)?.let {
-                runJs("window.__aqPlayPlaylist&&window.__aqPlayPlaylist('" + escJs(it.toString()) + "')")
+                // 3.108.4：详情打开归原生引擎（原经网页入口转交，页面已删）
+                NativeDetailEngine.openFromJson(it.toString())
             }
             "ns" -> nsList.getOrNull(idx)?.let { playQueue(nsList, it) }
             "hot" -> hotWin.getOrNull(idx)?.let { playQueue(hotSongs, it) }
@@ -931,7 +932,10 @@ object NativeHomeEngine {
                 }
             }
             "rank" -> rankShown.getOrNull(idx)?.let {
-                runJs("window.__aqOpenToplist&&window.__aqOpenToplist('" + escJs(it.toString()) + "')")
+                // 3.108.4：同上，榜单带 kind=toplist 直开原生详情
+                val b = JSONObject(it.toString())
+                b.put("kind", "toplist")
+                NativeDetailEngine.openFromJson(b.toString())
             }
             else -> return false
         }

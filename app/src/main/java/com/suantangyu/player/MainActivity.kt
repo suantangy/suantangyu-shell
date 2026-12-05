@@ -552,7 +552,7 @@ class MainActivity : AppCompatActivity() {
                     HomePlatMenu(
                         onSelect = { id ->
                             NativeHomeStore.platMenuShown = false
-                            runJsOnPage("window.__aqSetPlat&&window.__aqSetPlat('$id')")
+                            setPlatNative(id)
                         },
                         onDismiss = {
                             NativeHomeStore.platMenuShown = false
@@ -848,6 +848,16 @@ class MainActivity : AppCompatActivity() {
 
     /** 3.105.0：切页——数据模式归原生自己（设 page＋同步各视图），
      * 回落模式仍走网页 go() */
+    /** 3.108.4：平台切换归原生（原网页 __aqSetPlat）：落盘 aq_plat、
+     * 同步主页 store 并通知主页/搜索引擎按新站重拉（照收割顺序） */
+    fun setPlatNative(id: String) {
+        if (id.isEmpty() || NativeHomeStore.plat == id) return
+        NativeHomeStore.plat = id
+        try { NativeStorage.set("aq_plat", id) } catch (_: Exception) {}
+        try { NativeSearchEngine.onPlatformChanged() } catch (_: Exception) {}
+        try { NativeHomeEngine.onPlatformChanged() } catch (_: Exception) {}
+    }
+
     fun goPageNative(p: String) {
         if (webDataMode) {
             NativeDockStore.page = p
