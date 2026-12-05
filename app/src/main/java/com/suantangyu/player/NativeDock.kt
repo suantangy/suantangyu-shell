@@ -766,7 +766,13 @@ private fun DockMiniBar(
                     lastSpawn = fm
                     val edge = barWpx * fracNow
                     val unplayed = maxOf(20f * dens, barWpx - edge)
-                    repeat(2 + Random.nextInt(2)) {
+                    // 3.108.9：满 28 颗停生、绝不半路删人——旧 while
+                    // removeAt(0) 把在飞粒子硬删（详情宽条寿命长、场子
+                    // 超员约三倍，每秒删二十多颗且都删在半亮处），轨迹
+                    // 老断、场面沸腾，cheng 看着像掉帧/发糊；改为有
+                    // 空位才生、每颗都自然淡完（cheng 2026-12-06 定）
+                    val room = 28 - particles.size
+                    if (room > 0) repeat(minOf(2 + Random.nextInt(2), room)) {
                         val startX = edge + unplayed * (0.2f + Random.nextFloat() * 0.8f)
                         val into = minOf(
                             edge * 0.55f,
@@ -797,7 +803,6 @@ private fun DockMiniBar(
                             )
                         )
                     }
-                    while (particles.size > 28) particles.removeAt(0)
                 }
             }
         }
