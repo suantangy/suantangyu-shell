@@ -2192,6 +2192,16 @@ object NativeSearchEngine {
 
     // ---------------- 动作入口（MainActivity.searchAction 先问这里） ----------------
 
+    /** 3.108.2：首次进搜索页时补第一份快照（原靠数据页开机推送） */
+    fun ensureStarted() {
+        if (!owns()) return
+        if (!started) {
+            started = true
+            if (chips.isEmpty()) chips = pickChipBatch()
+            push()
+        }
+    }
+
     /** 返回 true = 已原生处理，不要再转发网页 */
     fun action(act: String, a: String, b: String): Boolean {
         if (!owns()) return false

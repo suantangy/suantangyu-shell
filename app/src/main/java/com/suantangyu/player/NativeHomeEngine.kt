@@ -363,6 +363,7 @@ object NativeHomeEngine {
                 if (sig == lastSig) return@post
                 lastSig = sig
                 NativeHomeStore.parse(sig)
+                try { MainActivity.instance?.onNativeHomePush() } catch (_: Exception) {}
             } catch (_: Exception) {
             }
         }

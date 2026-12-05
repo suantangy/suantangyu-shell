@@ -135,6 +135,7 @@ object NativeDetailEngine {
                 // 3.105.0：Dock 的 detail 标记改原生自给（原靠数据页
                 // dock 推送）——详情在场就顶住，释放仍走 onHidden 时序
                 if (NativeDetailStore.rootShown) NativeDockStore.detail = true
+                try { MainActivity.instance?.onNativeDetailPush() } catch (_: Exception) {}
             } catch (_: Exception) {
             }
         }

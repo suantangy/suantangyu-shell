@@ -124,6 +124,19 @@ class MainActivity : AppCompatActivity() {
             if (!savedPlat.isNullOrEmpty()) NativeHomeStore.plat = savedPlat
         } catch (_: Exception) {}
         // 3.105.0：音源配置与 Dock 外观改壳自给（不再等数据页推送）
+        // 3.108.2：主页几何原料先按真机度量播种（原靠 insets 监听喂，
+        // 监听随后以真实系统栏值修正）——合成 rect 不再等页面/注入
+        try {
+            val dm = resources.displayMetrics
+            NativeHomeStore.dprF = dm.density
+            NativeHomeStore.screenWPx = dm.widthPixels
+            NativeHomeStore.screenHPx = dm.heightPixels
+            val sbRes = resources.getIdentifier("status_bar_height", "dimen", "android")
+            val sbPx = if (sbRes > 0) resources.getDimensionPixelSize(sbRes) else 0
+            lastTopCss = (sbPx / dm.density).toInt() + 8
+            NativeHomeStore.safeTopCss = lastTopCss
+            NativeHomeStore.safeBottomDp = lastBottomCss
+        } catch (_: Exception) {}
         // 3.108.1：音源播种/校正/迁移与酸汤鱼脚本拉新（原数据页开机活）
         try { NativeSources.bootstrap() } catch (_: Exception) {}
         try { NativeDockSync.apply() } catch (_: Exception) {}
@@ -846,6 +859,10 @@ class MainActivity : AppCompatActivity() {
             if (p == "set") {
                 try { NativeSetEngine.push() } catch (_: Exception) {}
             }
+            // 3.108.2：进搜索页时引擎补第一份快照（原靠数据页开机推送）
+            if (p == "search") {
+                try { NativeSearchEngine.ensureStarted() } catch (_: Exception) {}
+            }
             try { refreshNativeDock() } catch (_: Exception) {}
             try { syncHomeView() } catch (_: Exception) {}
             try { syncSearchView() } catch (_: Exception) {}
@@ -974,6 +991,28 @@ class MainActivity : AppCompatActivity() {
             if (!NativeHomeStore.enabled) {
                 NativeHomeStore.enabled = true
                 syncNativeComposeVisibility()
+            }
+            syncHomeView()
+        }
+    }
+
+    /** 3.108.2：原生主页引擎推送落点（原 onHomeState 的壳侧职责：
+     * 首推点亮 enabled 并同步主页视图显隐/尺寸） */
+    fun onNativeHomePush() {
+        runOnUiThread {
+            if (!NativeHomeStore.enabled) {
+                NativeHomeStore.enabled = true
+                syncNativeComposeVisibility()
+            }
+            syncHomeView()
+        }
+    }
+
+    /** 3.108.2：原生详情引擎推送落点（原 onDetailState 的壳侧职责） */
+    fun onNativeDetailPush() {
+        runOnUiThread {
+            if (NativeDetailStore.open) {
+                detailComposeView?.visibility = View.VISIBLE
             }
             syncHomeView()
         }
