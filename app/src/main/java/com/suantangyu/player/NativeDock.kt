@@ -779,11 +779,20 @@ private fun DockMiniBar(
                         val y0 = (10f + Random.nextFloat() *
                             maxOf(24f, barHpx / dens - 20f)) * dens
                         val dyv = (Random.nextFloat() - 0.5f) * 36f * dens
+                        // 3.108.8：恒速——寿命按飞行距离定（基准 60dp/s
+                        // ×0.85–1.15 抖动，钳 1.5–5s）。原固定寿命
+                        // 2–3.3s 让宽条（详情通栏）上的粒子同命飞更远
+                        // ＝看着更快、且同条内近慢远快；恒速后两页
+                        // 手感一致（cheng 2026-12-06 定）
+                        val travelDp = (startX - endX) / dens
+                        val speed = 60f * (0.85f + Random.nextFloat() * 0.3f)
+                        val durMs = (travelDp / speed * 1000f)
+                            .toLong().coerceIn(1500L, 5000L)
                         particles.add(
                             DockParticle(
                                 startX / barWpx, endX / barWpx,
                                 y0 / barHpx, dyv / barHpx,
-                                (2000 + Random.nextFloat() * 1300).toLong(),
+                                durMs,
                                 0.7f + Random.nextFloat() * 0.6f, fm
                             )
                         )
