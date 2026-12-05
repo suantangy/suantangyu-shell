@@ -190,6 +190,11 @@ object NativeHomeEngine {
     }
 
     /** AI 卡装载：缓存先行；无缓存后台生成（头部 5 首先到先画） */
+    /** 3.107.0：设置页 AI 开关变化后主页 AI 卡重供数 */
+    fun reloadAi() {
+        try { loadAi() } catch (_: Exception) {}
+    }
+
     private fun loadAi() {
         val gen = ++aiGen
         if (!NativeAi.isOn()) {

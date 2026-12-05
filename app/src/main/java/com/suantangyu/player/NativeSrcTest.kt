@@ -226,6 +226,13 @@ object NativeSrcTest {
             "window.__aqApplySrcTest&&window.__aqApplySrcTest(" + idx + "," +
                 JSONObject.quote(payload.toString()) + ")"
         )
+        // 3.107.0：设置归原生引擎后测试进度/结果由引擎快照呈现；
+        // 收尾再喂一次脑子配置（页面 saveJSON 的 postSourcesConfig
+        // 可能带着旧音质值随后而至，引擎的新鲜组装放最后）
+        try { NativeSetEngine.push() } catch (_: Exception) {}
+        if (!testing) {
+            try { NativeSources.refresh() } catch (_: Exception) {}
+        }
     }
 
     private fun toast(msg: String) {

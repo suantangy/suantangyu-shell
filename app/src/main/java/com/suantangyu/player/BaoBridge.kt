@@ -648,6 +648,8 @@ class BaoBridge(private val activity: MainActivity) {
         try { NativeDockSync.onStorageChanged(key) } catch (_: Exception) {}
         // 3.106.0：资料库名单相关键变化时引擎补推
         try { NativeLibEngine.onStorageChanged(key) } catch (_: Exception) {}
+        // 3.107.0：音源名单变化时设置引擎补推
+        try { NativeSetEngine.onStorageChanged(key) } catch (_: Exception) {}
     }
 
     @JavascriptInterface
@@ -657,6 +659,7 @@ class BaoBridge(private val activity: MainActivity) {
         try { NativeSources.onStorageChanged(key) } catch (_: Exception) {}
         try { NativeDockSync.onStorageChanged(key) } catch (_: Exception) {}
         try { NativeLibEngine.onStorageChanged(key) } catch (_: Exception) {}
+        try { NativeSetEngine.onStorageChanged(key) } catch (_: Exception) {}
     }
 
     /** 3.100.0：网页入口转交详情打开请求（对象 JSON，含 kind） */
@@ -727,6 +730,8 @@ class BaoBridge(private val activity: MainActivity) {
     /** 3.92.0：网页推设置页快照（1_206 __aqSetPush 发起） */
     @JavascriptInterface
     fun postSettings(json: String) {
+        // 3.107.0：设置归原生引擎时页面快照整份丢弃
+        if (NativeSetEngine.owns()) return
         activity.onSetState(json)
     }
 
@@ -1277,11 +1282,16 @@ class BaoBridge(private val activity: MainActivity) {
                         bos.toByteArray()
                     } ?: return@Thread
                 val text = String(bytes, Charsets.UTF_8)
-                activity.runJsOnPage(
-                    "window.__aqScriptFile && window.__aqScriptFile(" +
-                        org.json.JSONObject.quote(name) + "," +
-                        org.json.JSONObject.quote(text) + ")"
-                )
+                // 3.107.0：设置归原生引擎时导入处理也归它，不再回推页面
+                if (NativeSetEngine.owns()) {
+                    NativeSetEngine.importLocalScriptText(text, name)
+                } else {
+                    activity.runJsOnPage(
+                        "window.__aqScriptFile && window.__aqScriptFile(" +
+                            org.json.JSONObject.quote(name) + "," +
+                            org.json.JSONObject.quote(text) + ")"
+                    )
+                }
             } catch (_: Exception) {
             }
         }.start()

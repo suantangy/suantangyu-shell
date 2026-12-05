@@ -1819,6 +1819,11 @@ object NativeSearchEngine {
         if (started) push()
     }
 
+    /** 3.107.0：AI 搜索开关变化后重推快照（标题/占位文案跟着变） */
+    fun refreshAiFlags() {
+        if (started) push()
+    }
+
     // ---------------- 搜索主流程（网页 doSearch 的移植） ----------------
 
     private fun doSearch(forceSong: Boolean = false) {

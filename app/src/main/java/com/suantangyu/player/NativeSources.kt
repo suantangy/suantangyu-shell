@@ -59,7 +59,7 @@ object NativeSources {
     }
 
     /** 照网页 srcPlatforms：platforms 数组优先，其次 platform 字段 */
-    private fun platformsOf(s: JSONObject): JSONArray {
+    fun platformsOf(s: JSONObject): JSONArray {
         val out = JSONArray()
         val arr = s.optJSONArray("platforms")
         if (arr != null && arr.length() > 0) return arr

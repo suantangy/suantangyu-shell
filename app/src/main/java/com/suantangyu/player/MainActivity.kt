@@ -315,6 +315,8 @@ class MainActivity : AppCompatActivity() {
         try { NativeDockSync.apply() } catch (_: Exception) {}
         // 3.106.0：资料库归原生引擎，开机先推一份
         try { NativeLibEngine.push() } catch (_: Exception) {}
+        // 3.107.0：设置归原生引擎，开机先推一份
+        try { NativeSetEngine.push() } catch (_: Exception) {}
         try { NativeHomeEngine.boot(this) } catch (_: Exception) {}
 
         webView = WebView(this)
@@ -1134,6 +1136,10 @@ class MainActivity : AppCompatActivity() {
             if (p == "lib") {
                 try { NativeLibEngine.push() } catch (_: Exception) {}
             }
+            // 3.107.0：进设置页时引擎补推一份最新状态
+            if (p == "set") {
+                try { NativeSetEngine.push() } catch (_: Exception) {}
+            }
             try { refreshNativeDock() } catch (_: Exception) {}
             try { syncHomeView() } catch (_: Exception) {}
             try { syncSearchView() } catch (_: Exception) {}
@@ -1388,6 +1394,8 @@ class MainActivity : AppCompatActivity() {
             }
             return
         }
+        // 3.107.0：设置归原生引擎（数据模式），回落模式仍走页面
+        if (NativeSetEngine.action(act, a, b)) return
         fun esc(s: String): String = s
             .replace("\\", "\\\\")
             .replace("'", "\\'")
