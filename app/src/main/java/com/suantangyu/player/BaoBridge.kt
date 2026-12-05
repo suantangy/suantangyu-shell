@@ -461,6 +461,8 @@ class BaoBridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun postPlayerData(json: String) {
         activity.onPlayerData(json)
+        // 3.100.0：详情开着时刷新行 playing 标记
+        try { NativeDetailEngine.onPlayerTick() } catch (_: Exception) {}
     }
 
     /** 3.85.0 原生 Dock：网页问壳有没有（老壳无此法、网页自动走网页 Dock） */
@@ -520,7 +522,27 @@ class BaoBridge(private val activity: MainActivity) {
     /** 3.87.0：网页推详情页快照（1_192 __aqDetailPush 发起） */
     @JavascriptInterface
     fun postDetailState(json: String) {
+        // 3.100.0：详情数据本地化接管时网页详情快照整份丢弃
+        if (NativeDetailEngine.owns()) return
         activity.onDetailState(json)
+    }
+
+    /** 3.100.0：详情数据归壳（1_224 起网页据此把打开请求转交原生） */
+    @JavascriptInterface
+    fun hasNativeDetailData(): Boolean = NativeDetailEngine.owns()
+
+    /** 3.100.0：网页入口转交详情打开请求（对象 JSON，含 kind） */
+    @JavascriptInterface
+    fun postDetailOpen(json: String) {
+        try { NativeDetailEngine.openFromJson(json) } catch (_: Exception) {}
+    }
+
+    /** 3.100.0：网页推歌单收藏键集（favPlKey 列表），原生详情据此算
+     * liked；歌单收藏存储仍归网页单写（1_224 起 toggleFavPlaylist
+     * 与开机各推一次） */
+    @JavascriptInterface
+    fun postFavPlKeys(json: String) {
+        try { NativeDetailEngine.setFavPlKeys(json) } catch (_: Exception) {}
     }
 
     /** 1_199/3.88.0: shell draws the search page natively; the page

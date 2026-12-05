@@ -1619,7 +1619,7 @@ object AqData {
         return null
     }
 
-    private fun jList(a: JSONArray?): List<JSONObject> {
+    fun jList(a: JSONArray?): List<JSONObject> {
         if (a == null) return emptyList()
         val out = ArrayList<JSONObject>()
         for (i in 0 until a.length()) a.optJSONObject(i)?.let { out.add(it) }
@@ -2949,6 +2949,436 @@ object AqData {
             merged.add(pl)
         }
         return merged.take(18)
+    }
+
+
+    // ---------------- 3.100.0 详情数据（歌单歌曲/歌单元信息） ----------------
+
+
+    /** 平台全名（详情页副标题用，照网页 openPlaylistDetail 内联表） */
+    fun platNameFull(p: String): String = when (p) {
+        "qq" -> "QQ音乐"
+        "netease" -> "网易云"
+        "kuwo" -> "酷我"
+        "kugou" -> "酷狗"
+        "migu" -> "咪咕"
+        else -> p
+    }
+
+    fun normalizeIntroText(s: String?): String {
+        if (s == null) return ""
+        var t = s.replace(Regex("""<[^>]+>"""), " ")
+            .replace(Regex("""&nbsp;""", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("""&amp;""", RegexOption.IGNORE_CASE), "&")
+            .replace(Regex("""&lt;""", RegexOption.IGNORE_CASE), "<")
+            .replace(Regex("""&gt;""", RegexOption.IGNORE_CASE), ">")
+            .replace(Regex("""&quot;""", RegexOption.IGNORE_CASE), "\"")
+            .replace("\r\n", "\n").replace("\r", "\n")
+        t = t.replace(Regex("""[ \t]+\n"""), "\n").replace(Regex("""\n{3,}"""), "\n\n").trim()
+        return t
+    }
+
+    fun digDissSongs(data: JSONObject?): List<JSONObject> {
+        if (data == null) return emptyList()
+        var raw: JSONArray? = arrOf(data, "songlist", "song_list", "songList")
+        if (raw == null) {
+            val dir = data.optJSONObject("dirinfo")
+            if (dir != null) raw = arrOf(dir, "songlist", "song_list")
+        }
+        var list: List<JSONObject> = jList(raw)
+        if (list.isEmpty() && raw == null) {
+            // raw 可能是 {list:[...]} 对象形态
+            for (k in listOf("songlist", "song_list", "songList")) {
+                val o = data.optJSONObject(k)
+                if (o != null) {
+                    list = jList(arrOf(o, "list", "itemlist", "songlist"))
+                    if (list.isNotEmpty()) break
+                }
+            }
+        }
+        val out = ArrayList<JSONObject>()
+        for (it in list) {
+            val s = objOf(it, "songInfo", "song") ?: it
+            val n = normSong(s)
+            if (n != null) {
+                out.add(n)
+                continue
+            }
+            val mid = sOf(s, "songmid", "mid", "media_mid")
+            val name = stripEm(sOf(s, "songname", "title", "name"))
+            if (mid.isEmpty() || name.isEmpty()) continue
+            val singers = s.optJSONArray("singer")
+            val artist = if (singers != null) {
+                jList(singers).map { stripEm(it.optString("name", "")) }.filter { x -> x.isNotEmpty() }.joinToString(" / ")
+            } else ""
+            val amid = s.optString("albummid", "").ifEmpty { sOf(objOf(s, "album"), "mid") }
+            val o = JSONObject()
+            o.put("name", name)
+            o.put("artist", artist.ifEmpty { "未知" })
+            o.put("songmid", mid)
+            o.put("albummid", amid); o.put("albumMid", amid)
+            o.put("album", sOf(objOf(s, "album"), "name").ifEmpty { s.optString("albumname", "") })
+            o.put("cover", if (amid.isNotEmpty()) coverUrl(amid) else "")
+            o.put("source", "qq")
+            out.add(o)
+        }
+        return out
+    }
+
+    private fun musicuDiss(module: String, method: String, param: JSONObject): JSONObject? {
+        val comm = JSONObject()
+        comm.put("ct", 24); comm.put("cv", 0); comm.put("g_tk", 5381); comm.put("uin", "0")
+        comm.put("format", "json"); comm.put("platform", "yqq.json")
+        val req = JSONObject()
+        req.put("module", module); req.put("method", method); req.put("param", param)
+        val payload = JSONObject()
+        payload.put("comm", comm); payload.put("req_0", req)
+        val url = "https://u.y.qq.com/cgi-bin/musicu.fcg?data=" + enc(payload.toString())
+        return parseBody(getText(url, emptyMap(), 10))
+    }
+
+    private fun dissDataOf(d: JSONObject?): JSONObject {
+        if (d == null) return JSONObject()
+        val r0 = d.optJSONObject("req_0")?.optJSONObject("data")
+        if (r0 != null) return r0
+        val r1 = d.optJSONObject("req_1")?.optJSONObject("data")
+        if (r1 != null) return r1
+        return JSONObject()
+    }
+
+    /** 网页 playlistSongs：四路竞速、谁先非空用谁 */
+    fun playlistSongsQQ(dissidRaw: String): List<JSONObject> {
+        if (dissidRaw.isEmpty()) return emptyList()
+        val dissid = dissidRaw.replace(Regex("""\D"""), "").ifEmpty { dissidRaw }
+        val idNum: Any = dissid.toLongOrNull() ?: dissid
+        fun paramOf(songNum: Int, extra: JSONObject): JSONObject {
+            val p = JSONObject()
+            p.put("disstid", idNum)
+            p.put("song_begin", 0)
+            p.put("song_num", songNum)
+            for (k in extra.keys()) p.put(k, extra.get(k))
+            return p
+        }
+        val cs = java.util.concurrent.ExecutorCompletionService<List<JSONObject>>(io)
+        val tasks = ArrayList<java.util.concurrent.Future<List<JSONObject>>>()
+        tasks.add(cs.submit(java.util.concurrent.Callable<List<JSONObject>> {
+            val p = paramOf(80, JSONObject().put("dirid", 0).put("onlysonglist", 0).put("userinfo", 1).put("orderlist", 1).put("pic_dpi", 800))
+            digDissSongs(dissDataOf(musicuDiss("srf_diss_info.DissInfoServer", "CgiGetDiss", p)))
+        }))
+        tasks.add(cs.submit(java.util.concurrent.Callable<List<JSONObject>> {
+            val p = paramOf(80, JSONObject())
+            digDissSongs(dissDataOf(musicuDiss("music.srfDissInfo.aiDissInfo", "uniform_get_Dissinfo", p)))
+        }))
+        tasks.add(cs.submit(java.util.concurrent.Callable<List<JSONObject>> {
+            val p = paramOf(80, JSONObject().put("userinfo", 1))
+            digDissSongs(dissDataOf(musicuDiss("srf_diss_info.DissInfoServer", "CgiGetDissInfo", p)))
+        }))
+        tasks.add(cs.submit(java.util.concurrent.Callable<List<JSONObject>> {
+            val url = "https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg?type=1&json=1&utf8=1&onlysong=0&nosign=1&disstid=" +
+                enc(dissid) + "&format=jsonp&g_tk=5381&loginUin=0&hostUin=0&inCharset=utf8&outCharset=utf-8&platform=yqq.json&needNewCode=0"
+            val data = parseBody(getText(url, emptyMap(), 10))
+            val cd = data?.optJSONArray("cdlist")?.optJSONObject(0) ?: JSONObject()
+            digDissSongs(cd)
+        }))
+        var left = tasks.size
+        while (left > 0) {
+            val f = try { cs.poll(11, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) { null } ?: break
+            left--
+            val list = try { f.get() } catch (_: Exception) { emptyList() }
+            if (list.isNotEmpty()) {
+                tasks.forEach { try { it.cancel(true) } catch (_: Exception) {} }
+                return list
+            }
+        }
+        return emptyList()
+    }
+
+    fun digDissMeta(data: JSONObject?): JSONObject {
+        val empty = JSONObject().put("intro", "").put("title", "").put("cover", "")
+        if (data == null) return empty
+        val dir = objOf(data, "dirinfo", "dirInfo", "diss_info", "dissInfo") ?: data
+        val cd = data.optJSONArray("cdlist")?.optJSONObject(0) ?: data
+        var intro = sOf(dir, "desc", "description", "introduction", "intro", "title_desc", "basic_desc", "tag_desc")
+        if (intro.isEmpty()) intro = sOf(cd, "desc", "description", "introduction", "intro")
+        if (intro.isEmpty()) intro = sOf(data, "desc", "description", "introduction", "intro")
+        var title = sOf(dir, "title", "dissname", "name")
+        if (title.isEmpty()) title = sOf(cd, "dissname", "title")
+        if (title.isEmpty()) title = data.optString("title", "")
+        var cover = sOf(dir, "logo", "picurl", "pic_url", "cover")
+        if (cover.isEmpty()) cover = sOf(cd, "logo", "picurl", "cover")
+        if (cover.isEmpty()) cover = sOf(data, "logo", "cover")
+        if (cover.isNotEmpty()) cover = upgradeCoverUrl(fixCover(cover), 800)
+        val o = JSONObject()
+        o.put("intro", normalizeIntroText(intro))
+        o.put("title", title.trim())
+        o.put("cover", cover)
+        return o
+    }
+
+    fun fetchPlaylistMetaQQ(dissidRaw: String): JSONObject {
+        val empty = JSONObject().put("intro", "").put("title", "").put("cover", "")
+        if (dissidRaw.isEmpty()) return empty
+        val dissid = dissidRaw.replace(Regex("""\D"""), "").ifEmpty { dissidRaw }
+        val idNum: Any = dissid.toLongOrNull() ?: dissid
+        fun paramOf(extra: JSONObject): JSONObject {
+            val p = JSONObject()
+            p.put("disstid", idNum)
+            p.put("song_begin", 0)
+            p.put("song_num", 1)
+            for (k in extra.keys()) p.put(k, extra.get(k))
+            return p
+        }
+        val cs = java.util.concurrent.ExecutorCompletionService<JSONObject>(io)
+        val tasks = ArrayList<java.util.concurrent.Future<JSONObject>>()
+        tasks.add(cs.submit(java.util.concurrent.Callable<JSONObject> {
+            val p = paramOf(JSONObject().put("dirid", 0).put("onlysonglist", 0).put("userinfo", 1).put("orderlist", 1).put("pic_dpi", 800))
+            digDissMeta(dissDataOf(musicuDiss("srf_diss_info.DissInfoServer", "CgiGetDiss", p)))
+        }))
+        tasks.add(cs.submit(java.util.concurrent.Callable<JSONObject> {
+            digDissMeta(dissDataOf(musicuDiss("music.srfDissInfo.aiDissInfo", "uniform_get_Dissinfo", paramOf(JSONObject()))))
+        }))
+        tasks.add(cs.submit(java.util.concurrent.Callable<JSONObject> {
+            digDissMeta(dissDataOf(musicuDiss("srf_diss_info.DissInfoServer", "CgiGetDissInfo", paramOf(JSONObject().put("userinfo", 1)))))
+        }))
+        tasks.add(cs.submit(java.util.concurrent.Callable<JSONObject> {
+            val url = "https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg?type=1&json=1&utf8=1&onlysong=0&nosign=1&disstid=" +
+                enc(dissid) + "&format=jsonp&g_tk=5381&loginUin=0&hostUin=0&inCharset=utf8&outCharset=utf-8&platform=yqq.json&needNewCode=0"
+            digDissMeta(parseBody(getText(url, emptyMap(), 10)))
+        }))
+        val best = JSONObject().put("intro", "").put("title", "").put("cover", "")
+        var left = tasks.size
+        while (left > 0) {
+            val f = try { cs.poll(11, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) { null } ?: break
+            left--
+            val m = try { f.get() } catch (_: Exception) { null } ?: continue
+            if (m.optString("intro", "").isNotEmpty()) {
+                tasks.forEach { try { it.cancel(true) } catch (_: Exception) {} }
+                return m
+            }
+            if (best.optString("intro", "").isEmpty() && m.optString("intro", "").isNotEmpty()) best.put("intro", m.optString("intro"))
+            if (best.optString("title", "").isEmpty() && m.optString("title", "").isNotEmpty()) best.put("title", m.optString("title"))
+            if (best.optString("cover", "").isEmpty() && m.optString("cover", "").isNotEmpty()) best.put("cover", m.optString("cover"))
+        }
+        return best
+    }
+
+    fun fetchPlaylistMetaNetease(pidRaw: String): JSONObject {
+        val empty = JSONObject().put("intro", "").put("title", "").put("cover", "")
+        val pid = pidRaw.replace(Regex("""^ne_pl_""", RegexOption.IGNORE_CASE), "").replace(Regex("""\D"""), "")
+        if (pid.isEmpty()) return empty
+        val urls = listOf(
+            "https://music.163.com/api/v6/playlist/detail?id=$pid&n=1",
+            "https://music.163.com/api/v1/playlist/detail?id=$pid&n=1",
+            "https://music.163.com/api/playlist/detail?id=$pid"
+        )
+        for (u in urls) {
+            val d = neJson(u, 12) ?: continue
+            val pl = d.optJSONObject("playlist") ?: d.optJSONObject("result")?.optJSONObject("playlist") ?: continue
+            val o = JSONObject()
+            o.put("intro", normalizeIntroText(sOf(pl, "description", "desc", "introduction")))
+            o.put("title", pl.optString("name", "").trim())
+            o.put("cover", if (pl.optString("coverImgUrl", "").isNotEmpty()) rankCover(pl.optString("coverImgUrl")) else "")
+            return o
+        }
+        return empty
+    }
+
+    fun fetchPlaylistMetaKuwo(pidRaw: String): JSONObject {
+        val empty = JSONObject().put("intro", "").put("title", "").put("cover", "")
+        val pid = pidRaw.replace(Regex("""^kw_pl_""", RegexOption.IGNORE_CASE), "").trim()
+        if (pid.isEmpty()) return empty
+        val hdr = mapOf("Referer" to "https://www.kuwo.cn/", "Accept" to "application/json")
+        val urls = listOf(
+            "https://nplserver.kuwo.cn/pl.svc?op=getlistinfo&pid=" + enc(pid) + "&pn=0&rn=1&encode=utf8&keyset=pl2012&identity=kuwo&pcmp4=1&vipver=MUSIC_9.0.5.0_BCS31&newver=1",
+            "https://wapi.kuwo.cn/api/www/playlist/playListInfo?pid=" + enc(pid) + "&pn=0&rn=1&httpsStatus=1",
+            "https://m.kuwo.cn/newh5app/wapi/api/www/playlist/playListInfo?pid=" + enc(pid) + "&pn=0&rn=1"
+        )
+        for (u in urls) {
+            val d = parseBody(getText(u, hdr, 10)) ?: continue
+            val data = d.optJSONObject("data") ?: d
+            var intro = sOf(data, "info", "intro", "description", "desc")
+            if (intro.isEmpty()) intro = sOf(d, "info", "intro", "description")
+            var title = sOf(data, "name", "title", "TITLE")
+            if (title.isEmpty()) title = d.optString("name", "")
+            var pic = sOf(data, "pic", "img", "pic500", "pic300", "img700")
+            if (pic.isNotEmpty()) pic = kuwoResolvePic(pic, "playlist")
+            if (intro.isNotEmpty() || title.isNotEmpty()) {
+                val o = JSONObject()
+                o.put("intro", normalizeIntroText(intro))
+                o.put("title", title.trim())
+                o.put("cover", if (pic.isNotEmpty()) fixCover(pic) else "")
+                return o
+            }
+        }
+        return empty
+    }
+
+    fun fetchPlaylistMetaKugou(pidRaw: String): JSONObject {
+        val empty = JSONObject().put("intro", "").put("title", "").put("cover", "")
+        val pid = pidRaw.trim()
+        if (pid.isEmpty()) return empty
+        val hdr = mapOf("Referer" to "https://www.kugou.com/", "Accept" to "application/json")
+        val urls = listOf(
+            "https://mobileservice.kugou.com/api/v5/special/info?specialid=" + enc(pid) + "&page=1&pagesize=1&version=9108&apiver=6",
+            "https://mobiles.kugou.com/api/v5/special/info?specialid=" + enc(pid) + "&page=1&pagesize=1",
+            "https://www2.kugou.kugou.com/yueku/v9/special/getSpecial?specialid=" + enc(pid) + "&page=1&pagesize=1"
+        )
+        for (u in urls) {
+            val d = parseBody(getText(u, hdr, 10)) ?: continue
+            var info: JSONObject? = d.optJSONObject("data") ?: d.optJSONObject("info") ?: d
+            val dataArr = d.optJSONArray("data")
+            if (dataArr != null && dataArr.length() > 0) info = dataArr.optJSONObject(0)
+            val node = (if (d.optJSONObject("data") != null) d.optJSONObject("data") else null) ?: info ?: d
+            var intro = sOf(node, "intro", "introduction", "description", "desc", "special_intro", "specialname_intro")
+            if (intro.isEmpty()) intro = sOf(node.optJSONObject("info"), "intro", "description")
+            val title = sOf(node, "specialname", "special_name", "name", "filename")
+            var cover = sOf(node, "imgurl", "imgUrl", "user_avatar", "cover", "pic")
+            if (cover.isNotEmpty()) cover = cover.replace(Regex("""\{size\}"""), "480")
+            if (intro.isNotEmpty() || title.isNotEmpty()) {
+                val o = JSONObject()
+                o.put("intro", normalizeIntroText(intro))
+                o.put("title", title.trim())
+                o.put("cover", if (cover.isNotEmpty()) fixCover(cover) else "")
+                return o
+            }
+        }
+        return empty
+    }
+
+    fun fetchPlaylistMeta(id: String, source: String?): JSONObject {
+        val src = (source ?: "qq").lowercase()
+        val tid = id.trim()
+        val empty = JSONObject().put("intro", "").put("title", "").put("cover", "")
+        if (tid.isEmpty()) return empty
+        return try {
+            when (src) {
+                "netease" -> fetchPlaylistMetaNetease(tid)
+                "kuwo" -> fetchPlaylistMetaKuwo(tid)
+                "kugou" -> fetchPlaylistMetaKugou(tid)
+                else -> fetchPlaylistMetaQQ(tid)
+            }
+        } catch (_: Exception) {
+            empty
+        }
+    }
+
+    fun kuwoPlaylistSongs(pidRaw: String): List<JSONObject> {
+        return try {
+            val pid = pidRaw.replace(Regex("""^kw_pl_""", RegexOption.IGNORE_CASE), "").trim()
+            if (pid.isEmpty()) return emptyList()
+            val hdr = mapOf("Referer" to "https://www.kuwo.cn/", "Accept" to "application/json")
+            val pageSize = 100
+            val maxPages = 8
+            val all = ArrayList<JSONObject>()
+            val seen = HashSet<String>()
+            var total = 0
+            fun mapList(list: List<JSONObject>): List<JSONObject> {
+                val out = ArrayList<JSONObject>()
+                for (s in list) {
+                    var id = sOf(s, "rid", "id", "musicrid")
+                    id = id.replace(Regex("""^MUSIC_""", RegexOption.IGNORE_CASE), "").trim()
+                    val name = sOf(s, "name", "SONGNAME", "songName", "songname")
+                    val artist = sOf(s, "artist", "ARTIST", "singer", "artist_name")
+                    if (name.isEmpty() || id.isEmpty()) continue
+                    if (!seen.add(id)) continue
+                    val albumId = sOf(s, "albumid", "ALBUMID", "albumId", "albummid")
+                    val picRaw = sOf(s, "pic", "albumpic", "hts_albumpic", "web_albumpic_short", "img", "pic120", "pic500", "MVPIC")
+                    var cover = ""
+                    if (picRaw.isNotEmpty()) {
+                        cover = kuwoResolvePic(picRaw, "album")
+                        cover = cover.replace("/120/", "/500/").replace("_120.", "_500.").replace("_150.", "_500.")
+                        cover = fixCover(cover)
+                        if (cover.isNotEmpty() && Regex("""/albumcover/?\d+$""", RegexOption.IGNORE_CASE).containsMatchIn(cover)) cover = ""
+                    }
+                    val o = JSONObject()
+                    o.put("name", name)
+                    o.put("artist", artist.ifEmpty { "未知" })
+                    o.put("songmid", id); o.put("id", id)
+                    o.put("albummid", albumId)
+                    o.put("album", sOf(s, "album", "ALBUM"))
+                    o.put("cover", cover)
+                    o.put("source", "kuwo")
+                    o.put("kuwoId", id); o.put("rid", id)
+                    out.add(o)
+                }
+                return out
+            }
+            fun fetchPage(pn: Int): List<JSONObject> {
+                val urls = listOf(
+                    "https://nplserver.kuwo.cn/pl.svc?op=getlistinfo&pid=" + enc(pid) + "&pn=" + pn + "&rn=" + pageSize + "&encode=utf8&keyset=pl2012&identity=kuwo&pcmp4=1&vipver=MUSIC_9.0.5.0_BCS31&newver=1",
+                    "https://wapi.kuwo.cn/api/www/playlist/playListInfo?pid=" + enc(pid) + "&pn=" + pn + "&rn=" + pageSize + "&httpsStatus=1",
+                    "https://m.kuwo.cn/newh5app/wapi/api/www/playlist/playListInfo?pid=" + enc(pid) + "&pn=" + pn + "&rn=" + pageSize
+                )
+                for (u in urls) {
+                    val d = parseBody(getText(u, hdr, 12)) ?: continue
+                    val data = d.optJSONObject("data") ?: d
+                    val list = jList(arrOf(data, "musicList", "musiclist", "list"))
+                        .ifEmpty { jList(arrOf(d, "musiclist", "abslist")) }
+                    if (list.isEmpty()) continue
+                    val t = sOf(data, "total", "songnum", "songNum").toIntOrNull() ?: (sOf(d, "total").toIntOrNull() ?: 0)
+                    if (t > total) total = t
+                    return mapList(list)
+                }
+                return emptyList()
+            }
+            for (page in 0 until maxPages) {
+                val batch = fetchPage(page)
+                if (batch.isEmpty()) break
+                all.addAll(batch)
+                if (batch.size < pageSize) break
+                if (total > 0 && all.size >= total) break
+            }
+            all
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun kugouPlaylistSongs(pid: String): List<JSONObject> {
+        return try {
+            val urls = listOf(
+                "https://mobileservice.kugou.com/api/v5/special/info?specialid=" + enc(pid) + "&page=1&pagesize=100&version=9108&apiver=6",
+                "https://mobiles.kugou.com/api/v5/special/info?specialid=" + enc(pid) + "&page=1&pagesize=100",
+                "https://www2.kugou.kugou.com/yueku/v9/special/getSpecial?specialid=" + enc(pid) + "&page=1&pagesize=100"
+            )
+            val hdr = mapOf("Referer" to "https://www.kugou.com/", "Accept" to "application/json")
+            for (u in urls) {
+                val d = parseBody(getText(u, hdr, 8)) ?: continue
+                val list = jList(d.optJSONObject("data")?.optJSONArray("info"))
+                    .ifEmpty { jList(d.optJSONObject("data")?.optJSONArray("list")) }
+                    .ifEmpty { jList(d.optJSONObject("data")?.optJSONArray("songs")) }
+                    .ifEmpty { jList(arrOf(d, "info", "list")) }
+                if (list.isEmpty()) continue
+                val out = ArrayList<JSONObject>()
+                for (s in list) {
+                    val hash = sOf(s, "hash", "FileHash", "sqhash")
+                    var name = sOf(s, "songname", "filename", "SongName", "name")
+                    var artist = sOf(s, "singername", "SingerName", "author_name", "singer")
+                    if (artist.isEmpty() && name.contains(" - ")) {
+                        val parts = name.split(" - ")
+                        artist = parts[0]
+                        name = parts.subList(1, parts.size).joinToString(" - ")
+                    }
+                    var cover = sOf(s, "album_img", "imgUrl", "cover")
+                    if (cover.isNotEmpty()) cover = cover.replace(Regex("""\{size\}"""), "240")
+                    val mid = hash.ifEmpty { sOf(s, "audio_id", "album_audio_id", "id") }
+                    if (name.isEmpty() || mid.isEmpty()) continue
+                    val o = JSONObject()
+                    o.put("name", name)
+                    o.put("artist", artist.ifEmpty { "未知" })
+                    o.put("songmid", mid); o.put("id", mid)
+                    o.put("hash", hash)
+                    o.put("cover", fixCover(cover))
+                    o.put("source", "kugou")
+                    o.put("kugouHash", hash)
+                    out.add(o)
+                }
+                return out
+            }
+            emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
 }

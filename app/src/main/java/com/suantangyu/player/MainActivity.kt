@@ -1193,6 +1193,8 @@ class MainActivity : AppCompatActivity() {
 
     /** 3.87.0：详情页点击回线到网页 __aqDetailAction */
     private fun detailAction(act: String, arg: String) {
+        // 3.100.0：详情数据本地化接管时动作先问原生引擎
+        if (NativeDetailEngine.action(act, arg)) return
         runJsOnPage("window.__aqDetailAction&&window.__aqDetailAction('$act','$arg')")
     }
 
