@@ -157,6 +157,15 @@ object NativeHomeStore {
     var safeBottomDp by mutableStateOf(0)
     // 3.86.3：网页实算 --safe-b（快照 safeB，CSS px）——底距公式优先用它
     var safeBWeb by mutableStateOf(0)
+    // 3.97.0：数据页（1_221）快照不再带几何 rect——壳按网页设计常量
+    // 自合成（见 synthesizeRectsIfNeeded）。safeTopCss/dpr/屏尺寸由
+    // MainActivity 随 insets 灌入（与注入网页的 --fm-safe-top 同源）
+    var safeTopCss by mutableStateOf(0)
+    var dprF by mutableStateOf(0f)
+    var screenWPx by mutableStateOf(0)
+    var screenHPx by mutableStateOf(0)
+    // 当前 rect 是否为自合成（胶囊首帧实测回填只对合成态生效）
+    var rectSynth by mutableStateOf(false)
     // 3.86.10：毛玻璃换 3.86.8 的图层机制——NativeHomeRoot 录 GraphicsLayer
     // （RenderEffect 模糊+饱和），Dock 画层；不用 3.86.5 的截视图烘焙位图
     var homeLayer by mutableStateOf<GraphicsLayer?>(null)
@@ -196,6 +205,45 @@ object NativeHomeStore {
     fun blurActive(): Boolean =
         visibleNow() && homeLayer != null && Build.VERSION.SDK_INT >= 31
 
+    /**
+     * 3.97.0：数据页快照的 rect/titleRect/platRect 恒为 0（无布局可量）。
+     * 按网页 .header 的设计常量合成（CSS px × dpr；沙盒实测 1_220 全量版
+     * 在 393 CSS 宽下：标题 [20,15,·,30]、胶囊高 30/顶 15/右边距 20、
+     * 内容区顶 = 安全区 + 51）。safeTopCss 与注入网页的 --fm-safe-top
+     * 同源（状态栏 + 8 校准），所以合成位置与网页版标题落点一致。
+     * 胶囊宽按文案估算（.plat-btn 内距 8+10、点 8、两处 gap 6、
+     * 三角 7+1；名宽上限 52），首帧由 HomePlatCapsule 实测回填修正。
+     */
+    private fun synthesizeRectsIfNeeded() {
+        if (titleRectW > 0) { rectSynth = false; return }
+        if (dprF <= 0f || screenWPx <= 0 || screenHPx <= 0) return
+        val d = dprF.toDouble()
+        val topCss = 15.0 + safeTopCss
+        titleRectL = (20.0 * d).toInt()
+        titleRectT = (topCss * d).toInt()
+        titleRectW = (100.0 * d).toInt()
+        titleRectH = (30.0 * d).toInt()
+        // 胶囊 rect 已被首帧实测回填时保留实测值（后续快照别再用
+        // 估算覆盖）；平台切换导致名字变长时实测会在下一帧再修正
+        if (!(rectSynth && platRectW > 0)) {
+            val name = plats.firstOrNull { it.on }?.name
+                ?: plats.firstOrNull { it.id == plat }?.name ?: "QQ"
+            var textW = 0.0
+            for (ch in name) textW += if (ch.code > 0xFF) 14.5 else 10.0
+            if (textW > 52.0) textW = 52.0
+            val capW = 46.0 + textW
+            platRectW = (capW * d).toInt()
+            platRectH = (30.0 * d).toInt()
+            platRectT = titleRectT
+            platRectL = screenWPx - ((20.0 + capW) * d).toInt()
+        }
+        rectLeftPx = 0
+        rectTopPx = ((51.0 + safeTopCss) * d).toInt()
+        rectWidthPx = screenWPx
+        rectHeightPx = (screenHPx - rectTopPx).coerceAtLeast(0)
+        rectSynth = true
+    }
+
     fun parse(json: String) {
         try {
             val o = JSONObject(json)
@@ -230,6 +278,7 @@ object NativeHomeStore {
             if (ttx.isNotEmpty()) titleText = ttx
             hdrNative = o.optBoolean("hdrNative", false)
             safeBWeb = o.optDouble("safeB", 0.0).toInt()
+            synthesizeRectsIfNeeded()
             val duo = o.optJSONObject("duo")
             if (duo != null) {
                 duoGuess = duoOf(duo.optJSONObject("guess"), duoGuess)
@@ -1547,6 +1596,25 @@ private fun HomePlatCapsule(
                 with(density) { st.platRectW.toDp() },
                 with(density) { st.platRectH.toDp() }
             )
+            // 3.97.0：合成 rect 时首帧实测回填（菜单锚点随之变准）；
+            // 网页实测 rect 在场时不碰（rectSynth=false）
+            .onGloballyPositioned { coords ->
+                if (st.rectSynth) {
+                    val pos = coords.positionInWindow()
+                    val w = coords.size.width
+                    val h = coords.size.height
+                    if (w > 0 && (kotlin.math.abs(pos.x - st.platRectL) > 2 ||
+                            kotlin.math.abs(pos.y - st.platRectT) > 2 ||
+                            kotlin.math.abs(w - st.platRectW) > 2 ||
+                            kotlin.math.abs(h - st.platRectH) > 2)
+                    ) {
+                        st.platRectL = pos.x.toInt()
+                        st.platRectT = pos.y.toInt()
+                        st.platRectW = w
+                        st.platRectH = h
+                    }
+                }
+            }
             .graphicsLayer {
                 scaleX = if (pressed) 0.94f else 1f
                 scaleY = if (pressed) 0.94f else 1f

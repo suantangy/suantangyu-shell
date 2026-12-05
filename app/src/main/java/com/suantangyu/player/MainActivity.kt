@@ -411,6 +411,11 @@ class MainActivity : AppCompatActivity() {
             lastBottomCss = (bars.bottom / density).toInt()
             // 3.86.2 ⑦：原生主页底部留白要用与网页同一个安全区值
             NativeHomeStore.safeBottomDp = lastBottomCss
+            // 3.97.0：数据页几何自合成的原料（与注入网页的值同源）
+            NativeHomeStore.safeTopCss = lastTopCss
+            NativeHomeStore.dprF = density
+            NativeHomeStore.screenWPx = resources.displayMetrics.widthPixels
+            NativeHomeStore.screenHPx = resources.displayMetrics.heightPixels
             insetsReady = true
             maybeLoadPage()
             // 页面已就绪：值变了（旋转/分屏）就补注入
