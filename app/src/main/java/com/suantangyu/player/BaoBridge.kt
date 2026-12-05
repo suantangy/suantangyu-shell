@@ -539,6 +539,77 @@ class BaoBridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun nativeDownload(json: String): Boolean = NativeDownloads.download(json)
 
+    /** 3.104.0：AI 直连在场标记（页面据此让行推荐生成/AI 搜索，并把
+     *  callChat/listModels 改走 aiChatAsync/aiModelsAsync 借道） */
+    @JavascriptInterface
+    fun hasNativeAi(): Boolean = true
+
+    /** 页面 AI 调用借道：reqJson 同 /api/ai 的请求体；完成后回调
+     *  window.__aqAiCb(id, status, body)——status 0 = 传输失败（页面
+     *  回落 /api/ai 老路），其余为供应商 HTTP 状态与原文 */
+    @JavascriptInterface
+    fun aiChatAsync(cbId: String, reqJson: String) {
+        NativeAi.io.execute {
+            var status = 0
+            var body = ""
+            try {
+                val r = org.json.JSONObject(reqJson)
+                val msgs = r.optJSONArray("messages") ?: org.json.JSONArray()
+                val res = NativeAi.chatRaw(
+                    r.optString("protocol", "openai"),
+                    r.optString("endpoint", ""),
+                    r.optString("apiKey", ""),
+                    r.optString("model", ""),
+                    msgs,
+                    r.optInt("maxTokens", 0),
+                    r.optBoolean("thinking", false)
+                )
+                status = res.first
+                body = res.second
+            } catch (e: Exception) {
+                status = 0
+                body = ""
+            }
+            val act = activity ?: return@execute
+            act.runOnUiThread {
+                act.runJsOnPage(
+                    "window.__aqAiCb&&window.__aqAiCb(" +
+                        org.json.JSONObject.quote(cbId) + "," + status + "," +
+                        org.json.JSONObject.quote(body) + ")"
+                )
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun aiModelsAsync(cbId: String, reqJson: String) {
+        NativeAi.io.execute {
+            var status = 0
+            var body = ""
+            try {
+                val r = org.json.JSONObject(reqJson)
+                val res = NativeAi.modelsRaw(
+                    r.optString("protocol", "openai"),
+                    r.optString("endpoint", ""),
+                    r.optString("apiKey", "")
+                )
+                status = res.first
+                body = res.second
+            } catch (e: Exception) {
+                status = 0
+                body = ""
+            }
+            val act = activity ?: return@execute
+            act.runOnUiThread {
+                act.runJsOnPage(
+                    "window.__aqAiCb&&window.__aqAiCb(" +
+                        org.json.JSONObject.quote(cbId) + "," + status + "," +
+                        org.json.JSONObject.quote(body) + ")"
+                )
+            }
+        }
+    }
+
     @JavascriptInterface
     fun hasNativeStorage(): Boolean = true
 
@@ -582,15 +653,9 @@ class BaoBridge(private val activity: MainActivity) {
     /** 3.88.0：网页推搜索页快照（1_199 __aqSearchPush 发起） */
     @JavascriptInterface
     fun postSearch(json: String) {
-        // 3.98.0：原生搜索引擎接管时，网页搜索快照只收割 aiActive
-        // （AI 配置在设置里改动后要能把接管权收回去），其余不进 store
+        // 3.98.0：原生搜索引擎接管时网页快照整份丢弃（3.104.0 起
+        // aiActive 也由引擎按 NativeStorage 的配置自算，不再收割）
         if (NativeSearchEngine.owns()) {
-            try {
-                val o = org.json.JSONObject(json)
-                if (o.has("aiActive")) {
-                    NativeSearchStore.aiActive = o.optBoolean("aiActive", false)
-                }
-            } catch (_: Exception) {}
             return
         }
         activity.onSearchState(json)

@@ -33,6 +33,14 @@ object NativeHomeEngine {
     @Volatile var webDark = false
     @Volatile var webAiDuo: JSONObject? = null
 
+    // 3.104.0：AI 智能推荐卡原生状态（生成归 NativeAiRec）
+    @Volatile var aiList: List<JSONObject> = emptyList()
+    @Volatile var aiSlides: List<JSONObject> = emptyList()
+    @Volatile var aiIdx = 0
+    @Volatile var aiSong: JSONObject? = null
+    @Volatile var aiPainted = false
+    @Volatile var aiGen = 0
+
     // 状态（对应网页 S_guessSong/S_radarPool/homeRankPool 等）
     @Volatile var guessList: List<JSONObject> = emptyList()
     @Volatile var radarList: List<JSONObject> = emptyList()
@@ -128,6 +136,102 @@ object NativeHomeEngine {
         return o
     }
 
+    /** AI 卡快照（照网页 aiDuoOf）：关→不显示；开着没歌→占位；有歌→当前轮播首 */
+    private fun aiDuoNative(): JSONObject {
+        val o = JSONObject()
+        if (!NativeAi.isOn()) {
+            o.put("show", false); o.put("title", "—"); o.put("sub", ""); o.put("cover", "")
+            return o
+        }
+        val song = aiSong
+        if (song == null) {
+            o.put("show", true); o.put("title", "—"); o.put("sub", ""); o.put("cover", "")
+            return o
+        }
+        o.put("show", true)
+        o.put("title", song.optString("name", "").ifEmpty { "—" })
+        o.put("sub", song.optString("artist", "").ifEmpty { song.optString("singername", "") }.ifEmpty { song.optString("singer", "") })
+        o.put("cover", AqData.songCoverHi(song).ifEmpty { AqData.songCover(song) })
+        return o
+    }
+
+    private fun paintAi(songs: List<JSONObject>) {
+        aiList = songs
+        aiSlides = songs.take(5)
+        val cur = aiSong
+        val keep = cur != null && aiSlides.any { AqData.keyOf(it) == AqData.keyOf(cur) }
+        if (!keep) {
+            aiSong = aiSlides.firstOrNull()
+            aiIdx = 0
+        } else {
+            aiIdx = aiSlides.indexOfFirst { AqData.keyOf(it) == AqData.keyOf(cur!!) }
+        }
+        aiPainted = true
+        startAiCarousel()
+        push()
+    }
+
+    private var aiCarouselRun = 0
+
+    private fun startAiCarousel() {
+        val my = ++aiCarouselRun
+        if (aiSlides.size < 2) return
+        mainHandler.postDelayed(object : Runnable {
+            override fun run() {
+                if (my != aiCarouselRun) return
+                if (aiSlides.size >= 2) {
+                    aiIdx = (aiIdx + 1) % aiSlides.size
+                    aiSong = aiSlides[aiIdx]
+                    push()
+                }
+                mainHandler.postDelayed(this, 4500)
+            }
+        }, 4500)
+    }
+
+    /** AI 卡装载：缓存先行；无缓存后台生成（头部 5 首先到先画） */
+    private fun loadAi() {
+        val gen = ++aiGen
+        if (!NativeAi.isOn()) {
+            aiList = emptyList(); aiSlides = emptyList(); aiSong = null; aiPainted = false
+            push()
+            return
+        }
+        if (!NativeAi.configured()) {
+            aiList = emptyList(); aiSlides = emptyList(); aiSong = null; aiPainted = true
+            push()
+            return
+        }
+        val plat = AqData.plat()
+        val cached = try { NativeAiRec.cacheGet(plat) } catch (_: Exception) { null }
+        if (cached != null) {
+            paintAi(cached)
+            NativeAiRec.pregenKick(plat)
+            return
+        }
+        NativeAi.io.execute {
+            try {
+                val full = NativeAiRec.generateDaily(false, plat) { _, prov ->
+                    if (gen == aiGen && AqData.plat() == plat) {
+                        MainActivity.instance?.runOnUiThread { paintAi(prov) }
+                    }
+                }
+                if (gen != aiGen || AqData.plat() != plat) return@execute
+                MainActivity.instance?.runOnUiThread { paintAi(full) }
+            } catch (e: Exception) {
+                if (gen != aiGen || AqData.plat() != plat) return@execute
+                val prev = try { NativeAiRec.prevGet(plat) } catch (_: Exception) { null }
+                MainActivity.instance?.runOnUiThread {
+                    if (prev != null) paintAi(prev) else {
+                        aiPainted = true
+                        push()
+                    }
+                }
+            }
+            NativeAiRec.pregenKick(plat)
+        }
+    }
+
     private fun homePlSrcOf(pl: JSONObject): String {
         val name = when (pl.optString("source", "")) {
             "qq" -> "QQ音乐"; "netease" -> "网易云"; "kuwo" -> "酷我"; "kugou" -> "酷狗"; "migu" -> "咪咕"
@@ -178,7 +282,7 @@ object NativeHomeEngine {
         val duo = JSONObject()
         duo.put("guess", duoDataOf(guessSong, guessPainted))
         duo.put("radar", duoDataOf(radarSong, radarPainted))
-        duo.put("ai", webAiDuo ?: JSONObject().put("show", false).put("title", "—").put("sub", "").put("cover", ""))
+        duo.put("ai", aiDuoNative())
         o.put("duo", duo)
         val rec = JSONArray()
         for (s in recList) {
@@ -573,6 +677,8 @@ object NativeHomeEngine {
             }
             push()
         }
+        // AI 智能推荐（3.104.0 原生生成）
+        loadAi()
         // 猜你喜欢
         io.execute {
             val list = try { AqData.fetchGuessLike(40) } catch (_: Exception) { emptyList() }
@@ -663,7 +769,14 @@ object NativeHomeEngine {
             "duo" -> {
                 when (a) {
                     "radar" -> radarSong?.let { playQueue(buildDuoQueue(it, radarPool, radarList), it) }
-                    "ai" -> return false // AI 卡播放仍归网页（队列在网页侧）
+                    "ai" -> {
+                        val cur = aiSong
+                        if (cur != null && aiList.isNotEmpty()) {
+                            playQueue(aiList, cur)
+                        } else {
+                            return false
+                        }
+                    }
                     else -> guessSong?.let { playQueue(buildDuoQueue(it, guessPool, guessList), it) }
                 }
             }

@@ -4,6 +4,7 @@ import android.content.Intent
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
+import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
@@ -16,8 +17,8 @@ import kotlin.math.roundToInt
  * 歌单搜索、歌手内页、专辑展开），快照形状与网页 buildSearch 一字
  * 不差，仍喂 NativeSearchStore.parse，UI 零改动。
  *
- * 接管条件：数据页在场（webDataMode）且 AI 搜索未激活（AI 搜索的
- * 触发判定与模型调用仍归网页，aiActive 时动作原样转发网页）。
+ * 接管条件：数据页在场（webDataMode）。3.104.0 起 AI 搜索也原生化
+ * （触发判定/提示词/挑版逐函数移植网页 runAiSearch 一系），不再转发。
  * 播放走脑子的既有通道（队列快照＋cmdPlayKey，与网页点播同路）；
  * 收藏/下载/歌单打开按完整歌曲对象回交网页的无下标入口执行——
  * 收藏存储仍由网页单写（存储本地化是下一批），liked 由网页推的
@@ -35,8 +36,11 @@ object NativeSearchEngine {
 
     fun owns(): Boolean {
         val act = MainActivity.instance ?: return false
-        return act.webDataMode && !NativeSearchStore.aiActive
+        return act.webDataMode
     }
+
+    /** AI 搜索模式（设置开关＋已配置）——快照 aiActive 的原生口径 */
+    fun aiActiveNow(): Boolean = NativeAi.searchOn() && NativeAi.configured()
 
     fun setFavKeys(json: String) {
         try {
@@ -58,6 +62,11 @@ object NativeSearchEngine {
     @Volatile private var seq = 0
     @Volatile private var busy = false
     @Volatile private var busyText = ""
+    // 3.104.0：AI 搜索结果态（照网页 searchCache.aiMode/aiMs/verMs）
+    @Volatile private var aiMode = false
+    @Volatile private var aiMs: Long? = null
+    @Volatile private var verMs: Long? = null
+    @Volatile private var aiNoHit = false
     private var cacheSong = listOf<JSONObject>()
     private var cacheSinger = listOf<JSONObject>()
     private var cacheAlbum = listOf<JSONObject>()
@@ -1666,8 +1675,8 @@ object NativeSearchEngine {
         val st = JSONObject()
         st.put("v", 1)
         st.put("tab", tab)
-        st.put("ph", "歌曲、歌手、专辑、歌单")
-        st.put("hdrTitle", "搜索")
+        st.put("ph", if (NativeAi.searchOn()) "歌曲、歌手、专辑，或一句话描述你想听的歌" else "歌曲、歌手、专辑、歌单")
+        st.put("hdrTitle", if (NativeAi.searchOn()) "AI搜索" else "搜索")
         if (chips.isEmpty()) chips = pickChipBatch()
         st.put("chips", JSONArray(chips))
         st.put("count", "")
@@ -1676,7 +1685,7 @@ object NativeSearchEngine {
         st.put("rows", JSONArray())
         st.put("singerPage", JSONObject.NULL)
         st.put("sheet", false)
-        st.put("aiActive", false)
+        st.put("aiActive", aiActiveNow())
         val sp = singerPage
         if (sp != null) {
             val sgs = JSONArray()
@@ -1701,6 +1710,8 @@ object NativeSearchEngine {
         if (busy) {
             st.put("emptyText", busyText)
             st.put("loading", true)
+        } else if (tab == "song" && aiNoHit) {
+            st.put("emptyText", "AI 没找到相关歌曲，换个说法试试")
         } else if (kw.isEmpty()) {
             st.put("emptyText", "搜索 " + platName() + " 曲库 · 歌曲、歌手、专辑、歌单")
         } else if (list.isEmpty()) {
@@ -1713,13 +1724,22 @@ object NativeSearchEngine {
                 "singer" -> platName() + " · 找到 " + list.size + " 位歌手"
                 "album" -> platName() + " · 找到 " + list.size + " 张专辑"
                 "playlist" -> platName() + " · 找到 " + list.size + " 个歌单"
-                else -> platName() + " · 找到 " + list.size + " 首歌曲"
+                else -> if (aiMode) {
+                    var c = "AI搜索 · 找到 " + list.size + " 首歌曲"
+                    val a = aiMs
+                    if (a != null) {
+                        c += " · AI " + String.format("%.1f", a / 1000.0) + "s"
+                        val v = verMs
+                        if (v != null) c += " · 验证 " + String.format("%.1f", v / 1000.0) + "s"
+                    }
+                    c
+                } else platName() + " · 找到 " + list.size + " 首歌曲"
             }
             st.put("count", count)
         }
         val rows = JSONArray()
         when (tab) {
-            "song" -> for (s in cacheSong) rows.put(songLite(s))
+            "song" -> if (!aiNoHit) for (s in cacheSong) rows.put(songLite(s))
             "singer" -> for (sg in cacheSinger) {
                 val sub = ArrayList<String>()
                 if (sg.optInt("songnum", 0) > 0) sub.add(sg.optInt("songnum", 0).toString() + " 首")
@@ -1806,6 +1826,8 @@ object NativeSearchEngine {
             return
         }
         val mySeq = ++seq
+        aiMode = false; aiNoHit = false; aiMs = null; verMs = null
+        val aiOnSongTab = (forceSong || tab == "song") && NativeAi.searchOn() && NativeAi.configured()
         busy = true
         busyText = "正在 " + platName() + " 搜索中..."
         singerPage = null
@@ -1878,9 +1900,154 @@ object NativeSearchEngine {
             } catch (_: Exception) {
             }
             if (mySeq != seq) return@execute
-            busy = false
-            push()
+            // 3.104.0：老搜索跑完才判定——有强匹配用老结果，无强匹配 AI 兜底（v11.192 规矩）
+            if (aiOnSongTab && !aiStrongMatch(myKw, cacheSong)) {
+                busy = true
+                busyText = "AI 正在为你找歌"
+                push()
+                runAiSearchNative(mySeq, myKw)
+            } else {
+                busy = false
+                push()
+            }
         }
+    }
+
+    // ---------------- AI 搜索（网页 runAiSearch/fetchAiSongs 移植） ----------------
+
+    /** 强匹配判定（网页 aiStrongMatch v11.192）：命中任一 → 用老搜索 */
+    private fun aiStrongMatch(kwIn: String, songs: List<JSONObject>): Boolean {
+        if (songs.isEmpty()) return false
+        val k = kwIn.replace(Regex("\\s+"), "")
+        if (k.length in 1..4) return true
+        val kl = k.lowercase()
+        for (s in songs.take(5)) {
+            val t = s.optString("name", "").replace(Regex("\\s+"), "").lowercase()
+            if (t.isNotEmpty() && t == kl) return true
+        }
+        if (Regex("哪些|什么|谁|多少|想听|推荐|合唱|合作|对唱|适合|描述|写过|吗").containsMatchIn(kwIn)) return false
+        if (kwIn.contains("的")) return false
+        return true
+    }
+
+    /** 数量解析（网页 parseAiCount）：明说数量才严格执行 */
+    private fun parseAiCount(kwIn: String): Pair<Int, Boolean> {
+        val m = Regex("(\\d+)\\s*首").find(kwIn)
+        if (m != null) {
+            val n = m.groupValues[1].toIntOrNull() ?: 0
+            return Pair(n.coerceIn(1, 30), true)
+        }
+        val mc = Regex("([零一二两三四五六七八九十]+)\\s*首").find(kwIn)
+        if (mc != null) {
+            val map = mapOf('零' to 0, '一' to 1, '二' to 2, '两' to 2, '三' to 3, '四' to 4, '五' to 5, '六' to 6, '七' to 7, '八' to 8, '九' to 9)
+            val str = mc.groupValues[1]
+            var n = 0
+            if (str == "十") n = 10
+            else if (str.contains("十")) {
+                val parts = str.split("十")
+                val tens = if (parts[0].isEmpty()) 1 else (map[parts[0][0]] ?: 0)
+                val ones = if (parts.size > 1 && parts[1].isNotEmpty()) (map[parts[1][0]] ?: 0) else 0
+                n = tens * 10 + ones
+            } else n = map[str[0]] ?: 0
+            if (n > 0) return Pair(minOf(30, n), true)
+        }
+        if (kwIn.contains("几首")) return Pair(5, true)
+        return Pair(15, false)
+    }
+
+    private fun runAiSearchNative(mySeq: Int, myKw: String) {
+        NativeAi.io.execute {
+            val r = fetchAiSongs(mySeq, myKw)
+            io.execute {
+                if (mySeq != seq) return@execute
+                busy = false
+                if (r != null) {
+                    synchronized(this) { cacheSong = r.first }
+                    aiMode = true
+                    aiMs = r.second
+                    verMs = r.third
+                    tab = "song"
+                } else {
+                    aiNoHit = true
+                }
+                push()
+            }
+        }
+    }
+
+    /** 返回 (歌曲, AI耗时ms, 验证耗时ms)；照网页 fetchAiSongs：内部全吞，
+     *  一切失败（传输/格式/无结果）都返回 null（页面显示「AI 没找到」） */
+    private fun fetchAiSongs(mySeq: Int, kwIn: String): Triple<List<JSONObject>, Long, Long>? {
+      try {
+        val (wantN, explicit) = parseAiCount(kwIn)
+        val countRule = if (explicit) "最后JSON数组里严格" + wantN + "首。" else "最后JSON数组有几首列几首。"
+        val prompt = "用户在音乐 App 里想找这样的歌：「" + kwIn + "」。请列出符合的歌曲，每首用一句话说明理由：" +
+            "问事实（谁作曲、谁演唱、哪张专辑）的，理由必须写出可核实的依据，依据不足的直接删掉；" +
+            "求推荐（好听的、适合…的），理由写推荐点（曲风、传唱度、贴合度）。" +
+            "题中指定的歌手、作曲者等条件，每首必须严格符合。" +
+            "然后在最后用一个JSON数组列出。" + countRule +
+            "绝不编造歌名或歌手；事实存疑的宁可少列，不要列错。" +
+            "格式：[{\"name\":\"歌名\",\"artist\":\"歌手\"},...]。除理由和最后的JSON数组外，不要返回其他内容。"
+        val capN = if (explicit) wantN else 30
+        val maxTok = maxOf(600, capN * 80)
+        val t0 = System.currentTimeMillis()
+        val msgs = JSONArray().put(JSONObject().put("role", "user").put("content", prompt))
+        val text = NativeAi.chat(msgs, maxTok)
+        val aiMsL = System.currentTimeMillis() - t0
+        if (mySeq != seq) return null
+        val list = NativeAiRec.parseAiJson(text).filter { it.optString("name", "").isNotEmpty() }.take(capN)
+        if (mySeq != seq) return null
+        val t1 = System.currentTimeMillis()
+        val songs = resolveSongsAi(list)
+        val verMsL = System.currentTimeMillis() - t1
+        if (mySeq != seq) return null
+        return if (songs.isNotEmpty()) Triple(songs, aiMsL, verMsL) else null
+      } catch (e: Exception) {
+        return null
+      }
+    }
+
+    /** AI 名单逐首落实（网页 resolveSongs preferClean=true）：6 并发、保序、按 key 去重 */
+    private fun resolveSongsAi(list: List<JSONObject>): List<JSONObject> {
+        val items = list.take(40)
+        val slots = arrayOfNulls<JSONObject>(items.size)
+        val idx = java.util.concurrent.atomic.AtomicInteger(0)
+        val workers = (0 until 6).map {
+            io.submit(Callable {
+                while (true) {
+                    val i = idx.getAndIncrement()
+                    if (i >= items.size) break
+                    val item = items[i]
+                    try {
+                        val kwS = item.optString("name", "") + " " + item.optString("artist", "")
+                        val results = searchSongs(kwS)
+                        val hit = NativeAiRec.pickAiBestMatch(results, item.optString("name", ""), item.optString("artist", ""))
+                        if (hit != null) {
+                            hit.put("aiName", item.optString("name", ""))
+                            val ar = item.optString("artist", "")
+                            if (ar.isNotEmpty()) hit.put("aiArtist", ar)
+                            slots[i] = hit
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+            })
+        }
+        for (w in workers) try {
+            w.get(120, TimeUnit.SECONDS)
+        } catch (_: Exception) {
+        }
+        val out = ArrayList<JSONObject>()
+        val seen = HashSet<String>()
+        for (sg in slots) {
+            if (sg == null) continue
+            val k = AqData.keyOf(sg)
+            if (k.isNotEmpty() && !seen.contains(k)) {
+                seen.add(k)
+                out.add(sg)
+            }
+        }
+        return out
     }
 
     fun onPlatformChanged() {
