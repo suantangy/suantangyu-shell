@@ -1405,7 +1405,21 @@ class MainActivity : AppCompatActivity() {
                 if (arr != null) {
                     for (i in 0 until arr.length()) {
                         val l = arr.optJSONObject(i) ?: continue
-                        list.add(PlayerLine(l.optLong("t"), l.optString("x"), l.optString("tr")))
+                        // 3.95.0：逐字帧（网页 1_218 起带 w:[起,止,字]，
+                        // 网页 parseLrc+attachKtvWords 保证每字有起止）
+                        val wa = l.optJSONArray("w")
+                        val wl = ArrayList<PlayerWord>()
+                        if (wa != null) {
+                            for (j in 0 until wa.length()) {
+                                val t3 = wa.optJSONArray(j) ?: continue
+                                val wx = t3.optString(2)
+                                if (wx.isEmpty()) continue
+                                wl.add(PlayerWord(t3.optLong(0), t3.optLong(1), wx))
+                            }
+                        }
+                        list.add(
+                            PlayerLine(l.optLong("t"), l.optString("x"), l.optString("tr"), wl)
+                        )
                     }
                 }
                 NativePlayerStore.lyrics = list

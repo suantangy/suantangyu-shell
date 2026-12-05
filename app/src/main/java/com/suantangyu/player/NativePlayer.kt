@@ -114,10 +114,18 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-data class PlayerLine(val t: Long, val x: String, val tr: String = "")
+data class PlayerWord(val t: Long, val e: Long, val x: String)
+
+data class PlayerLine(
+    val t: Long, val x: String, val tr: String = "",
+    val w: List<PlayerWord> = emptyList()
+)
 
 object NativePlayerStore {
     var visible by mutableStateOf(false)
@@ -209,6 +217,122 @@ private fun SvgIconStroke(pathData: String, size: Dp, color: Color, strokeDp: Dp
     }
 }
 
+// 3.95.0 跟唱逐字（照网页 buildWordFrames/applyKtvWordMasks 语义）：
+// 每字按 [t,e] 算进度、ease-out 1-(1-p)^1.35；≥0.998 已唱（亮色），
+// 0.002~0.998 当前字（亮色横扫：同文覆层只亮当前字、按字形路径∩
+// 进度竖线裁切，等效网页 --w-prog 渐变）；其余暗色（网页 --ly-dim：
+// 亮字页 base×0.34、暗字页 base×0.30）
+@Composable
+private fun KtvWordsText(
+    line: PlayerLine, posMs: Long, sizeSp: Float, lyOn: Color, dim: Color
+) {
+    val words = line.w
+    val progs = FloatArray(words.size)
+    var cur = -1
+    for (i in words.indices) {
+        val w = words[i]
+        val dur = (w.e - w.t).coerceAtLeast(1L)
+        val raw = ((posMs - w.t).toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+        val p = when {
+            raw <= 0f -> 0f
+            raw >= 1f -> 1f
+            else -> 1f - (1f - raw).pow(1.35f)
+        }
+        progs[i] = p
+        if (p > 0.002f && p < 0.998f && cur < 0) cur = i
+    }
+    val style = androidx.compose.ui.text.TextStyle(
+        fontSize = sizeSp.sp,
+        fontWeight = FontWeight.ExtraBold,
+        letterSpacing = (-0.03f * sizeSp).sp,
+        lineHeight = (sizeSp * 1.4f).sp,
+        textAlign = TextAlign.Center
+    )
+    val baseAnn = androidx.compose.ui.text.AnnotatedString.Builder().apply {
+        words.forEachIndexed { i, w ->
+            pushStyle(
+                androidx.compose.ui.text.SpanStyle(
+                    color = if (progs[i] >= 0.998f) lyOn else dim
+                )
+            )
+            append(w.x)
+            pop()
+        }
+    }.toAnnotatedString()
+    var layout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+    Box(Modifier.fillMaxWidth()) {
+        Text(
+            baseAnn, style = style, modifier = Modifier.fillMaxWidth(),
+            onTextLayout = { layout = it }
+        )
+        val lr = layout
+        if (cur >= 0 && lr != null) {
+            var start = 0
+            for (i in 0 until cur) start += words[i].x.length
+            val end = start + words[cur].x.length
+            val path = lr.getPathForRange(start, end)
+            val firstBox = lr.getBoundingBox(start)
+            val lastBox = lr.getBoundingBox(end - 1)
+            val sweepX = firstBox.left + progs[cur] * (lastBox.right - firstBox.left)
+            val overAnn = androidx.compose.ui.text.AnnotatedString.Builder().apply {
+                words.forEachIndexed { i, w ->
+                    pushStyle(
+                        androidx.compose.ui.text.SpanStyle(
+                            color = if (i == cur) lyOn else Color.Transparent
+                        )
+                    )
+                    append(w.x)
+                    pop()
+                }
+            }.toAnnotatedString()
+            Text(
+                overAnn, style = style,
+                modifier = Modifier.fillMaxWidth().drawWithContent {
+                    val cds = this
+                    clipPath(path) {
+                        clipRect(right = sweepX) { with(cds) { drawContent() } }
+                    }
+                }
+            )
+        }
+    }
+}
+
+// 3.95.0 跟唱整句渐变兜底（无逐字帧时，照网页 .ly.on 的 --ly-prog
+// 渐变：亮色 0→prog-6%、prog 处混色 60/40、prog+10% 转暗）
+@Composable
+private fun KtvSweepText(
+    line: PlayerLine, nextT: Long, posMs: Long, sizeSp: Float,
+    lyOn: Color, dim: Color
+) {
+    val span = (nextT - line.t).coerceAtLeast(1L)
+    val prog = ((posMs - line.t).toFloat() / span.toFloat()).coerceIn(0f, 1f)
+    var wPx by remember { mutableStateOf(0f) }
+    val brush = if (wPx > 0f) Brush.linearGradient(
+        colorStops = arrayOf(
+            0f to lyOn,
+            maxOf(0f, prog - 0.06f) to lyOn,
+            prog to androidx.compose.ui.graphics.lerp(lyOn, dim, 0.4f),
+            minOf(1f, prog + 0.10f) to dim,
+            1f to dim
+        ),
+        start = Offset(0f, 0f), end = Offset(wPx, 0f)
+    ) else androidx.compose.ui.graphics.SolidColor(dim)
+    Text(
+        line.x,
+        style = androidx.compose.ui.text.TextStyle(
+            brush = brush,
+            fontSize = sizeSp.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = (-0.03f * sizeSp).sp,
+            lineHeight = (sizeSp * 1.4f).sp,
+            textAlign = TextAlign.Center
+        ),
+        modifier = Modifier.fillMaxWidth(),
+        onTextLayout = { wPx = it.size.width.toFloat() }
+    )
+}
+
 // 播放页歌词行(3.84.24 照网页 .ly 三档复刻):当前 22px/800、相邻
 // 15px、远行 14px;远行带 0.5px 模糊与 0.94 缩放、相邻 0.97;字号用
 // 网页同款弹簧曲线 .28s 涨落、颜色 .25s 过渡;长行换行不截断;
@@ -224,7 +348,10 @@ private fun SvgIconStroke(pathData: String, size: Dp, color: Color, strokeDp: Dp
 @Composable
 private fun PlayerLyricLine(
     line: PlayerLine, tier: Int, lyOn: Color, base: Color,
-    darkUi: Boolean, showTr: Boolean, onClick: () -> Unit
+    darkUi: Boolean, showTr: Boolean, onClick: () -> Unit,
+    ktvOn: Boolean = false,
+    ktvPos: androidx.compose.runtime.State<Long>? = null,
+    nextT: Long = 0L
 ) {
     val targetSize = when (tier) { 2 -> 22f; 1 -> 15f; else -> 14f }
     val animSize by animateFloatAsState(
@@ -253,16 +380,28 @@ private fun PlayerLyricLine(
             .then(if (tier == 0) Modifier.blur(0.5.dp) else Modifier),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(
-            line.x,
-            color = animColor,
-            fontSize = animSize.sp,
-            fontWeight = if (tier == 2) FontWeight.ExtraBold else FontWeight.Medium,
-            // 网页：高亮行 .ly.on 专项 -0.03em、其余行全局 -0.01em
-            letterSpacing = if (tier == 2) (-0.03f * animSize).sp else (-0.01f * animSize).sp,
-            lineHeight = (animSize * 1.4f).sp,
-            textAlign = TextAlign.Center
-        )
+        if (tier == 2 && ktvOn && line.w.isNotEmpty()) {
+            KtvWordsText(
+                line, ktvPos?.value ?: line.t, animSize, lyOn,
+                base.copy(alpha = if (darkUi) 0.34f else 0.30f)
+            )
+        } else if (tier == 2 && ktvOn) {
+            KtvSweepText(
+                line, nextT, ktvPos?.value ?: line.t, animSize, lyOn,
+                base.copy(alpha = if (darkUi) 0.34f else 0.30f)
+            )
+        } else {
+            Text(
+                line.x,
+                color = animColor,
+                fontSize = animSize.sp,
+                fontWeight = if (tier == 2) FontWeight.ExtraBold else FontWeight.Medium,
+                // 网页：高亮行 .ly.on 专项 -0.03em、其余行全局 -0.01em
+                letterSpacing = if (tier == 2) (-0.03f * animSize).sp else (-0.01f * animSize).sp,
+                lineHeight = (animSize * 1.4f).sp,
+                textAlign = TextAlign.Center
+            )
+        }
         if (showTr && line.tr.isNotEmpty()) {
             Text(
                 line.tr,
@@ -889,6 +1028,20 @@ fun NativePlayerRoot(
             delay(200)
         }
     }
+    // 3.95.0 跟唱逐字驱动：开跟唱时逐帧刷新位置；State 只喂
+    // PlayerLyricLine 的当前行（tier==2 才读），订阅范围限于一行
+    val ktvPosState = remember { mutableStateOf(st.livePosMs()) }
+    LaunchedEffect(st.ktvOn) {
+        if (!st.ktvOn) return@LaunchedEffect
+        while (true) {
+            if (st.playing) {
+                withFrameMillis { ktvPosState.value = st.livePosMs() }
+            } else {
+                ktvPosState.value = st.livePosMs()
+                delay(250)
+            }
+        }
+    }
     val shownPos = if (seeking) seekPos else dispPos
     // 星轨/心跳波动画(网页同参数):播放起浪——波幅以 6.5/s 平滑趋 2.4,
     // 相位 2π/4.5s 推进;暂停收成直线后停帧
@@ -1331,7 +1484,10 @@ fun NativePlayerRoot(
                                 else -> 0
                             },
                             lyOn = lyOn, base = wht, darkUi = darkUi, showTr = st.transOn,
-                            onClick = { onSeek(line.t) }
+                            onClick = { onSeek(line.t) },
+                            ktvOn = st.ktvOn,
+                            ktvPos = ktvPosState,
+                            nextT = lines.getOrNull(i + 1)?.t ?: (line.t + 2500)
                         )
                     }
                 }
