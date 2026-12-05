@@ -302,6 +302,9 @@ class MainActivity : AppCompatActivity() {
         insetsController.isAppearanceLightStatusBars = true
         insetsController.isAppearanceLightNavigationBars = true
 
+        // 3.99.0：主页数据本地化引擎开机装载（数据页在场才推送）
+        try { NativeHomeEngine.boot(this) } catch (_: Exception) {}
+
         webView = WebView(this)
         // 3.75.0：向 WebToApp 壳看齐——不设显现门，WebView 从头可见、边下边画。
         // 3.78.0：删掉 3.75 的 #F3F3F6 底色预刷——它让空屏阶段多出一段实灰，
@@ -1401,6 +1404,8 @@ class MainActivity : AppCompatActivity() {
 
     /** 3.86.0：原生主页点击回线——转发给网页隐藏 DOM 的真实 click */
     fun homeAction(act: String, arg: String) {
+        // 3.99.0：主页数据本地化接管时先问原生引擎，未接管的动作回交网页
+        if (try { NativeHomeEngine.action(act, arg) } catch (_: Exception) { false }) return
         runJsOnPage("window.__aqHomeAction&&window.__aqHomeAction('$act','$arg')")
     }
 

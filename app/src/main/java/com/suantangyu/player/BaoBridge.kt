@@ -309,6 +309,8 @@ class BaoBridge(private val activity: MainActivity) {
     /** 音源配置（JSON：{quality, autoDowngrade, sources:[{id,name,type,url,script,platforms,jsUrl,fromFile}]}） */
     @JavascriptInterface
     fun postSourcesConfig(json: String) {
+        // 3.99.0：同步存一份给主页引擎算 plat 菜单的每站源数
+        try { NativeSrcCfg.update(json) } catch (_: Exception) {}
         val intent = Intent(activity, KeepAliveService::class.java).apply {
             action = KeepAliveService.ACTION_SOURCES_CONFIG
             putExtra("json", json)
@@ -484,7 +486,30 @@ class BaoBridge(private val activity: MainActivity) {
     /** 3.86.0：网页推主页快照（1_184 __aqHomePush 发起） */
     @JavascriptInterface
     fun postHomeState(json: String) {
+        // 3.99.0：主页数据本地化接管时只收割 plat/dark/duo.ai，其余丢弃
+        if (NativeHomeEngine.owns()) {
+            harvestHome(json)
+            return
+        }
         activity.onHomeState(json)
+    }
+
+    /** 3.99.0：网页主页推送收割——切站（plat）、主题（dark）与 AI 推荐
+     * 卡（duo.ai）仍归网页，其余字段由 NativeHomeEngine 推送 */
+    fun harvestHome(json: String) {
+        try {
+            val o = org.json.JSONObject(json)
+            NativeHomeEngine.webDark = o.optBoolean("dark", false)
+            val ai = o.optJSONObject("duo")?.optJSONObject("ai")
+            if (ai != null) NativeHomeEngine.webAiDuo = ai
+            val p = o.optString("plat", "")
+            if (p.isNotEmpty() && p != NativeHomeStore.plat) {
+                NativeHomeStore.plat = p
+                try { NativeSearchEngine.onPlatformChanged() } catch (_: Exception) {}
+                try { NativeHomeEngine.onPlatformChanged() } catch (_: Exception) {}
+            }
+        } catch (_: Exception) {
+        }
     }
 
     /** 1_192/3.87.0: shell draws the detail page natively; the page
@@ -525,6 +550,18 @@ class BaoBridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun postFavKeys(json: String) {
         NativeSearchEngine.setFavKeys(json)
+        // 3.99.0：主页热门行 fav 态同源更新
+        try {
+            val a = org.json.JSONArray(json)
+            val set = HashSet<String>()
+            for (i in 0 until a.length()) {
+                val v = a.optString(i, "")
+                if (v.isNotEmpty()) set.add(v)
+            }
+            AqData.favKeys = set
+            NativeHomeEngine.push()
+        } catch (_: Exception) {
+        }
     }
 
     /** 1_205/3.91.0: shell draws the library page natively */
