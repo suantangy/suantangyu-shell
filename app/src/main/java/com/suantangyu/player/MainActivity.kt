@@ -1298,6 +1298,11 @@ class MainActivity : AppCompatActivity() {
 
     /** 3.92.0：设置页点击回线到网页 __aqSetAction */
     private fun setAction(act: String, a: String, b: String) {
+        // 3.103.0：音源测试原生化——数据模式下壳自己测，不转发页面
+        if (act == "src" && b == "test" && webDataMode) {
+            val idx = a.toIntOrNull() ?: -1
+            if (idx >= 0 && NativeSrcTest.start(idx)) return
+        }
         if (act == "srcAddLocal") {
             try {
                 pickScriptFile()

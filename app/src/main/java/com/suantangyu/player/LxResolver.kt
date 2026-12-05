@@ -1121,6 +1121,21 @@ object ScriptSeg {
 
     private val lock = Any()
 
+    /** 3.103.0：静默解析（音源测试专用）——测试解析不许在脚本日志里
+     * 留段（与网页测试的丢弃桶同一规矩）。按线程计数，嵌套安全。 */
+    private val silentTl = ThreadLocal<Int>()
+
+    fun silentEnter() {
+        silentTl.set((silentTl.get() ?: 0) + 1)
+    }
+
+    fun silentExit() {
+        val v = (silentTl.get() ?: 1) - 1
+        if (v <= 0) silentTl.remove() else silentTl.set(v)
+    }
+
+    private fun isSilent(): Boolean = (silentTl.get() ?: 0) > 0
+
     /** 正在解析的段，按解析线程分开记（补仓 resolveExec 与换源/起播
      * swapExec 可能同刻各开一段，段头段尾按线程配对不错位） */
     private val openSegs = LinkedHashMap<Long, Seg>()
@@ -1148,6 +1163,7 @@ object ScriptSeg {
     }
 
     fun begin(song: JSONObject) {
+        if (isSilent()) return
         synchronized(lock) {
             val seg = Seg(LxResolver.keyOfJson(song))
             val name = song.optString("name")
@@ -1210,6 +1226,7 @@ object ScriptSeg {
     }
 
     fun end(url: String?, srcName: String = "", tier: String = "", viaQq: Boolean = false) {
+        if (isSilent()) return
         synchronized(lock) {
             val seg = openSegs.remove(Thread.currentThread().id) ?: return
             if (url != null) {

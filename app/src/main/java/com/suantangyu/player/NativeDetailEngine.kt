@@ -480,7 +480,9 @@ object NativeDetailEngine {
                 if (!open) return false
                 val i = arg.toIntOrNull() ?: 0
                 val sg = dSongs.getOrNull(i) ?: return true
-                runJs("window.__aqDownloadSong&&window.__aqDownloadSong('" + escJs(sg.toString()) + "')")
+                if (!NativeDownloads.download(sg.toString())) {
+                    runJs("window.__aqDownloadSong&&window.__aqDownloadSong('" + escJs(sg.toString()) + "')")
+                }
                 return true
             }
             "like" -> {
@@ -518,7 +520,9 @@ object NativeDetailEngine {
                                 runJs("window.__aqToggleFavSong&&window.__aqToggleFavSong('" + escJs(sg.toString()) + "')")
                             },
                             onDownload = {
-                                runJs("window.__aqDownloadSong&&window.__aqDownloadSong('" + escJs(sg.toString()) + "')")
+                                if (!NativeDownloads.download(sg.toString())) {
+                                    runJs("window.__aqDownloadSong&&window.__aqDownloadSong('" + escJs(sg.toString()) + "')")
+                                }
                             }
                         )
                     } catch (_: Exception) {

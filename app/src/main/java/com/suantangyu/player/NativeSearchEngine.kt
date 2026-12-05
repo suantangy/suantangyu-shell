@@ -2090,7 +2090,9 @@ object NativeSearchEngine {
             "download" -> {
                 val idx = a.toIntOrNull() ?: return true
                 val s = singerPage?.songs?.getOrNull(idx) ?: cacheSong.getOrNull(idx) ?: return true
-                runJs("window.__aqDownloadSong&&window.__aqDownloadSong('" + escJs(s.toString()) + "')")
+                if (!NativeDownloads.download(s.toString())) {
+                    runJs("window.__aqDownloadSong&&window.__aqDownloadSong('" + escJs(s.toString()) + "')")
+                }
             }
             "albumHead" -> {
                 val idx = a.toIntOrNull() ?: return true

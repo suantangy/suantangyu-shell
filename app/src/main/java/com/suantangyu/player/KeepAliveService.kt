@@ -356,6 +356,52 @@ class KeepAliveService : Service() {
             " 源 " + configSources.size + " 出错 " + e
     }
 
+    // —— 3.103.0：LX 残余原生化——音源测试与下载取址借脑子的引擎/配置 ——
+
+    /** 测试/下载用的源配置快照（下标与设置页一致） */
+    fun srcCfgAt(idx: Int): LxResolver.SrcCfg? = configSources.getOrNull(idx)
+
+    fun srcCfgCount(): Int = configSources.size
+
+    /** 单源单档解析（音源测试）：不降档、不吃冷却、不留脚本日志段。
+     *  必须在工作线程调用（脚本调用最长等 30 秒）。 */
+    fun srcTestResolve(song: JSONObject, srcIdx: Int, quality: String): String? {
+        val cfg = configSources.getOrNull(srcIdx) ?: return null
+        ScriptSeg.silentEnter()
+        return try {
+            LxResolver.resolveProv(
+                song, listOf(cfg), quality, false, lxEngine(),
+                budgetMs = 25000L, ignoreCooling = true
+            ) { }?.url
+        } catch (_: Exception) {
+            null
+        } finally {
+            ScriptSeg.silentExit()
+        }
+    }
+
+    /** 下载取址（照网页 resolveForDownload）：走整条解析链拿当前设置
+     *  音质；想要无损而首链给的不是 flac 时再问一遍。返回
+     *  (url, degraded=想要无损但最终不是 flac)。必须在工作线程调用。 */
+    fun resolveForDownloadNative(song: JSONObject): Pair<String, Boolean>? {
+        val want = configQuality.ifEmpty { "flac" }
+        val losslessWant = want == "master" || want == "hires" || want == "flac24bit" || want == "flac"
+        fun isLl(u: String) = u.contains("flac", ignoreCase = true)
+        val p1 = try {
+            LxResolver.resolveProv(song, configSources, want, configAutoDown, lxEngine()) { }
+        } catch (_: Exception) {
+            null
+        } ?: return null
+        if (!losslessWant || isLl(p1.url)) return Pair(p1.url, false)
+        val p2 = try {
+            LxResolver.resolveProv(song, configSources, want, configAutoDown, lxEngine()) { }
+        } catch (_: Exception) {
+            null
+        }
+        if (p2 != null && isLl(p2.url)) return Pair(p2.url, false)
+        return Pair(p1.url, true)
+    }
+
     private fun lxEngine(): LxEngine {
         var e = engine
         if (e == null) {
@@ -3879,7 +3925,10 @@ class KeepAliveService : Service() {
         val desc = if (di >= 0) brainQueue[di] else null
         if (desc == null) {
             engineLog("引擎：脑起播无档案 " + key.substringAfter("|"))
-            pushSync(JSONObject().put("t", "startfailed").put("key", keyIn))
+            // 3.103.0：数据模式下不再回推 startfailed（页面老路自救退役）
+            if (MainActivity.instance?.webDataMode != true) {
+                pushSync(JSONObject().put("t", "startfailed").put("key", keyIn))
+            }
             return
         }
         if (key == brainCurrentKey() && nativeActive) {
@@ -3902,7 +3951,7 @@ class KeepAliveService : Service() {
         // 3.12.1：点播终点失败——这首虽没播成，但它就是用户点的「当前」，
         // 段照样落盘，不然「为什么点不播」在脚本日志里查无此歌
         if (k.isNotEmpty()) ScriptSeg.flushFor(k)
-        if (k.isNotEmpty()) {
+        if (k.isNotEmpty() && MainActivity.instance?.webDataMode != true) {
             pushSync(JSONObject().put("t", "startfailed").put("key", k))
         }
     }

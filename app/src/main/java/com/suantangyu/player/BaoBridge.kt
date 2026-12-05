@@ -535,6 +535,10 @@ class BaoBridge(private val activity: MainActivity) {
     fun hasNativeLyrics(): Boolean = NativeLyricsEngine.owns()
 
     // 3.102.0：存储接管——页面开机同步拉取、写入同步回推
+    /** 3.103.0：下载取址原生化——页面 download() 先问壳，壳接管则页面只记账 */
+    @JavascriptInterface
+    fun nativeDownload(json: String): Boolean = NativeDownloads.download(json)
+
     @JavascriptInterface
     fun hasNativeStorage(): Boolean = true
 

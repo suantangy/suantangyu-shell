@@ -693,7 +693,9 @@ object NativeHomeEngine {
                 runJs("window.__aqToggleFavSong&&window.__aqToggleFavSong('" + escJs(it.toString()) + "')")
             }
             "hotDownload" -> hotWin.getOrNull(idx)?.let {
-                runJs("window.__aqDownloadSong&&window.__aqDownloadSong('" + escJs(it.toString()) + "')")
+                if (!NativeDownloads.download(it.toString())) {
+                    runJs("window.__aqDownloadSong&&window.__aqDownloadSong('" + escJs(it.toString()) + "')")
+                }
             }
             "hotRefresh" -> refreshHotWindow()
             "rankRefresh" -> {
