@@ -1008,6 +1008,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** 3.108.3：原生搜索引擎推送落点（原 onSearchState 的壳侧职责：
+     * 快照落盘后同步搜索视图显隐——进页 kick 的推送是异步落盘，
+     * goPageNative 里紧跟的 sync 跑在它之前，必须由推送自己补） */
+    fun onNativeSearchPush() {
+        runOnUiThread { syncSearchView() }
+    }
+
     /** 3.108.2：原生详情引擎推送落点（原 onDetailState 的壳侧职责） */
     fun onNativeDetailPush() {
         runOnUiThread {

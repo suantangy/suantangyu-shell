@@ -1810,6 +1810,7 @@ object NativeSearchEngine {
         mainHandler.post {
             NativeSearchStore.received = true
             NativeSearchStore.parse(json)
+            try { MainActivity.instance?.onNativeSearchPush() } catch (_: Exception) {}
         }
     }
 
