@@ -135,7 +135,7 @@ object NativeDetailStore {
     private var appliedOpen = false
 
     fun blurActive(): Boolean =
-        rootShown && detailLayer != null && Build.VERSION.SDK_INT >= 31
+        rootShown && NativeDockStore.hazeState != null && Build.VERSION.SDK_INT >= 31
 
     fun parse(json: String) {
         try {
@@ -531,8 +531,10 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                         }
                     }
                 .drawWithContent {
-                    val frame = recordFrame
-                    if (frame >= 0) {
+                    // 单树试点第二轮：底条只在歌曲操作卡打开时录
+                    // （操作卡在详情页上打开时的玻璃底），滚动逐帧录
+                    // 退役——Dock 玻璃改走 Haze 同树采样
+                    if (NativeSongSheetStore.visible) {
                         try {
                             val cds = this
                             val strip = 240.dp.toPx()

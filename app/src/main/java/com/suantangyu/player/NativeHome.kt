@@ -210,7 +210,7 @@ object NativeHomeStore {
             rectWidthPx > 0 && rectHeightPx > 0
 
     fun blurActive(): Boolean =
-        visibleNow() && homeLayer != null && Build.VERSION.SDK_INT >= 31
+        visibleNow() && NativeDockStore.hazeState != null && Build.VERSION.SDK_INT >= 31
 
     /**
      * 3.97.0：数据页快照的 rect/titleRect/platRect 恒为 0（无布局可量）。
@@ -598,12 +598,12 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
             Modifier
                 .fillMaxSize()
                 .drawWithContent {
-                    // 3.86.58：每帧都录（读 recordFrame 订阅滚动帧）；
-                    // 图层半尺寸——以全视图宽高之半 record、内容
-                    // scale 0.5 录入（Dock 侧 scale 2 画回），录制与
-                    // 模糊开销降到约 1/4；仍只录底部 240dp 条
-                    val frame = recordFrame
-                    if (vis && frame >= 0) {
+                    // 单树试点第二轮：底部 240dp 条改为只在歌曲操作卡
+                    // 打开时录（给操作卡当玻璃底，照总盖层 underLayer 的
+                    // 成例：只在卡可见时录）——3.86.58 的滚动逐帧录整条
+                    // 退役，Dock 玻璃改走 Haze 同树采样、不再吃这张图，
+                    // 滚动帧从此零录图。图层仍半尺寸（操作卡侧 scale 2 画回）
+                    if (vis && NativeSongSheetStore.visible) {
                         try {
                             val cds = this
                             val strip = 240.dp.toPx()

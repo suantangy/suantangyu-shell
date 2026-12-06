@@ -176,7 +176,7 @@ object NativeSetStore {
     // 让位时 rootShown=false，本判定同为假、回退行为不变
     fun blurActive(): Boolean =
         received && NativeDockStore.page == "set" && rootShown &&
-            setLayer != null && Build.VERSION.SDK_INT >= 31
+            NativeDockStore.hazeState != null && Build.VERSION.SDK_INT >= 31
 
     fun topBlurActive(): Boolean =
         active() && setLayerTop != null && Build.VERSION.SDK_INT >= 31
@@ -957,9 +957,10 @@ fun NativeSetRoot(onAction: (String, String, String) -> Unit) {
         Box(
             Modifier.fillMaxSize()
                 .drawWithContent {
-                    val frame = recordFrame
-                    if (st.active() && frame >= 0 && frame != lastRecordedFrame) {
-                        lastRecordedFrame = frame
+                    // 单树试点第二轮：底条只在歌曲操作卡打开时录
+                    // （操作卡玻璃底），滚动逐帧录退役——Dock 玻璃改走
+                    // Haze 同树采样，理由见主页同处注释
+                    if (st.active() && NativeSongSheetStore.visible) {
                         try {
                             val cds = this
                             val strip = 240.dp.toPx()

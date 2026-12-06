@@ -1,9 +1,14 @@
 package com.suantangyu.player
 
 // 单树试点（路线一，cheng 2026-12-07 批准）：四个页签页＋标题行＋详情页＋Dock
-// 同处一棵 Compose 树（同一个 ComposeView），Dock 玻璃的录图与切片在树内
-// 完成，不再跨视图传 GraphicsLayer——录图税与拼窗税的来源就是跨视图。
-// 播放页/队列/歌曲卡/设置弹窗仍留在总盖层视图（旧宿主），本文件不碰。
+// 同处一棵 Compose 树（同一个 ComposeView）。播放页/队列/歌曲卡/设置弹窗
+// 仍留在总盖层视图（旧宿主），本文件不碰。
+//
+// 第二轮（3.108.42）：Dock 玻璃改走 Haze 同树采样——内容区挂 hazeSource、
+// Dock 侧 hazeChild 直接采样身后内容，没有录图环节（第一轮只搬了树、
+// 录图机制没换，cheng 裁定不够；实验室 3.108.39/40 已验此路满帧）。
+// 旧共用录图 glassLayer 保留，仅供歌曲操作卡的玻璃底（各页只在操作卡
+// 打开时才录底条，滚动逐帧录已退役）。
 //
 // 槽位显隐沿用旧独立视图的 INVISIBLE 语义：alpha 0＋吞触摸，组合不销毁，
 // 滚动/输入状态不丢。显隐判定仍由 MainActivity 的 sync* 函数计算后写进
@@ -32,6 +37,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.zIndex
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 
 @Composable
 fun ShellRoot(
@@ -47,10 +54,16 @@ fun ShellRoot(
     onDockQueue: () -> Unit,
     onGlassPublished: () -> Unit,
 ) {
+    val hazeState = remember { HazeState() }
+    SideEffect {
+        if (NativeDockStore.hazeState !== hazeState) {
+            NativeDockStore.hazeState = hazeState
+        }
+    }
     Box(Modifier.fillMaxSize()) {
-        // Dock 玻璃共用录图（自总盖层迁入，配方不变：BlurEffect 75
-        // Clamp＋饱和 1.85）——四个页签页往这一张里录各自的底部条，
-        // Dock 在同一棵树里切它
+        // 歌曲操作卡玻璃底的共用录图（配方不变：BlurEffect 75 Clamp＋
+        // 饱和 1.85）——自第二轮起 Dock 不再吃这张图，只有操作卡用；
+        // 各页也只在操作卡打开时才往里录底条
         val glassLayer = rememberGraphicsLayer()
         var glassFxSet by remember { mutableStateOf(false) }
         SideEffect {
@@ -76,50 +89,52 @@ fun ShellRoot(
                 } catch (_: Exception) {
                 }
             }
-            // 首次发布后催各页补录（页面先于此处组合时首录会落空）
             if (firstPub) onGlassPublished()
         }
 
-        ShellSlot(shown = NativeHomeStore.slotShown) {
-            // 主页槽位几何照旧视图的 LayoutParams：跟快照 rect 走，
-            // 高截到窗口底（3.86.11：底边出屏会把视口垫到屏外）
-            val hst = NativeHomeStore
-            val density = LocalDensity.current
-            val parentH = LocalContext.current.resources.displayMetrics.heightPixels
-            val targetH = minOf(
-                hst.rectHeightPx,
-                (parentH - hst.rectTopPx).coerceAtLeast(0)
-            )
-            Box(
-                Modifier
-                    .offset { IntOffset(hst.rectLeftPx, hst.rectTopPx) }
-                    .size(
-                        with(density) { hst.rectWidthPx.toDp() },
-                        with(density) { targetH.toDp() }
-                    )
-            ) {
-                NativeHomeRoot(onAction = onHomeAction)
+        // 被 Dock 采样的内容区：四页签页＋标题行＋详情（Dock 本身不在内）
+        Box(Modifier.fillMaxSize().hazeSource(hazeState)) {
+            ShellSlot(shown = NativeHomeStore.slotShown) {
+                // 主页槽位几何照旧视图的 LayoutParams：跟快照 rect 走，
+                // 高截到窗口底（3.86.11：底边出屏会把视口垫到屏外）
+                val hst = NativeHomeStore
+                val density = LocalDensity.current
+                val parentH = LocalContext.current.resources.displayMetrics.heightPixels
+                val targetH = minOf(
+                    hst.rectHeightPx,
+                    (parentH - hst.rectTopPx).coerceAtLeast(0)
+                )
+                Box(
+                    Modifier
+                        .offset { IntOffset(hst.rectLeftPx, hst.rectTopPx) }
+                        .size(
+                            with(density) { hst.rectWidthPx.toDp() },
+                            with(density) { targetH.toDp() }
+                        )
+                ) {
+                    NativeHomeRoot(onAction = onHomeAction)
+                }
             }
-        }
-        ShellSlot(shown = NativeSearchStore.slotShown) {
-            NativeSearchRoot(onAction = onSearchAction)
-        }
-        ShellSlot(shown = NativeLibStore.slotShown) {
-            NativeLibRoot(onAction = onLibAction)
-        }
-        ShellSlot(shown = NativeSetStore.slotShown) {
-            NativeSetRoot(onAction = onSetAction)
-        }
+            ShellSlot(shown = NativeSearchStore.slotShown) {
+                NativeSearchRoot(onAction = onSearchAction)
+            }
+            ShellSlot(shown = NativeLibStore.slotShown) {
+                NativeLibRoot(onAction = onLibAction)
+            }
+            ShellSlot(shown = NativeSetStore.slotShown) {
+                NativeSetRoot(onAction = onSetAction)
+            }
 
-        // 标题行：自带 headerNow() 门控，层序在页签页之上、详情之下
-        Box(Modifier.fillMaxSize().zIndex(2f)) {
-            HomeHeaderNative()
-        }
+            // 标题行：自带 headerNow() 门控，层序在页签页之上、详情之下
+            Box(Modifier.fillMaxSize().zIndex(2f)) {
+                HomeHeaderNative()
+            }
 
-        // 详情页：open 时在场、关完（onHidden）离场，层序在标题行之上、Dock 之下
-        if (NativeDetailStore.viewShown) {
-            Box(Modifier.fillMaxSize().zIndex(3f)) {
-                NativeDetailRoot(onAction = onDetailAction)
+            // 详情页：open 时在场、关完（onHidden）离场，层序在标题行之上、Dock 之下
+            if (NativeDetailStore.viewShown) {
+                Box(Modifier.fillMaxSize().zIndex(3f)) {
+                    NativeDetailRoot(onAction = onDetailAction)
+                }
             }
         }
 

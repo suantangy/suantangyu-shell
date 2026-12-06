@@ -154,7 +154,7 @@ object NativeSearchStore {
     fun active(): Boolean = received && NativeDockStore.page == "search"
 
     fun blurActive(): Boolean =
-        rootShown && searchLayer != null && Build.VERSION.SDK_INT >= 31
+        rootShown && NativeDockStore.hazeState != null && Build.VERSION.SDK_INT >= 31
 
     fun topBlurActive(): Boolean =
         rootShown && searchLayerTop != null && Build.VERSION.SDK_INT >= 31
@@ -546,8 +546,10 @@ fun NativeSearchRoot(onAction: (String, String, String) -> Unit) {
         Box(
             Modifier.fillMaxSize()
                 .drawWithContent {
-                    val frame = recordFrame
-                    if (st.rootShown && frame >= 0) {
+                    // 单树试点第二轮：底条只在歌曲操作卡打开时录
+                    // （操作卡玻璃底），滚动逐帧录退役——Dock 玻璃改走
+                    // Haze 同树采样，理由见主页同处注释
+                    if (st.rootShown && NativeSongSheetStore.visible) {
                         try {
                             val cds = this
                             val strip = 240.dp.toPx()
