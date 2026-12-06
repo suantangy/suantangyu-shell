@@ -600,10 +600,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     // scale 0.5 录入（Dock 侧 scale 2 画回），录制与
                     // 模糊开销降到约 1/4；仍只录底部 240dp 条
                     val frame = recordFrame
-                    // 3.108.37 诊断实验：滚动中冻结录图（玻璃用上一帧的
-                    // 静态快照顶着），停稳后 isScrollInProgress 翻 false
-                    // 会触发重绘、自动补录一帧——A/B 验逐帧录图的账
-                    if (vis && frame >= 0 && !listState.isScrollInProgress) {
+                    if (vis && frame >= 0) {
                         try {
                             val cds = this
                             val strip = 240.dp.toPx()
@@ -619,14 +616,11 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                 }
                             }
                             NativeHomeStore.layerRecords++
-                            NativeDockStore.recDone++
                             NativeDockStore.glassOffL = NativeHomeStore.rectLeftPx
                             NativeDockStore.glassOffT = NativeHomeStore.rectTopPx
                             NativeDockStore.glassHasContent = true
                         } catch (_: Exception) {
                         }
-                    } else if (vis && frame >= 0) {
-                        NativeDockStore.recFrozen++
                     }
                     // 3.86.48：换源菜单打开时才录顶部 320dp 条（菜单玻璃底，
                     // 自 3.86.39 移植），平时不录、零开销；坐标从页顶起、

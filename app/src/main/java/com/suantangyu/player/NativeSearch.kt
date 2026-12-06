@@ -545,8 +545,7 @@ fun NativeSearchRoot(onAction: (String, String, String) -> Unit) {
             Modifier.fillMaxSize()
                 .drawWithContent {
                     val frame = recordFrame
-                    // 3.108.37 诊断实验：滚动中冻结录图（同主页）
-                    if (st.rootShown && frame >= 0 && !listState.isScrollInProgress) {
+                    if (st.rootShown && frame >= 0) {
                         try {
                             val cds = this
                             val strip = 240.dp.toPx()
@@ -565,14 +564,11 @@ fun NativeSearchRoot(onAction: (String, String, String) -> Unit) {
                                 }
                             }
                             NativeSearchStore.layerRecords++
-                            NativeDockStore.recDone++
                             NativeDockStore.glassOffL = NativeSearchStore.winLeftPx
                             NativeDockStore.glassOffT = NativeSearchStore.winTopPx
                             NativeDockStore.glassHasContent = true
                         } catch (_: Exception) {
                         }
-                    } else if (st.rootShown && frame >= 0) {
-                        NativeDockStore.recFrozen++
                     }
                     // 3.89.1：换源菜单打开时录顶部 320dp 条（菜单玻璃底，
                     // 照主页同款门控，平时不录、零开销）

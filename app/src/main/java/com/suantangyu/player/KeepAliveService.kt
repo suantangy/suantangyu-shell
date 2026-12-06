@@ -497,12 +497,6 @@ class KeepAliveService : Service() {
         }
     }
 
-    /** 3.108.37 诊断实验：帧探针的公开日志入口（与 engineLog 同一条
-     * 后台日志）；实验结束随探针一并撤除。 */
-    fun diagLog(msg: String) {
-        engineLog(msg)
-    }
-
     private val scriptLogLock = Any()
 
     /** 脚本日志落盘（3.12.0 建，3.12.1 改）：把一行已盖戳的原文 append
