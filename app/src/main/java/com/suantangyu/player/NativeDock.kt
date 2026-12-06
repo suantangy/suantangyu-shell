@@ -772,8 +772,12 @@ private fun DockMiniBar(
             return@LaunchedEffect
         }
         var lastSpawn = 0L
+        var prevProbeFm = 0L
         while (true) {
             withFrameMillis { fm ->
+                // 3.108.14 帧探针：记本循环帧间隔（详情开/主页分桶）
+                if (prevProbeFm > 0) FrameProbe.onDockFrame(fm - prevProbeFm, st.detail)
+                prevProbeFm = fm
                 particleFrame = fm
                 particles.removeAll { fm - it.bornAt > it.durMs + 80 }
                 val fracNow = if (st.durMs > 0) st.livePosMs().toFloat() / st.durMs else 0f

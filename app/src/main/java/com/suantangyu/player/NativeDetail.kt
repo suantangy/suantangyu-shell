@@ -102,6 +102,8 @@ data class DetailSong(
 
 object NativeDetailStore {
     var open by mutableStateOf(false)
+    // 3.108.14 帧探针：详情列表是否正在滑动（详情页写入、探针读）
+    var scrolling: Boolean = false
     var title by mutableStateOf("")
     var sub by mutableStateOf("")
     var desc by mutableStateOf("")
@@ -358,6 +360,10 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
         }.collect { recordFrame++ }
     }
     LaunchedEffect(st.dataVersion) { recordFrame++ }
+    // 3.108.14 帧探针：滑动状态外报（探针汇总时标注长帧是否赶上滑动）
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }.collect { st.scrolling = it }
+    }
 
     // 3.90.12：页面的淡出（ratioA）改由详情视图本身的 alpha 承担，
     // 位移（dragA）留在页面内的墙/内容图层上。原先两者同挂页面
@@ -526,6 +532,7 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                         }
                     }
                 .drawWithContent {
+                    FrameProbe.onDetailDraw()
                     val frame = recordFrame
                     // 3.108.13：录制节流 50ms——原先详情页每画一帧就把
                     // 整页（全屏 112 模糊墙＋列表）重录一遍进玻璃图层，
@@ -538,6 +545,7 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                     if (frame >= 0 && nowR - lastRecordMs >= 50L) {
                         lastRecordMs = nowR
                         try {
+                            val recT0 = System.nanoTime()
                             val cds = this
                             val strip = 240.dp.toPx()
                             val fw = size.width
@@ -551,6 +559,7 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                                     }
                                 }
                             }
+                            FrameProbe.onDetailRecord((System.nanoTime() - recT0) / 1_000_000)
                         } catch (_: Exception) {
                         }
                     }

@@ -108,6 +108,8 @@ class KeepAliveService : Service() {
     private val tickRunnable = object : Runnable {
         override fun run() {
             try {
+                // 3.108.14 帧探针：每 2 秒把帧间隔/绘制/录制汇总进引擎日志
+                try { FrameProbe.drain { m -> engineLog(m) } } catch (_: Exception) {}
                 if (nativeActive && player != null) {
                     // 原生模式：位置直接读播放器（真实值），每秒对齐一次锚点并同步给网页
                     val prevSec = positionMs / 1000
