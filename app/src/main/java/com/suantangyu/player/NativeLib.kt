@@ -749,7 +749,11 @@ fun NativeLibRoot(onAction: (String, String, String) -> Unit) {
             Modifier.fillMaxSize()
                 .drawWithContent {
                     val frame = recordFrame
-                    if (st.active() && frame >= 0 && frame != lastRecordedFrame) {
+                    // 3.108.37 诊断实验：滚动中冻结录图（同主页；冻结时
+                    // lastRecordedFrame 不前进，停稳后自动补录）
+                    if (st.active() && frame >= 0 && frame != lastRecordedFrame &&
+                        !listState.isScrollInProgress
+                    ) {
                         lastRecordedFrame = frame
                         try {
                             val cds = this
@@ -769,11 +773,14 @@ fun NativeLibRoot(onAction: (String, String, String) -> Unit) {
                                 }
                             }
                             NativeLibStore.layerRecords++
+                            NativeDockStore.recDone++
                             NativeDockStore.glassOffL = NativeLibStore.winLeftPx
                             NativeDockStore.glassOffT = NativeLibStore.winTopPx
                             NativeDockStore.glassHasContent = true
                         } catch (_: Exception) {
                         }
+                    } else if (st.active() && frame >= 0 && frame != lastRecordedFrame) {
+                        NativeDockStore.recFrozen++
                     }
                     // 3.91.1：换源菜单打开时录顶部 320dp 条（菜单玻璃
                     // 底，照搜索页同款门控，平时不录、零开销）

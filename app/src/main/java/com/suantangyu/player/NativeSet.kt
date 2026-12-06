@@ -956,7 +956,11 @@ fun NativeSetRoot(onAction: (String, String, String) -> Unit) {
             Modifier.fillMaxSize()
                 .drawWithContent {
                     val frame = recordFrame
-                    if (st.active() && frame >= 0 && frame != lastRecordedFrame) {
+                    // 3.108.37 诊断实验：滚动中冻结录图（同主页；冻结时
+                    // lastRecordedFrame 不前进，停稳后自动补录）
+                    if (st.active() && frame >= 0 && frame != lastRecordedFrame &&
+                        !listState.isScrollInProgress
+                    ) {
                         lastRecordedFrame = frame
                         try {
                             val cds = this
@@ -976,11 +980,14 @@ fun NativeSetRoot(onAction: (String, String, String) -> Unit) {
                                 }
                             }
                             NativeSetStore.layerRecords++
+                            NativeDockStore.recDone++
                             NativeDockStore.glassOffL = NativeSetStore.winLeftPx
                             NativeDockStore.glassOffT = NativeSetStore.winTopPx
                             NativeDockStore.glassHasContent = true
                         } catch (_: Exception) {
                         }
+                    } else if (st.active() && frame >= 0 && frame != lastRecordedFrame) {
+                        NativeDockStore.recFrozen++
                     }
                     // 换源菜单打开时录顶部 320dp 条（菜单玻璃底，同搜索/资料库成例）
                     if (st.active() && NativeHomeStore.platMenuShown) {

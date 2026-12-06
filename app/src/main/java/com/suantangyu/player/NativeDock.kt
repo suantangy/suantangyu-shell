@@ -126,6 +126,10 @@ object NativeDockStore {
     var glassOffL by mutableStateOf(0)
     var glassOffT by mutableStateOf(0)
     var glassHasContent by mutableStateOf(false)
+    // 3.108.37 诊断实验：录图执行/滚动冻结跳过计数（帧探针汇总用，
+    // 普通计数、不走状态系统；实验结束随探针一并撤除）
+    var recDone = 0
+    var recFrozen = 0
     var page by mutableStateOf("home")
     var collapsed by mutableStateOf(false)
     var detail by mutableStateOf(false)
