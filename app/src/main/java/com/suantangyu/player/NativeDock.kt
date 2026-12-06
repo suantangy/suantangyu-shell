@@ -130,15 +130,7 @@ object NativeDockStore {
     var recDone = 0
     var recFrozen = 0
     var page by mutableStateOf("home")
-    // 3.108.45 C 实验：冻结 Dock 收展——滚动写入一律不收，Dock 全程
-    // 展开静止，量滚动联动动画的账；实验完随探针一并撤
-    var freezeCollapse = true
-    private var collapsedState by mutableStateOf(false)
-    var collapsed: Boolean
-        get() = collapsedState
-        set(v) {
-            if (!freezeCollapse) collapsedState = v
-        }
+    var collapsed by mutableStateOf(false)
     var detail by mutableStateOf(false)
     // 3.90.12：网页推来的 detail 原值；生效 detail 在详情在场期间被 rootShown 顶住、等 onHidden 才释放（网页版导航栏等页面走完才回来）
     var detailWeb by mutableStateOf(false)
