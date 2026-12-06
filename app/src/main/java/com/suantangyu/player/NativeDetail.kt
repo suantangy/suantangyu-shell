@@ -323,6 +323,8 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
     var rootHpx by remember { mutableStateOf(0f) }
     val listState = rememberLazyListState()
     var recordFrame by remember { mutableStateOf(0) }
+    // 3.108.13：玻璃图层录制节流（上次录制时刻）——见根部 drawWithContent
+    var lastRecordMs by remember { mutableStateOf(0L) }
 
     // Dock 玻璃图层：与主页同配方（半尺寸录、BlurEffect 75 Clamp、饱和 1.85）
     val layer = rememberGraphicsLayer()
@@ -525,7 +527,16 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                     }
                 .drawWithContent {
                     val frame = recordFrame
-                    if (frame >= 0) {
+                    // 3.108.13：录制节流 50ms——原先详情页每画一帧就把
+                    // 整页（全屏 112 模糊墙＋列表）重录一遍进玻璃图层，
+                    // 滑动时每 3–4 帧就爆掉一帧的预算，Dock 的粒子跟着
+                    // 一卡一卡（cheng 录屏实证：滑动时粒子有时丝滑
+                    // 有时糊）；玻璃底本身是 75 重模糊，50ms 一录肉眼
+                    // 分辨不出，录制开销砍到零头。首帧 lastRecordMs=0
+                    // 立即录，不影响打开
+                    val nowR = android.os.SystemClock.uptimeMillis()
+                    if (frame >= 0 && nowR - lastRecordMs >= 50L) {
+                        lastRecordMs = nowR
                         try {
                             val cds = this
                             val strip = 240.dp.toPx()
