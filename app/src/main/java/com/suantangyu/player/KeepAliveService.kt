@@ -3097,6 +3097,12 @@ class KeepAliveService : Service() {
                             }
                         }
                         p?.play()
+                    } else if (brainActive && brainCurKey.isNotEmpty() &&
+                        nativeKey.isEmpty()
+                    ) {
+                        // 3.108.28：同 ACTION_TOGGLE 的重启恢复分支——
+                        // 锁屏/岛的播放键在重启后同样不许落进网页老路
+                        tickHandler.post { brainPlayKey(brainCurrentKey()) }
                     } else sendControl("toggle")
                 }
 
@@ -3560,6 +3566,14 @@ class KeepAliveService : Service() {
                         }
                         p.play()
                     } else if (p.isPlaying || p.playWhenReady) p.pause() else p.play()
+                } else if (brainActive && brainCurKey.isNotEmpty() && nativeKey.isEmpty()) {
+                    // 3.108.28：进程重启后 nativeActive 要等第一首歌真起播
+                    // 才置起，此前 toggle 进不了上面的原生分支、只会落进
+                    // sendControl 的网页老路（页面已不存在）＝空按。
+                    // 3.108.27 的空载分支埋在 nativeActive 里侧，没够到
+                    // 这一层——那版没修好的原因就在这。账本里有当前歌、
+                    // 原生播放器又没装过歌时，直接走脑起播
+                    tickHandler.post { brainPlayKey(brainCurrentKey()) }
                 } else {
                     sendControl("toggle")
                 }
