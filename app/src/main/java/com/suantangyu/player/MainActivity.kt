@@ -971,6 +971,15 @@ class MainActivity : AppCompatActivity() {
                 NativePlayerStore.lyrics = emptyList()
                 NativePlayerStore.fav = false
                 NativePlayerStore.quality = ""
+                // 3.108.22：歌词全灭根因——本函数在每次脑同步时先于
+                // refreshNativePlayer 抢走 lastPlayerUiKey，播放页那边的
+                // uiKey 守卫永远等不到变化，onSongChanged 自 3.101 起
+                // 从未触发过。触发点搬到这里（常驻路径，不依赖播放页
+                // 是否打开）；诊断行定位确认后与引擎诊断一并撤。
+                if (webDataMode) {
+                    try { svc.lyricDiag("触发取词（dock） uiKey=$uiKey") } catch (_: Exception) {}
+                    try { NativeLyricsEngine.onSongChanged(svc.currentSongJson()) } catch (_: Exception) {}
+                }
                 requestPlayerPushBurst()
             } else if (uiKey.isNotEmpty() &&
                 NativePlayerStore.lyrics.isEmpty()
