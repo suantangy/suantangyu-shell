@@ -155,8 +155,11 @@ class KeepAliveService : Service() {
                         // ACTION_UPDATE_LYRIC 本就两边都刷）；副行照网页
                         // 原样「歌名 · 歌手」
                         try {
+                            // 3.108.25：取行位置前探 500ms——取行每秒才重算
+                            // 一次，原样查会让一行词晚 0~1s 才翻；前探后
+                            // 误差 ±0.5s，锁屏/岛/迷你条体感对齐
                             val newLine = NativeLyricsEngine.currentLine(
-                                AqData.keyOf(currentSongJson()), positionMs
+                                AqData.keyOf(currentSongJson()), positionMs + 500
                             )
                             if (newLine != lyricLine) {
                                 lyricLine = newLine
