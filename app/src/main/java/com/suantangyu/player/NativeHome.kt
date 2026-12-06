@@ -408,31 +408,99 @@ private fun Modifier.homePress(scaleTo: Float = 0.97f, onClick: () -> Unit): Mod
 /** 3.86.62: web box-shadow, hand-drawn like the Dock's DockHalo (approved
  * convention): main layer (offY, blur, alpha) + near layer (offY/5, blur/6,
  * alpha2), BlurMaskFilter at blur/2. Must sit BEFORE the element's clip in
- * the modifier chain so the shadow itself is not clipped. */
+ * the modifier chain so the shadow itself is not clipped.
+ * 3.108.36: the two masked round-rects are rendered ONCE per
+ * (size, radius, offY, blur, alpha, alpha2) into a cached bitmap and each
+ * frame just draws that bitmap — the per-frame BlurMaskFilter passes on
+ * every card were a named chunk of the frame-probe's command-issue cost.
+ * Same geometry and alphas; bitmap alloc failure falls back to the direct
+ * draw below. */
+private object HomeShadowCache {
+    val cache = object : android.util.LruCache<String, android.graphics.Bitmap>(
+        8 * 1024 * 1024
+    ) {
+        override fun sizeOf(key: String, value: android.graphics.Bitmap): Int =
+            value.byteCount
+    }
+}
+
 private fun Modifier.homeShadow(
     radiusDp: Float, offYDp: Float, blurDp: Float, alpha: Float, alpha2: Float = 0f
 ): Modifier = this.drawBehind {
+    val w = size.width
+    val h = size.height
+    if (w <= 0f || h <= 0f) return@drawBehind
     val r = radiusDp.dp.toPx()
     val oy = offYDp.dp.toPx()
+    val blurPx = blurDp.dp.toPx()
+    val key = "${w.toInt()}x${h.toInt()}|$radiusDp|$offYDp|$blurDp|$alpha|$alpha2"
+    var bmp = HomeShadowCache.cache.get(key)
+    if (bmp == null) {
+        bmp = try {
+            val pad = kotlin.math.ceil(blurPx).toInt() + 2
+            val bw = (w + 2 * pad).toInt()
+            val bh = (h + oy + 2 * pad).toInt()
+            val b = android.graphics.Bitmap.createBitmap(
+                bw, bh, android.graphics.Bitmap.Config.ARGB_8888
+            )
+            val c = android.graphics.Canvas(b)
+            val paint = android.graphics.Paint().apply {
+                color = android.graphics.Color.argb(
+                    (alpha * 255).toInt().coerceIn(0, 255), 0, 0, 0
+                )
+                maskFilter = android.graphics.BlurMaskFilter(
+                    blurPx / 2f, android.graphics.BlurMaskFilter.Blur.NORMAL
+                )
+            }
+            c.drawRoundRect(pad.toFloat(), pad + oy, pad + w, pad + oy + h, r, r, paint)
+            if (alpha2 > 0f) {
+                val p2 = android.graphics.Paint().apply {
+                    color = android.graphics.Color.argb(
+                        (alpha2 * 255).toInt().coerceIn(0, 255), 0, 0, 0
+                    )
+                    maskFilter = android.graphics.BlurMaskFilter(
+                        blurPx / 6f, android.graphics.BlurMaskFilter.Blur.NORMAL
+                    )
+                }
+                c.drawRoundRect(
+                    pad.toFloat(), pad + oy / 5f, pad + w, pad + oy / 5f + h, r, r, p2
+                )
+            }
+            HomeShadowCache.cache.put(key, b)
+            b
+        } catch (_: Exception) {
+            null
+        }
+        if (bmp != null) {
+            val pad = kotlin.math.ceil(blurPx).toInt() + 2
+            drawContext.canvas.nativeCanvas.drawBitmap(bmp, -pad.toFloat(), -pad.toFloat(), null)
+            return@drawBehind
+        }
+    } else {
+        val pad = kotlin.math.ceil(blurPx).toInt() + 2
+        drawContext.canvas.nativeCanvas.drawBitmap(bmp, -pad.toFloat(), -pad.toFloat(), null)
+        return@drawBehind
+    }
+    // 回落：位图建不出来时照旧现画（3.108.36 前的原路）
     val paint = android.graphics.Paint().apply {
         color = android.graphics.Color.argb(
             (alpha * 255).toInt().coerceIn(0, 255), 0, 0, 0
         )
         maskFilter = android.graphics.BlurMaskFilter(
-            blurDp.dp.toPx() / 2f, android.graphics.BlurMaskFilter.Blur.NORMAL
+            blurPx / 2f, android.graphics.BlurMaskFilter.Blur.NORMAL
         )
     }
-    drawContext.canvas.nativeCanvas.drawRoundRect(0f, oy, size.width, size.height + oy, r, r, paint)
+    drawContext.canvas.nativeCanvas.drawRoundRect(0f, oy, w, h + oy, r, r, paint)
     if (alpha2 > 0f) {
         val p2 = android.graphics.Paint().apply {
             color = android.graphics.Color.argb(
                 (alpha2 * 255).toInt().coerceIn(0, 255), 0, 0, 0
             )
             maskFilter = android.graphics.BlurMaskFilter(
-                blurDp.dp.toPx() / 6f, android.graphics.BlurMaskFilter.Blur.NORMAL
+                blurPx / 6f, android.graphics.BlurMaskFilter.Blur.NORMAL
             )
         }
-        drawContext.canvas.nativeCanvas.drawRoundRect(0f, oy / 5f, size.width, size.height + oy / 5f, r, r, p2)
+        drawContext.canvas.nativeCanvas.drawRoundRect(0f, oy / 5f, w, h + oy / 5f, r, r, p2)
     }
 }
 
