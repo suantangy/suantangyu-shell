@@ -109,8 +109,6 @@ object NativeLibStore {
     var winLeftPx by mutableStateOf(0)
     var winTopPx by mutableStateOf(0)
     var rootShown by mutableStateOf(false)
-    // 单树试点：本页在 ShellRoot 里的槽位显隐（由 syncLibView 写）
-    var slotShown by mutableStateOf(false)
 
     fun active(): Boolean = received && NativeDockStore.page == "lib"
 
@@ -132,7 +130,7 @@ object NativeLibStore {
     // 没有自愈路径。视图显隐本身由 syncLibView 按同一条件管，两边
     // 不再互相等对方先动
     fun blurActive(): Boolean =
-        active() && NativeDockStore.hazeState != null && Build.VERSION.SDK_INT >= 31
+        active() && libLayer != null && Build.VERSION.SDK_INT >= 31
 
     fun topBlurActive(): Boolean =
         active() && libLayerTop != null && Build.VERSION.SDK_INT >= 31
@@ -750,10 +748,9 @@ fun NativeLibRoot(onAction: (String, String, String) -> Unit) {
         Box(
             Modifier.fillMaxSize()
                 .drawWithContent {
-                    // 单树试点第二轮：底条只在歌曲操作卡打开时录
-                    // （操作卡玻璃底），滚动逐帧录退役——Dock 玻璃改走
-                    // Haze 同树采样，理由见主页同处注释
-                    if (st.active() && NativeSongSheetStore.visible) {
+                    val frame = recordFrame
+                    if (st.active() && frame >= 0 && frame != lastRecordedFrame) {
+                        lastRecordedFrame = frame
                         try {
                             val cds = this
                             val strip = 240.dp.toPx()

@@ -12,8 +12,8 @@ android {
         applicationId = "com.suantangyu.player"
         minSdk = 26
         targetSdk = 34
-        versionCode = 389
-        versionName = "3.108.42"
+        versionCode = 390
+        versionName = "3.108.30"
     }
 
     // 固定签名：工作流把 Secrets 里的固定 keystore 还原成 app/debug.keystore 时，debug 构建就用它签，
@@ -74,6 +74,4 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.runtime:runtime")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
-    // 玻璃实验页：同树背景模糊（Haze），验证路线一（不录图的毛玻璃）
-    implementation("dev.chrisbanes.haze:haze:1.3.1")
 }

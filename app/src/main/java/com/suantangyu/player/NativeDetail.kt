@@ -121,9 +121,6 @@ object NativeDetailStore {
     var winLeftPx by mutableStateOf(0)
     var winTopPx by mutableStateOf(0)
     var rootShown by mutableStateOf(false)
-    // 单树试点：详情在 ShellRoot 里的在场标记（取代旧独立视图的
-    // VISIBLE/INVISIBLE：open 时置 true、onHidden 关完时置 false）
-    var viewShown by mutableStateOf(false)
     var onHidden: (() -> Unit)? = null
 
     // 3.87.1 世代锁（与网页 1_193 的 seq/openTs 对应）：已应用会话的
@@ -135,7 +132,7 @@ object NativeDetailStore {
     private var appliedOpen = false
 
     fun blurActive(): Boolean =
-        rootShown && NativeDockStore.hazeState != null && Build.VERSION.SDK_INT >= 31
+        rootShown && detailLayer != null && Build.VERSION.SDK_INT >= 31
 
     fun parse(json: String) {
         try {
@@ -531,10 +528,8 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                         }
                     }
                 .drawWithContent {
-                    // 单树试点第二轮：底条只在歌曲操作卡打开时录
-                    // （操作卡在详情页上打开时的玻璃底），滚动逐帧录
-                    // 退役——Dock 玻璃改走 Haze 同树采样
-                    if (NativeSongSheetStore.visible) {
+                    val frame = recordFrame
+                    if (frame >= 0) {
                         try {
                             val cds = this
                             val strip = 240.dp.toPx()

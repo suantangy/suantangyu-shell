@@ -30,18 +30,6 @@
             </intent-filter>
         </activity>
 
-        <!-- 玻璃实验页（路线一验证）：独立入口，桌面多一个「玻璃实验」图标 -->
-        <activity
-            android:name=".GlassLabActivity"
-            android:exported="true"
-            android:label="玻璃实验"
-            android:configChanges="orientation|screenSize|keyboardHidden">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
-
         <service
             android:name=".KeepAliveService"
             android:exported="false"

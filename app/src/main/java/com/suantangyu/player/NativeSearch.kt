@@ -148,13 +148,11 @@ object NativeSearchStore {
     var winLeftPx by mutableStateOf(0)
     var winTopPx by mutableStateOf(0)
     var rootShown by mutableStateOf(false)
-    // 单树试点：本页在 ShellRoot 里的槽位显隐（由 syncSearchView 写）
-    var slotShown by mutableStateOf(false)
 
     fun active(): Boolean = received && NativeDockStore.page == "search"
 
     fun blurActive(): Boolean =
-        rootShown && NativeDockStore.hazeState != null && Build.VERSION.SDK_INT >= 31
+        rootShown && searchLayer != null && Build.VERSION.SDK_INT >= 31
 
     fun topBlurActive(): Boolean =
         rootShown && searchLayerTop != null && Build.VERSION.SDK_INT >= 31
@@ -546,10 +544,8 @@ fun NativeSearchRoot(onAction: (String, String, String) -> Unit) {
         Box(
             Modifier.fillMaxSize()
                 .drawWithContent {
-                    // 单树试点第二轮：底条只在歌曲操作卡打开时录
-                    // （操作卡玻璃底），滚动逐帧录退役——Dock 玻璃改走
-                    // Haze 同树采样，理由见主页同处注释
-                    if (st.rootShown && NativeSongSheetStore.visible) {
+                    val frame = recordFrame
+                    if (st.rootShown && frame >= 0) {
                         try {
                             val cds = this
                             val strip = 240.dp.toPx()

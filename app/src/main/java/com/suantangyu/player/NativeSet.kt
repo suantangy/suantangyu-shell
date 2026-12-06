@@ -131,8 +131,6 @@ object NativeSetStore {
     var winLeftPx by mutableStateOf(0)
     var winTopPx by mutableStateOf(0)
     var rootShown by mutableStateOf(false)
-    // 单树试点：本页在 ShellRoot 里的槽位显隐（由 syncSetView 写）
-    var slotShown by mutableStateOf(false)
     // 原生滚动位置（设备 px）：弹窗让出时网页页滚到同一位置垫底
     var scrollPx by mutableStateOf(0)
 
@@ -176,7 +174,7 @@ object NativeSetStore {
     // 让位时 rootShown=false，本判定同为假、回退行为不变
     fun blurActive(): Boolean =
         received && NativeDockStore.page == "set" && rootShown &&
-            NativeDockStore.hazeState != null && Build.VERSION.SDK_INT >= 31
+            setLayer != null && Build.VERSION.SDK_INT >= 31
 
     fun topBlurActive(): Boolean =
         active() && setLayerTop != null && Build.VERSION.SDK_INT >= 31
@@ -957,10 +955,9 @@ fun NativeSetRoot(onAction: (String, String, String) -> Unit) {
         Box(
             Modifier.fillMaxSize()
                 .drawWithContent {
-                    // 单树试点第二轮：底条只在歌曲操作卡打开时录
-                    // （操作卡玻璃底），滚动逐帧录退役——Dock 玻璃改走
-                    // Haze 同树采样，理由见主页同处注释
-                    if (st.active() && NativeSongSheetStore.visible) {
+                    val frame = recordFrame
+                    if (st.active() && frame >= 0 && frame != lastRecordedFrame) {
+                        lastRecordedFrame = frame
                         try {
                             val cds = this
                             val strip = 240.dp.toPx()
