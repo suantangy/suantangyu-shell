@@ -760,11 +760,11 @@ fun NativeLibRoot(onAction: (String, String, String) -> Unit) {
                             val fh = size.height
                             NativeDockStore.glassLayer?.record(
                                 androidx.compose.ui.unit.IntSize(
-                                    (fw / 2f).toInt().coerceAtLeast(1),
-                                    (fh / 2f).toInt().coerceAtLeast(1)
+                                    (fw / 4f).toInt().coerceAtLeast(1),
+                                    (fh / 4f).toInt().coerceAtLeast(1)
                                 )
                             ) {
-                                scale(0.5f, 0.5f, Offset.Zero) {
+                                scale(0.25f, 0.25f, Offset.Zero) {
                                     clipRect(0f, fh - strip, fw, fh) {
                                         with(cds) { drawContent() }
                                     }

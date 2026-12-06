@@ -609,9 +609,9 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             val fw = size.width
                             val fh = size.height
                             NativeDockStore.glassLayer?.record(
-                                IntSize((fw / 2f).toInt(), (fh / 2f).toInt())
+                                IntSize((fw / 4f).toInt(), (fh / 4f).toInt())
                             ) {
-                                scale(0.5f, 0.5f, Offset.Zero) {
+                                scale(0.25f, 0.25f, Offset.Zero) {
                                     clipRect(0f, fh - strip, fw, fh) {
                                         with(cds) { drawContent() }
                                     }

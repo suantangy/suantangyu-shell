@@ -355,7 +355,7 @@ private fun DockBackdropSlice(wash: Brush) {
                             left = (NativeDockStore.glassOffL - winPos.x),
                             top = (NativeDockStore.glassOffT - winPos.y)
                         ) {
-                            scale(2f, 2f, Offset.Zero) { drawLayer(underLayer) }
+                            scale(4f, 4f, Offset.Zero) { drawLayer(underLayer) }
                         }
                     }
                     if (detailLayer != null) {
@@ -386,7 +386,7 @@ private fun DockBackdropSlice(wash: Brush) {
                         left = (NativeDockStore.glassOffL - winPos.x),
                         top = (NativeDockStore.glassOffT - winPos.y)
                     ) {
-                        scale(2f, 2f, Offset.Zero) { drawLayer(sharedLayer) }
+                        scale(4f, 4f, Offset.Zero) { drawLayer(sharedLayer) }
                     }
                     drawRect(wash, size = size)
                 }
