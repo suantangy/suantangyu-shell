@@ -453,6 +453,11 @@ class KeepAliveService : Service() {
         return e
     }
 
+    /** 3.108.33：临时诊断入口（帧探针用），与 engineLog 同一条后台日志 */
+    fun diagLog(msg: String) {
+        engineLog(msg)
+    }
+
     private fun engineLog(msg: String) {
         // 3.5.0：每行带时间戳（HH:mm:ss）——复盘时能对出事发时段与时长（cheng 定）
         val line = try {

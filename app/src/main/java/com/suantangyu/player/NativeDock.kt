@@ -131,10 +131,17 @@ object NativeDockStore {
     // 晚一帧跟随，糊＋运动下不可辨）；非滚动（切页/数据变化/停稳补录）
     // 恒放行并刷新时间戳。普通 var、不进快照，只是个闸门
     var lastGlassRecMs: Long = 0L
+    // 3.108.33：帧探针计数（放行/跳过），摘要后清零
+    var recDue = 0L
+    var recSkip = 0L
     fun glassRecDue(scrolling: Boolean): Boolean {
         val now = android.os.SystemClock.uptimeMillis()
-        if (scrolling && now - lastGlassRecMs < 33L) return false
+        if (scrolling && now - lastGlassRecMs < 33L) {
+            recSkip++
+            return false
+        }
         lastGlassRecMs = now
+        recDue++
         return true
     }
     var page by mutableStateOf("home")
