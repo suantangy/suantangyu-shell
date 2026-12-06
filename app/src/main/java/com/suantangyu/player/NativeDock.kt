@@ -136,22 +136,36 @@ object NativeDockStore {
     // 探针实测：收展联动约 9.5–14ms/帧，是滑动卡顿的主犯）。collapsed
     // 的读口径＝意图优先（pending ?: 已生效），各页的守卫逻辑照旧。
     private var scrollingState by mutableStateOf(false)
+    // 3.108.48：落生效加 350ms 防抖——.47 探针分账实锤：手指一离屏
+    // isScrollInProgress 就落假、意图当场落生效，800ms 动画又跟下一段
+    // 滑动撞上，等于动画一直在跑（已生效切换≈意图切换、滚动中帧照旧
+    // 约 26ms）。停稳满 350ms 才落，中途再滑即取消待落。
+    private val flushHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val flushRunnable = Runnable {
+        if (!scrollingState) {
+            pendingCollapsed?.let { collapsedState = it }
+            pendingCollapsed = null
+        }
+    }
     var scrolling: Boolean
         get() = scrollingState
         set(v) {
             scrollingState = v
-            if (!v) {
-                pendingCollapsed?.let { collapsedState = it }
-                pendingCollapsed = null
-            }
+            flushHandler.removeCallbacks(flushRunnable)
+            if (!v) flushHandler.postDelayed(flushRunnable, 350L)
         }
     private var collapsedState by mutableStateOf(false)
     private var pendingCollapsed: Boolean? = null
     var collapsed: Boolean
         get() = pendingCollapsed ?: collapsedState
         set(v) {
-            if (scrollingState) pendingCollapsed = v
-            else collapsedState = v
+            if (scrollingState) {
+                pendingCollapsed = v
+            } else {
+                flushHandler.removeCallbacks(flushRunnable)
+                pendingCollapsed = null
+                collapsedState = v
+            }
         }
     /** Dock 绘制专用：已生效的收展态（滚动中恒不变） */
     val collapsedVisual: Boolean
