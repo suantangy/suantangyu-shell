@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
@@ -117,6 +118,16 @@ object NativeDetailStore {
     var songs by mutableStateOf<List<DetailSong>>(emptyList())
     var dataVersion by mutableStateOf(0)
     var detailLayer by mutableStateOf<GraphicsLayer?>(null)
+    // 3.108.16 烘焙层：详情图层（带 BlurEffect＋饱和）每次录制后把
+    // 成品烘进这张无效果的普通图层，Dock 切片改贴它——带效果的
+    // 图层被 Dock 每帧 drawLayer 是详情模式帧成本比主页多一倍的
+    // 来源（探针：主页贴 1 张满帧 120、详情贴 2 张会整段锁死
+    // ~28fps）。烘焙内容与原图层像素一致、录制节奏不变
+    var detailBakedLayer by mutableStateOf<GraphicsLayer?>(null)
+    var bakedReady by mutableStateOf(false)
+    // 详情页完全落位（入场动画完＋无拖动）：此时详情图层整片
+    // 不透明、底下那张页面图层全被盖住，Dock 切片可跳过不画
+    var pageSettled by mutableStateOf(false)
     var winLeftPx by mutableStateOf(0)
     var winTopPx by mutableStateOf(0)
     var rootShown by mutableStateOf(false)
@@ -330,9 +341,12 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
 
     // Dock 玻璃图层：与主页同配方（半尺寸录、BlurEffect 75 Clamp、饱和 1.85）
     val layer = rememberGraphicsLayer()
+    // 3.108.16 烘焙层：无任何效果，录制后把 layer 的成品烘进来
+    val bakedLayer = rememberGraphicsLayer()
     var layerFxSet by remember { mutableStateOf(false) }
     SideEffect {
         st.detailLayer = layer
+        st.detailBakedLayer = bakedLayer
         if (!layerFxSet && Build.VERSION.SDK_INT >= 31) {
             layerFxSet = true
             try {
@@ -363,6 +377,13 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
     // 3.108.14 帧探针：滑动状态外报（探针汇总时标注长帧是否赶上滑动）
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }.collect { st.scrolling = it }
+    }
+    // 3.108.16：落位外报——入场动画走完且无拖动时页面整片不透明，
+    // Dock 切片跳过底下那张页面图层（全被盖住、画了也看不见）
+    LaunchedEffect(Unit) {
+        snapshotFlow {
+            enterT.value >= 0.999f && dragA.value == 0f && !gestureClosing
+        }.collect { st.pageSettled = it }
     }
 
     // 3.90.12：页面的淡出（ratioA）改由详情视图本身的 alpha 承担，
@@ -560,6 +581,14 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                                 }
                             }
                             FrameProbe.onDetailRecord((System.nanoTime() - recT0) / 1_000_000)
+                            // 3.108.16 烘焙：带效果图层的成品当场烘进
+                            // 无效果图层，Dock 切片之后只贴烘焙层
+                            bakedLayer.record(
+                                IntSize((fw / 2f).toInt(), (fh / 2f).toInt())
+                            ) {
+                                drawLayer(layer)
+                            }
+                            st.bakedReady = true
                         } catch (_: Exception) {
                         }
                     }

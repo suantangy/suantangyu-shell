@@ -323,21 +323,26 @@ private fun DockBackdropSlice(wash: Brush) {
             Modifier.fillMaxSize()
                 .onGloballyPositioned { winPos = it.positionInWindow() }
                 .drawWithContent {
-                    if (underSearch != null) {
+                    // 3.108.16：详情页落位后它整片不透明、垫底全被
+                    // 盖住——跳过垫底图层（它带 BlurEffect＋饱和，
+                    // 每帧贴它正是详情模式帧成本翻倍的一半）；拖动/
+                    // 转场中照旧垫（滑空的位置要靠它补）
+                    val settled = NativeDetailStore.pageSettled
+                    if (!settled && underSearch != null) {
                         translate(
                             left = (NativeSearchStore.winLeftPx - winPos.x),
                             top = (NativeSearchStore.winTopPx - winPos.y)
                         ) {
                             scale(2f, 2f, Offset.Zero) { drawLayer(underSearch) }
                         }
-                    } else if (underLib != null) {
+                    } else if (!settled && underLib != null) {
                         translate(
                             left = (NativeLibStore.winLeftPx - winPos.x),
                             top = (NativeLibStore.winTopPx - winPos.y)
                         ) {
                             scale(2f, 2f, Offset.Zero) { drawLayer(underLib) }
                         }
-                    } else if (underHome != null) {
+                    } else if (!settled && underHome != null) {
                         translate(
                             left = (NativeHomeStore.rectLeftPx - winPos.x),
                             top = (NativeHomeStore.rectTopPx - winPos.y)
@@ -346,11 +351,17 @@ private fun DockBackdropSlice(wash: Brush) {
                         }
                     }
                     if (detailLayer != null) {
+                        // 3.108.16：有烘焙成品就贴烘焙层（无效果、
+                        // 纯贴图），像素与原图层一致；烘焙未就绪
+                        // （刚打开的前几帧）才贴原带效果图层
+                        val srcLayer = if (NativeDetailStore.bakedReady) {
+                            NativeDetailStore.detailBakedLayer ?: detailLayer
+                        } else detailLayer
                         translate(
                             left = (NativeDetailStore.winLeftPx - winPos.x),
                             top = (NativeDetailStore.winTopPx - winPos.y)
                         ) {
-                            scale(2f, 2f, Offset.Zero) { drawLayer(detailLayer) }
+                            scale(2f, 2f, Offset.Zero) { drawLayer(srcLayer) }
                         }
                     }
                     drawRect(wash, size = size)
