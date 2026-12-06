@@ -632,15 +632,14 @@ fun NativeLibRoot(onAction: (String, String, String) -> Unit) {
     // 自动跳过录制，不再陪着动画把整页重画一遍录进图层
     var lastRecordedFrame by remember { mutableStateOf(-1) }
 
-    // Dock 玻璃图层：与主页/搜索同配方（半尺寸录、BlurEffect 75 Clamp、饱和 1.85）
-    val layer = rememberGraphicsLayer()
+    // 3.108.29：底部条改录 Dock 共用录图（NativeDockStore.glassLayer，
+    // 配方由创建处统一挂），本页不再自建底部图层
     // 3.91.1：顶部条带图层（换源菜单在资料库页的玻璃底，照搜索
     // searchLayerTop 的成例：半径 70、饱和 2.0，菜单开时才录）
     val layerTop = rememberGraphicsLayer()
-    var layerFxSet by remember { mutableStateOf(false) }
     var topFxSet by remember { mutableStateOf(false) }
     SideEffect {
-        st.libLayer = layer
+        st.libLayer = NativeDockStore.glassLayer
         st.libLayerTop = layerTop
         if (!topFxSet && Build.VERSION.SDK_INT >= 31) {
             topFxSet = true
@@ -655,26 +654,6 @@ fun NativeLibRoot(onAction: (String, String, String) -> Unit) {
                             0.213f + 0.787f * s2, 0.715f - 0.715f * s2, 0.072f - 0.072f * s2, 0f, 0f,
                             0.213f - 0.213f * s2, 0.715f + 0.285f * s2, 0.072f - 0.072f * s2, 0f, 0f,
                             0.213f - 0.213f * s2, 0.715f - 0.715f * s2, 0.072f + 0.928f * s2, 0f, 0f,
-                            0f, 0f, 0f, 1f, 0f
-                        )
-                    )
-                )
-            } catch (_: Exception) {
-            }
-        }
-        if (!layerFxSet && Build.VERSION.SDK_INT >= 31) {
-            layerFxSet = true
-            try {
-                layer.renderEffect = androidx.compose.ui.graphics.BlurEffect(
-                    75f, 75f, TileMode.Clamp
-                )
-                val s = 1.85f
-                layer.colorFilter = ColorFilter.colorMatrix(
-                    ColorMatrix(
-                        floatArrayOf(
-                            0.213f + 0.787f * s, 0.715f - 0.715f * s, 0.072f - 0.072f * s, 0f, 0f,
-                            0.213f - 0.213f * s, 0.715f + 0.285f * s, 0.072f - 0.072f * s, 0f, 0f,
-                            0.213f - 0.213f * s, 0.715f - 0.715f * s, 0.072f + 0.928f * s, 0f, 0f,
                             0f, 0f, 0f, 1f, 0f
                         )
                     )
@@ -777,7 +756,7 @@ fun NativeLibRoot(onAction: (String, String, String) -> Unit) {
                             val strip = 240.dp.toPx()
                             val fw = size.width
                             val fh = size.height
-                            layer.record(
+                            NativeDockStore.glassLayer?.record(
                                 androidx.compose.ui.unit.IntSize(
                                     (fw / 2f).toInt().coerceAtLeast(1),
                                     (fh / 2f).toInt().coerceAtLeast(1)

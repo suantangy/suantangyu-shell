@@ -460,37 +460,18 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
     // 模糊＋饱和 1.85，Dock 侧 drawLayer 对位画出
     // 3.86.58（cheng 定：走 48 通路＋逐帧录制求实时）：图层半尺寸录
     // （模糊半径随之 150→75），滚动中每帧重录，糊逐帧跟随内容
-    val layer = rememberGraphicsLayer()
+    // 3.108.29：底部条改录 Dock 共用录图（NativeDockStore.glassLayer，
+    // 由 Dock 视图根部创建并挂好模糊＋饱和），本页不再自建底部图层
     // 3.86.48：顶部条带图层（换源菜单玻璃底，自 3.86.39 移植）——网页
     // .plat-menu 是 saturate(200%) blur(40px)：半尺寸录制下半径 70、饱和 2.0
     val layerTop = rememberGraphicsLayer()
     var layerFxSet by remember { mutableStateOf(false) }
     SideEffect {
-        st.homeLayer = layer
+        st.homeLayer = NativeDockStore.glassLayer
         st.homeLayerTop = layerTop
         if (!layerFxSet && Build.VERSION.SDK_INT >= 31) {
             layerFxSet = true
             try {
-                // 3.86.60: Decal->Clamp. Decal fades the blur to transparent
-                // within one radius of the layer's edges; the tab bar sits
-                // ~14dp from the bottom edge (radius ~43dp), so its blur was
-                // semi-transparent and the sharp page ghosted through, while
-                // the mini bar (74dp+ up) got the full opaque blur. Clamp
-                // keeps the blur opaque to the edge, like backdrop-filter.
-                layer.renderEffect = androidx.compose.ui.graphics.BlurEffect(
-                    75f, 75f, TileMode.Clamp
-                )
-                val s = 1.85f
-                layer.colorFilter = ColorFilter.colorMatrix(
-                    ColorMatrix(
-                        floatArrayOf(
-                            0.213f + 0.787f * s, 0.715f - 0.715f * s, 0.072f - 0.072f * s, 0f, 0f,
-                            0.213f - 0.213f * s, 0.715f + 0.285f * s, 0.072f - 0.072f * s, 0f, 0f,
-                            0.213f - 0.213f * s, 0.715f - 0.715f * s, 0.072f + 0.928f * s, 0f, 0f,
-                            0f, 0f, 0f, 1f, 0f
-                        )
-                    )
-                )
                 // 3.86.61: same Decal->Clamp fix as the dock layer (3.86.60).
                 // The menu card hangs near the recorded top strip's bottom
                 // edge (320dp) and the view's right edge, inside Decal's
@@ -625,7 +606,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             val strip = 240.dp.toPx()
                             val fw = size.width
                             val fh = size.height
-                            layer.record(
+                            NativeDockStore.glassLayer?.record(
                                 IntSize((fw / 2f).toInt(), (fh / 2f).toInt())
                             ) {
                                 scale(0.5f, 0.5f, Offset.Zero) {

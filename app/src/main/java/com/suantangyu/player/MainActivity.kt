@@ -541,6 +541,39 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
+            // 3.108.29：Dock 玻璃共用录图（创建发布照 underLayer 成例，
+            // 配方同为 BlurEffect 75 Clamp＋饱和 1.85）——四个页签页
+            // 往这一张里录各自的底部条，Dock 只画这一张、切页不换源
+            val glassLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+            var glassFxSet by androidx.compose.runtime.remember {
+                androidx.compose.runtime.mutableStateOf(false)
+            }
+            androidx.compose.runtime.SideEffect {
+                val firstPub = NativeDockStore.glassLayer !== glassLayer
+                NativeDockStore.glassLayer = glassLayer
+                if (!glassFxSet && Build.VERSION.SDK_INT >= 31) {
+                    glassFxSet = true
+                    try {
+                        glassLayer.renderEffect = androidx.compose.ui.graphics.BlurEffect(
+                            75f, 75f, androidx.compose.ui.graphics.TileMode.Clamp
+                        )
+                        val sat = 1.85f
+                        glassLayer.colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(
+                            androidx.compose.ui.graphics.ColorMatrix(
+                                floatArrayOf(
+                                    0.213f + 0.787f * sat, 0.715f - 0.715f * sat, 0.072f - 0.072f * sat, 0f, 0f,
+                                    0.213f - 0.213f * sat, 0.715f + 0.285f * sat, 0.072f - 0.072f * sat, 0f, 0f,
+                                    0.213f - 0.213f * sat, 0.715f - 0.715f * sat, 0.072f + 0.928f * sat, 0f, 0f,
+                                    0f, 0f, 0f, 1f, 0f
+                                )
+                            )
+                        )
+                    } catch (_: Exception) {
+                    }
+                }
+                // 首次发布后催各页补录（页面先于此处组合时首录会落空）
+                if (firstPub) bumpGlassTicks()
+            }
             androidx.compose.foundation.layout.Box(
                 Modifier
                     .fillMaxSize()
