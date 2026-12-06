@@ -150,10 +150,21 @@ class KeepAliveService : Service() {
                     if (playing && positionMs / 1000 != prevSec) {
                         // 3.108.21：迷你条/锁屏当前行由歌词引擎按进度供
                         // （原网页 postLyric 随网页删除断供，这里接棒）
+                        // 3.108.24：行一变同步刷会话元信息——锁屏与超级岛
+                        // 读的是元信息、不是通知正文（网页时代
+                        // ACTION_UPDATE_LYRIC 本就两边都刷）；副行照网页
+                        // 原样「歌名 · 歌手」
                         try {
-                            lyricLine = NativeLyricsEngine.currentLine(
+                            val newLine = NativeLyricsEngine.currentLine(
                                 AqData.keyOf(currentSongJson()), positionMs
                             )
+                            if (newLine != lyricLine) {
+                                lyricLine = newLine
+                                lyricSub = if (newLine.isNotEmpty()) {
+                                    title + if (artist.isNotEmpty()) " · $artist" else ""
+                                } else ""
+                                updateSessionMetadata()
+                            }
                         } catch (_: Exception) {
                         }
                         updateSessionState()
