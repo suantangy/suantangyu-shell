@@ -586,12 +586,24 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                     Box(Modifier.fillMaxSize().clipToBounds()) {
                         Box(
                             Modifier
-                                .fillMaxSize()
+                                .align(Alignment.Center)
+                                .fillMaxSize(0.2f)
                                 .graphicsLayer {
-                                    scaleX = 1.44f
-                                    scaleY = 1.32f
+                                    // 3.108.15：墙改小图渲染——内容缩到
+                                    // 1/5、模糊半径同步除以 5、图层总缩放
+                                    // = 原 1.44/1.32 × 5，几何与糊度与
+                                    // 全尺寸渲染等价（112 强模糊下肉眼
+                                    // 无差），但模糊要吃的像素量降到约
+                                    // 1/25。帧探针实证（3.108.14 日志）：
+                                    // 滑动时整页重录回放这堵全屏墙是长帧
+                                    // 主源，重活后帧率还会整段锁死在
+                                    // ~28fps 十几秒（显示管线被打进低
+                                    // 功耗档），触发器都是这堵墙的全
+                                    // 尺寸反复渲染
+                                    scaleX = 1.44f * 5f
+                                    scaleY = 1.32f * 5f
                                     renderEffect = androidx.compose.ui.graphics.BlurEffect(
-                                        112f, 112f, TileMode.Clamp
+                                        112f / 5f, 112f / 5f, TileMode.Clamp
                                     )
                                 }
                         ) {
