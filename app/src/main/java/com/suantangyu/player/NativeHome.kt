@@ -600,7 +600,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     // scale 0.5 录入（Dock 侧 scale 2 画回），录制与
                     // 模糊开销降到约 1/4；仍只录底部 240dp 条
                     val frame = recordFrame
-                    if (vis && frame >= 0) {
+                    if (vis && frame >= 0 && NativeSongSheetStore.visible) {
                         try {
                             val cds = this
                             val strip = 240.dp.toPx()
