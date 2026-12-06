@@ -130,7 +130,32 @@ object NativeDockStore {
     var recDone = 0
     var recFrozen = 0
     var page by mutableStateOf("home")
-    var collapsed by mutableStateOf(false)
+    // 3.108.46：收展改「滚停才生效」——滚动中各页的收展写入只攒意图
+    // （pendingCollapsed），scrolling 落假的那一刻才落到 collapsedState；
+    // Dock 绘制只读 collapsedState，滚动全程不做收展动画（3.108.43–45
+    // 探针实测：收展联动约 9.5–14ms/帧，是滑动卡顿的主犯）。collapsed
+    // 的读口径＝意图优先（pending ?: 已生效），各页的守卫逻辑照旧。
+    private var scrollingState by mutableStateOf(false)
+    var scrolling: Boolean
+        get() = scrollingState
+        set(v) {
+            scrollingState = v
+            if (!v) {
+                pendingCollapsed?.let { collapsedState = it }
+                pendingCollapsed = null
+            }
+        }
+    private var collapsedState by mutableStateOf(false)
+    private var pendingCollapsed: Boolean? = null
+    var collapsed: Boolean
+        get() = pendingCollapsed ?: collapsedState
+        set(v) {
+            if (scrollingState) pendingCollapsed = v
+            else collapsedState = v
+        }
+    /** Dock 绘制专用：已生效的收展态（滚动中恒不变） */
+    val collapsedVisual: Boolean
+        get() = collapsedState
     var detail by mutableStateOf(false)
     // 3.90.12：网页推来的 detail 原值；生效 detail 在详情在场期间被 rootShown 顶住、等 onHidden 才释放（网页版导航栏等页面走完才回来）
     var detailWeb by mutableStateOf(false)
@@ -1055,7 +1080,7 @@ private fun DockRootContent(
     // 歌手行 .55s 塌高、下一首约 .45s 先走；展开反过来：导航栏 .8s 涨高把
     // 迷你条顶上去、迷你条瞬时满宽。旧版单 tween 780ms 全员同速（导航栏慢慢
     // 裁、迷你条缓缓沉），方式完全两样（cheng 2026-11-28 指认）。
-    val colActive = st.collapsed && isLiuli && !st.detail
+    val colActive = st.collapsedVisual && isLiuli && !st.detail
     val tabGrow = remember { Animatable(1f) }
     LaunchedEffect(colActive) {
         if (colActive) tabGrow.snapTo(0f)
@@ -1282,8 +1307,8 @@ private fun DockRootContent(
                 Box(
                     Modifier.weight(1f)
                         .padding(
-                            start = (miniStart - 13f - sideS).dp,
-                            end = (miniEnd - 13f - sideS).dp
+                            start = (miniStart - 13f - sideS).coerceAtLeast(0f).dp,
+                            end = (miniEnd - 13f - sideS).coerceAtLeast(0f).dp
                         )
                 ) {
                     if (miniH > 0.5f) {

@@ -496,6 +496,11 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
         }
     }
     val listState = rememberLazyListState()
+    // 3.108.46：本页滚动态汇进 Dock 存储——滚动中收展只攒意图、滚停才生效
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }
+            .collect { NativeDockStore.scrolling = it }
+    }
     // 3.86.58：recordFrame 随滚动 offset 每变一次 +1（挂在下面收起
     // 收集器尾），录制块在绘制期读它——滚动帧帧触发重绘＋重录，
     // 糊逐帧跟随；不滚不动、零开销。48 的 recordTick 只在停稳 +1、

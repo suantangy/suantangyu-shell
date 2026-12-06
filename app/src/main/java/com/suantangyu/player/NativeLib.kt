@@ -626,6 +626,11 @@ fun NativeLibRoot(onAction: (String, String, String) -> Unit) {
     val pal = remember(dark) { LibPal(dark) }
     val density = LocalDensity.current
     val listState = rememberLazyListState()
+    // 3.108.46：本页滚动态汇进 Dock 存储——滚动中收展只攒意图、滚停才生效
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }
+            .collect { NativeDockStore.scrolling = it }
+    }
     var recordFrame by remember { mutableStateOf(0) }
     // 3.91.3：上次录制时的 recordFrame——录制只在帧号前进时做
     // （滚动/数据推送才推帧号）；面板动画逐帧重绘但不推帧号，

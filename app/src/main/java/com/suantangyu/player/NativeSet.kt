@@ -830,6 +830,11 @@ fun NativeSetRoot(onAction: (String, String, String) -> Unit) {
     val pal = remember(dark) { SetPal(dark) }
     val density = LocalDensity.current
     val listState = rememberLazyListState()
+    // 3.108.46：本页滚动态汇进 Dock 存储——滚动中收展只攒意图、滚停才生效
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }
+            .collect { NativeDockStore.scrolling = it }
+    }
     var recordFrame by remember { mutableStateOf(0) }
     var lastRecordedFrame by remember { mutableStateOf(-1) }
 
