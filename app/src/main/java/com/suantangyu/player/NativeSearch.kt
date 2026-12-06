@@ -545,9 +545,7 @@ fun NativeSearchRoot(onAction: (String, String, String) -> Unit) {
             Modifier.fillMaxSize()
                 .drawWithContent {
                     val frame = recordFrame
-                    if (st.rootShown && frame >= 0 &&
-                        NativeDockStore.glassRecDue(listState.isScrollInProgress)
-                    ) {
+                    if (st.rootShown && frame >= 0) {
                         try {
                             val cds = this
                             val strip = 240.dp.toPx()
@@ -555,11 +553,11 @@ fun NativeSearchRoot(onAction: (String, String, String) -> Unit) {
                             val fh = size.height
                             NativeDockStore.glassLayer?.record(
                                 androidx.compose.ui.unit.IntSize(
-                                    (fw / 4f).toInt().coerceAtLeast(1),
-                                    (fh / 4f).toInt().coerceAtLeast(1)
+                                    (fw / 2f).toInt().coerceAtLeast(1),
+                                    (fh / 2f).toInt().coerceAtLeast(1)
                                 )
                             ) {
-                                scale(0.25f, 0.25f, Offset.Zero) {
+                                scale(0.5f, 0.5f, Offset.Zero) {
                                     clipRect(0f, fh - strip, fw, fh) {
                                         with(cds) { drawContent() }
                                     }

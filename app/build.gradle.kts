@@ -12,8 +12,8 @@ android {
         applicationId = "com.suantangyu.player"
         minSdk = 26
         targetSdk = 34
-        versionCode = 382
-        versionName = "3.108.36"
+        versionCode = 383
+        versionName = "3.108.30"
     }
 
     // 固定签名：工作流把 Secrets 里的固定 keystore 还原成 app/debug.keystore 时，debug 构建就用它签，
@@ -39,16 +39,7 @@ android {
 
     buildTypes {
         release {
-            // 3.108.31：滑动优化第一步（对照 myMusic 配方）——正式构建：
-            // R8 压缩混淆＋资源裁剪，关 debuggable；签名沿用 debug 配置
-            // （CI 还原的固定钥匙），与历来 debug 包同签名、可覆盖安装
-            isMinifyEnabled = true
-            isShrinkResources = true
-            signingConfig = signingConfigs.getByName("debug")
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
+            isMinifyEnabled = false
         }
     }
     compileOptions {

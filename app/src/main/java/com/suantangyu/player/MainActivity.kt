@@ -106,8 +106,6 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         instance = this
-        // 3.108.33：临时帧探针（滑动诊断，结论出来即撤）
-        try { FrameProbe.install(this) } catch (_: Exception) {}
         // —— 沉浸式：内容延伸到系统栏之下，系统栏透明（顶部全屏，不再有黑条） ——
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = Color.TRANSPARENT
@@ -556,12 +554,8 @@ class MainActivity : AppCompatActivity() {
                 if (!glassFxSet && Build.VERSION.SDK_INT >= 31) {
                     glassFxSet = true
                     try {
-                        // 3.108.35：录图降到四分之一尺寸（模糊像素量
-                        // 降为半尺寸时的 1/4，治帧探针实测的 GPU 提交
-                        // 堵塞），半径按比例 75→37.5 保持同一糊感；
-                        // 切片侧 scale 同步 2→4（NativeDock/NativeSheet）
                         glassLayer.renderEffect = androidx.compose.ui.graphics.BlurEffect(
-                            37.5f, 37.5f, androidx.compose.ui.graphics.TileMode.Clamp
+                            75f, 75f, androidx.compose.ui.graphics.TileMode.Clamp
                         )
                         val sat = 1.85f
                         glassLayer.colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(

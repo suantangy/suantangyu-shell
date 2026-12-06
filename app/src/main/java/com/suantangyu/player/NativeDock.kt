@@ -126,24 +126,6 @@ object NativeDockStore {
     var glassOffL by mutableStateOf(0)
     var glassOffT by mutableStateOf(0)
     var glassHasContent by mutableStateOf(false)
-
-    // 3.108.32：滚动录图降频闸——滚动中距上次录图 <33ms 跳过（糊图最多
-    // 晚一帧跟随，糊＋运动下不可辨）；非滚动（切页/数据变化/停稳补录）
-    // 恒放行并刷新时间戳。普通 var、不进快照，只是个闸门
-    var lastGlassRecMs: Long = 0L
-    // 3.108.33：帧探针计数（放行/跳过），摘要后清零
-    var recDue = 0L
-    var recSkip = 0L
-    fun glassRecDue(scrolling: Boolean): Boolean {
-        val now = android.os.SystemClock.uptimeMillis()
-        if (scrolling && now - lastGlassRecMs < 33L) {
-            recSkip++
-            return false
-        }
-        lastGlassRecMs = now
-        recDue++
-        return true
-    }
     var page by mutableStateOf("home")
     var collapsed by mutableStateOf(false)
     var detail by mutableStateOf(false)
@@ -355,7 +337,7 @@ private fun DockBackdropSlice(wash: Brush) {
                             left = (NativeDockStore.glassOffL - winPos.x),
                             top = (NativeDockStore.glassOffT - winPos.y)
                         ) {
-                            scale(4f, 4f, Offset.Zero) { drawLayer(underLayer) }
+                            scale(2f, 2f, Offset.Zero) { drawLayer(underLayer) }
                         }
                     }
                     if (detailLayer != null) {
@@ -386,7 +368,7 @@ private fun DockBackdropSlice(wash: Brush) {
                         left = (NativeDockStore.glassOffL - winPos.x),
                         top = (NativeDockStore.glassOffT - winPos.y)
                     ) {
-                        scale(4f, 4f, Offset.Zero) { drawLayer(sharedLayer) }
+                        scale(2f, 2f, Offset.Zero) { drawLayer(sharedLayer) }
                     }
                     drawRect(wash, size = size)
                 }

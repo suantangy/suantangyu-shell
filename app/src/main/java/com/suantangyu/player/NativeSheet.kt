@@ -176,12 +176,6 @@ private fun SongSheetFrost(dark: Boolean, modifier: Modifier) {
         )
         else -> Triple(null as GraphicsLayer?, 0, 0)
     }
-    // 3.108.35：pageLayer 里详情图层仍是半尺寸（scale 2），搜索/资料库/
-    // 主页三支是 Dock 共用录图的别名、已降四分之一尺寸（scale 4），
-    // 按图层本体分开取倍率；under 是歌曲卡自己的图层，不在此列
-    val pageScale = if (pageLayer != null &&
-        pageLayer === NativeDetailStore.detailLayer
-    ) 2f else 4f
     val under = NativeSongSheetStore.underLayer
     val wash = if (dark) Color(44, 44, 46).copy(alpha = 0.94f)
     else Color.White.copy(alpha = 0.94f)
@@ -195,7 +189,7 @@ private fun SongSheetFrost(dark: Boolean, modifier: Modifier) {
                         left = (pageLeft - winPos.x),
                         top = (pageTop - winPos.y)
                     ) {
-                        scale(pageScale, pageScale, Offset.Zero) { drawLayer(pageLayer) }
+                        scale(2f, 2f, Offset.Zero) { drawLayer(pageLayer) }
                     }
                     any = true
                 }

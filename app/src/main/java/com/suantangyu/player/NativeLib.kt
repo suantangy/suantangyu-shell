@@ -749,9 +749,7 @@ fun NativeLibRoot(onAction: (String, String, String) -> Unit) {
             Modifier.fillMaxSize()
                 .drawWithContent {
                     val frame = recordFrame
-                    if (st.active() && frame >= 0 && frame != lastRecordedFrame &&
-                        NativeDockStore.glassRecDue(listState.isScrollInProgress)
-                    ) {
+                    if (st.active() && frame >= 0 && frame != lastRecordedFrame) {
                         lastRecordedFrame = frame
                         try {
                             val cds = this
@@ -760,11 +758,11 @@ fun NativeLibRoot(onAction: (String, String, String) -> Unit) {
                             val fh = size.height
                             NativeDockStore.glassLayer?.record(
                                 androidx.compose.ui.unit.IntSize(
-                                    (fw / 4f).toInt().coerceAtLeast(1),
-                                    (fh / 4f).toInt().coerceAtLeast(1)
+                                    (fw / 2f).toInt().coerceAtLeast(1),
+                                    (fh / 2f).toInt().coerceAtLeast(1)
                                 )
                             ) {
-                                scale(0.25f, 0.25f, Offset.Zero) {
+                                scale(0.5f, 0.5f, Offset.Zero) {
                                     clipRect(0f, fh - strip, fw, fh) {
                                         with(cds) { drawContent() }
                                     }
