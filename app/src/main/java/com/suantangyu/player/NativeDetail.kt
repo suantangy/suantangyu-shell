@@ -121,6 +121,9 @@ object NativeDetailStore {
     var winLeftPx by mutableStateOf(0)
     var winTopPx by mutableStateOf(0)
     var rootShown by mutableStateOf(false)
+    // 单树试点：详情在 ShellRoot 里的在场标记（取代旧独立视图的
+    // VISIBLE/INVISIBLE：open 时置 true、onHidden 关完时置 false）
+    var viewShown by mutableStateOf(false)
     var onHidden: (() -> Unit)? = null
 
     // 3.87.1 世代锁（与网页 1_193 的 seq/openTs 对应）：已应用会话的

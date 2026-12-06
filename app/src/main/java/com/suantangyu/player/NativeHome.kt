@@ -108,6 +108,9 @@ data class HomeHot(
 
 object NativeHomeStore {
     var enabled by mutableStateOf(false)
+    // 单树试点：本页在 ShellRoot 里的槽位显隐（由 syncHomeView 写，
+    // 取代旧的独立 ComposeView visibility；INVISIBLE 语义＝alpha 0＋吞触摸，保住滚动状态）
+    var slotShown by mutableStateOf(false)
     var rectLeftPx by mutableStateOf(0)
     var rectTopPx by mutableStateOf(0)
     var rectWidthPx by mutableStateOf(0)

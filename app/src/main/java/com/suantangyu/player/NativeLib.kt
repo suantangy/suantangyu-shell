@@ -109,6 +109,8 @@ object NativeLibStore {
     var winLeftPx by mutableStateOf(0)
     var winTopPx by mutableStateOf(0)
     var rootShown by mutableStateOf(false)
+    // 单树试点：本页在 ShellRoot 里的槽位显隐（由 syncLibView 写）
+    var slotShown by mutableStateOf(false)
 
     fun active(): Boolean = received && NativeDockStore.page == "lib"
 

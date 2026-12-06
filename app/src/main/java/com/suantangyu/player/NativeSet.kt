@@ -131,6 +131,8 @@ object NativeSetStore {
     var winLeftPx by mutableStateOf(0)
     var winTopPx by mutableStateOf(0)
     var rootShown by mutableStateOf(false)
+    // 单树试点：本页在 ShellRoot 里的槽位显隐（由 syncSetView 写）
+    var slotShown by mutableStateOf(false)
     // 原生滚动位置（设备 px）：弹窗让出时网页页滚到同一位置垫底
     var scrollPx by mutableStateOf(0)
 
