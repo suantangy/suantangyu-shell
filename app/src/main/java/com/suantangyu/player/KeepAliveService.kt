@@ -148,6 +148,14 @@ class KeepAliveService : Service() {
                     } catch (_: Exception) {
                     }
                     if (playing && positionMs / 1000 != prevSec) {
+                        // 3.108.21：迷你条/锁屏当前行由歌词引擎按进度供
+                        // （原网页 postLyric 随网页删除断供，这里接棒）
+                        try {
+                            lyricLine = NativeLyricsEngine.currentLine(
+                                AqData.keyOf(currentSongJson()), positionMs
+                            )
+                        } catch (_: Exception) {
+                        }
                         updateSessionState()
                         updateNotification()
                         pushSync(
@@ -429,6 +437,11 @@ class KeepAliveService : Service() {
             engine = e
         }
         return e
+    }
+
+    /** 3.108.21 临时诊断：歌词链路定位用，定位后撤 */
+    fun lyricDiag(msg: String) {
+        engineLog("歌词诊断：$msg")
     }
 
     private fun engineLog(msg: String) {

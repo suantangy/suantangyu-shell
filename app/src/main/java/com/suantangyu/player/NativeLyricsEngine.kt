@@ -19,6 +19,26 @@ object NativeLyricsEngine {
 
     fun owns(): Boolean = MainActivity.instance?.webDataMode == true
 
+    // 3.108.21 临时诊断：歌词全灭定位用，定位后撤
+    private fun diag(msg: String) {
+        try {
+            KeepAliveService.instance?.lyricDiag(msg)
+        } catch (_: Exception) {
+        }
+    }
+
+    /** 3.108.21：按进度取当前行（迷你条/锁屏用，原网页 postLyric 断供后接棒）；键不对或无词返回空 */
+    fun currentLine(key: String, posMs: Long): String {
+        if (key.isEmpty() || key != curKey) return ""
+        val ls = lines
+        if (ls.isEmpty()) return ""
+        var txt = ""
+        for (L in ls) {
+            if (L.t * 1000.0 <= posMs) txt = L.text
+        }
+        return txt
+    }
+
     private val main = Handler(Looper.getMainLooper())
 
     @Volatile private var gen = 0
@@ -37,11 +57,21 @@ object NativeLyricsEngine {
     private var rematchIdx = -1
 
     fun onSongChanged(song: JSONObject?) {
-        if (!owns()) return
-        if (song == null) return
+        if (!owns()) {
+            diag("跳过：owns=false")
+            return
+        }
+        if (song == null) {
+            diag("跳过：song=null")
+            return
+        }
         val key = AqData.keyOf(song)
-        if (key.isEmpty()) return
+        if (key.isEmpty()) {
+            diag("跳过：key 为空 song=$song")
+            return
+        }
         if (key == curKey && lines.isNotEmpty()) return
+        diag("开始取词 key=$key src=${song.optString("source")} id=${song.optString("id")} mid=${song.optString("songmid")}")
         val myGen = ++gen
         curKey = key
         curSong = song
@@ -59,7 +89,11 @@ object NativeLyricsEngine {
             } catch (_: Exception) {
                 null
             }
-            if (out == null || myGen != gen) return@execute
+            if (out == null || myGen != gen) {
+                diag("取词作废 key=$key out=${if (out == null) "null" else "有"} gen=$myGen/$gen")
+                return@execute
+            }
+            diag("取词完成 key=$key 行数=${out.lines.size}")
             lines = out.lines
             platTrans = out.platTrans
             curRes = out.res
@@ -128,7 +162,10 @@ object NativeLyricsEngine {
             }
             if (myGen != gen) return
             val pool = rematchPool
-            if (pool.isEmpty()) return
+            if (pool.isEmpty()) {
+                diag("重匹配池为空 key=$songKey")
+                return
+            }
             var idx = (rematchIdx + 1) % pool.size
             var tried = 0
             while (tried < pool.size) {
@@ -149,6 +186,7 @@ object NativeLyricsEngine {
                     if (AqLyrics.lrcQuality(norm.lyric) > 0) {
                         val newLines = AqLyrics.parseLrc(norm.lyric)
                         if (newLines.isNotEmpty()) {
+                            diag("重匹配命中 行数=${newLines.size}")
                             lines = newLines
                             curRes = norm
                             platTrans = if (norm.trans.isNotEmpty()) {

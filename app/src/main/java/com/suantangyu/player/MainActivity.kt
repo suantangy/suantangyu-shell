@@ -781,6 +781,7 @@ class MainActivity : AppCompatActivity() {
                 NativePlayerStore.quality = ""
                 // 3.101.0：歌词本地化——当前歌变了，引擎自己取词
                 if (webDataMode) {
+                    try { svc.lyricDiag("触发取词 uiKey=$uiKey") } catch (_: Exception) {}
                     try { NativeLyricsEngine.onSongChanged(svc.currentSongJson()) } catch (_: Exception) {}
                     // 3.105.0：播放器杂项自给（原数据页推送字段）——喜欢/
                     // 进度条样式/故事/评论/弹幕/跟唱标记全从存储与引擎算
