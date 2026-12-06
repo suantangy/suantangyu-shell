@@ -74,68 +74,6 @@ import androidx.webkit.WebViewFeature
  */
 class MainActivity : AppCompatActivity() {
 
-    /**
-     * 3.108.17：给窗口投「同分辨率下最高刷新率」一票（onCreate 与
-     * onResume 各投一次）。帧探针实证：详情页静止时应用零绘制、
-     * 帧却整段锁死 ~28fps——应用侧成本连砍三版（节流/墙缩小/
-     * 糊底烘焙）都没治住，剩下的解释是系统智能刷新率把面板压了
-     * 档。这一票是系统提供的正规通道；探针同版量刷新率验证它
-     * 在 HyperOS 上是否算数
-     */
-    private fun voteHighRefresh() {
-        try {
-            val disp = windowManager.defaultDisplay
-            val cur = disp.mode
-            val best = disp.supportedModes
-                .filter {
-                    it.physicalWidth == cur.physicalWidth &&
-                        it.physicalHeight == cur.physicalHeight
-                }
-                .maxByOrNull { it.refreshRate }
-            if (best != null &&
-                window.attributes.preferredDisplayModeId != best.modeId
-            ) {
-                val lp = window.attributes
-                lp.preferredDisplayModeId = best.modeId
-                window.attributes = lp
-            }
-        } catch (_: Exception) {
-        }
-        // 3.108.18：3.108.17 探针实证面板模式全程 120Hz、但系统给
-        // 应用的 vsync 派发在详情页会被除频到 ~30Hz（独立帧时钟与
-        // dock 帧逐窗同数）——mode 票管不到派发。再补一张派发票：
-        // Android 15 的 View.setRequestedFrameRate（为「系统给动画
-        // 视图除频」而设的正规通道；编译 SDK 34 没有此 API，反射
-        // 调用，低版本自动跳过）——遍历视图树每个视图都投上
-        try {
-            val m = reqFrameRateMethod
-            if (m != null) {
-                fun walk(v: android.view.View) {
-                    try {
-                        m.invoke(v, 120f)
-                    } catch (_: Exception) {
-                    }
-                    if (v is android.view.ViewGroup) {
-                        for (i in 0 until v.childCount) walk(v.getChildAt(i))
-                    }
-                }
-                walk(window.decorView)
-            }
-        } catch (_: Exception) {
-        }
-    }
-
-    private val reqFrameRateMethod: java.lang.reflect.Method? by lazy {
-        try {
-            android.view.View::class.java.getMethod(
-                "setRequestedFrameRate",
-                Float::class.javaPrimitiveType
-            )
-        } catch (_: Exception) {
-            null
-        }
-    }
-
     companion object {
         /** 你的 Cloudflare Pages 地址，换了部署地址就改这里 */
         const val START_URL = "https://m.858600.xyz/"
@@ -176,7 +114,6 @@ class MainActivity : AppCompatActivity() {
         // 首页/搜索页是浅色底，状态栏和导航栏图标用深色
         insetsController.isAppearanceLightStatusBars = true
         insetsController.isAppearanceLightNavigationBars = true
-        voteHighRefresh()
 
         // 3.99.0：主页数据本地化引擎开机装载（数据页在场才推送）
         // 3.102.0：存储接管先行初始化（页面开机要同步拉取），并用已存
@@ -437,7 +374,6 @@ class MainActivity : AppCompatActivity() {
     // pageReady 未到时跳过（加载自带 kick，不重复）
     override fun onResume() {
         super.onResume()
-        voteHighRefresh()
         // 3.108.0：回前台对账改全原生（原向数据页重取推送的两路已删）：
         // Dock 外观按存储重对齐、曲目快照从服务刷新一遍
         try { NativeDockSync.apply() } catch (_: Exception) {}
@@ -1016,8 +952,7 @@ class MainActivity : AppCompatActivity() {
             NativeDockStore.cover = o.optString("cover")
             NativeDockStore.lyric = o.optString("lyric")
             NativeDockStore.playing = o.optBoolean("playing")
-            NativeDockStore.intent = o.optBoolean("pwr")
-            NativeDockStore.trackKey = o.optString("uiKey")
+            NativeDockStore.intent = o.optBoolean("pwr", o.optBoolean("playing"))
             NativeDockStore.rate = o.optDouble("rate", 1.0).toFloat()
             NativeDockStore.anchorPosMs = o.optLong("pos")
             NativeDockStore.anchorAtMs = SystemClock.elapsedRealtime()

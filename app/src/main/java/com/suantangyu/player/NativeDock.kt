@@ -130,11 +130,8 @@ object NativeDockStore {
     var cover by mutableStateOf("")
     var lyric by mutableStateOf("")
     var playing by mutableStateOf(false)
-    // 3.108.10：播放意图（playWhenReady）——缓冲不翻、真暂停才关，
-    // 粒子场存亡看它不看 playing（见 DockMiniBar 粒子效果注释）
+    // 3.108.19：播放意图（playWhenReady）——粒子场存亡看它，对齐网页版
     var intent by mutableStateOf(false)
-    // 3.108.12：当前歌 key（脑 uiKey）——切歌清场用
-    var trackKey by mutableStateOf("")
     var anchorPosMs by mutableStateOf(0L)
     var anchorAtMs by mutableStateOf(0L)
     var durMs by mutableStateOf(0L)
@@ -323,26 +320,21 @@ private fun DockBackdropSlice(wash: Brush) {
             Modifier.fillMaxSize()
                 .onGloballyPositioned { winPos = it.positionInWindow() }
                 .drawWithContent {
-                    // 3.108.16：详情页落位后它整片不透明、垫底全被
-                    // 盖住——跳过垫底图层（它带 BlurEffect＋饱和，
-                    // 每帧贴它正是详情模式帧成本翻倍的一半）；拖动/
-                    // 转场中照旧垫（滑空的位置要靠它补）
-                    val settled = NativeDetailStore.pageSettled
-                    if (!settled && underSearch != null) {
+                    if (underSearch != null) {
                         translate(
                             left = (NativeSearchStore.winLeftPx - winPos.x),
                             top = (NativeSearchStore.winTopPx - winPos.y)
                         ) {
                             scale(2f, 2f, Offset.Zero) { drawLayer(underSearch) }
                         }
-                    } else if (!settled && underLib != null) {
+                    } else if (underLib != null) {
                         translate(
                             left = (NativeLibStore.winLeftPx - winPos.x),
                             top = (NativeLibStore.winTopPx - winPos.y)
                         ) {
                             scale(2f, 2f, Offset.Zero) { drawLayer(underLib) }
                         }
-                    } else if (!settled && underHome != null) {
+                    } else if (underHome != null) {
                         translate(
                             left = (NativeHomeStore.rectLeftPx - winPos.x),
                             top = (NativeHomeStore.rectTopPx - winPos.y)
@@ -351,17 +343,11 @@ private fun DockBackdropSlice(wash: Brush) {
                         }
                     }
                     if (detailLayer != null) {
-                        // 3.108.16：有烘焙成品就贴烘焙层（无效果、
-                        // 纯贴图），像素与原图层一致；烘焙未就绪
-                        // （刚打开的前几帧）才贴原带效果图层
-                        val srcLayer = if (NativeDetailStore.bakedReady) {
-                            NativeDetailStore.detailBakedLayer ?: detailLayer
-                        } else detailLayer
                         translate(
                             left = (NativeDetailStore.winLeftPx - winPos.x),
                             top = (NativeDetailStore.winTopPx - winPos.y)
                         ) {
-                            scale(2f, 2f, Offset.Zero) { drawLayer(srcLayer) }
+                            scale(2f, 2f, Offset.Zero) { drawLayer(detailLayer) }
                         }
                     }
                     drawRect(wash, size = size)
@@ -765,38 +751,18 @@ private fun DockMiniBar(
     // —— 琉璃光粒子：播时从未播区飞向进度前沿（网页 spawnMiniParticles）——
     val particles = remember { mutableStateListOf<DockParticle>() }
     var particleFrame by remember { mutableStateOf(0L) }
-    // 3.108.12：切歌清场——3.108.10 改看意图后，切歌时意图不变、
-    // 效果不重启，老歌的粒子会串到新歌里飞（cheng 指正：切下一首
-    // 不清场不对）；歌 key 一变就清，新歌从空场重攒
-    LaunchedEffect(st.trackKey) {
-        if (st.trackKey.isNotEmpty()) particles.clear()
-    }
-    // 3.108.10：粒子场改看「想播」意图（intent）不看瞬时 playing——
-    // playing 是播放器原始 isPlaying，中途短暂缓冲（网易流最常见）
-    // 就翻 false，旧写法每次翻转都重启效果、整场粒子全清，歌里
-    // 缓冲几次清几次、飞得断断续续（cheng 报：只网易的歌这样）；
-    // 意图缓冲时不变、真暂停才关，暂停清空照旧。生成仍只在真
-    // 出声（playing）时，缓冲期间不添新粒、老粒照常飞完
     LaunchedEffect(st.intent, isLiuli, st.hasTrack) {
         if (!st.intent || !isLiuli || !st.hasTrack) {
             particles.clear()
             return@LaunchedEffect
         }
         var lastSpawn = 0L
-        var prevProbeFm = 0L
         while (true) {
             withFrameMillis { fm ->
-                // 3.108.14 帧探针：记本循环帧间隔（详情开/主页分桶）
-                if (prevProbeFm > 0) FrameProbe.onDockFrame(fm - prevProbeFm, st.detail)
-                prevProbeFm = fm
                 particleFrame = fm
                 particles.removeAll { fm - it.bornAt > it.durMs + 80 }
                 val fracNow = if (st.durMs > 0) st.livePosMs().toFloat() / st.durMs else 0f
-                // 3.108.11：生成节奏按上游实际值——上游 spawnMiniParticles
-                // 由 timeupdate 驱动（约 250ms 一次）＋函数内 90ms 节流，
-                // 实际约 250ms 一批；旧 110ms 是移植时把节流值当成了
-                // 节奏，生成量约上游 2.3 倍、场子长期超员靠硬删压着
-                if (st.playing && fm - lastSpawn >= 250 && barWpx > 0 && barHpx > 0 &&
+                if (fm - lastSpawn >= 250 && barWpx > 0 && barHpx > 0 &&
                     fracNow > 0.001f && fracNow < 0.999f
                 ) {
                     lastSpawn = fm
@@ -815,21 +781,11 @@ private fun DockMiniBar(
                         val y0 = (10f + Random.nextFloat() *
                             maxOf(24f, barHpx / dens - 20f)) * dens
                         val dyv = (Random.nextFloat() - 0.5f) * 36f * dens
-                        // 3.108.11：寿命按上游原样定死 2.0–3.3s 随机
-                        // （与飞行距离无关）；3.108.8 的恒速是自加改动，
-                        // cheng 2026-12-06 定「按上游来」撤掉
-                        val durMs = 2000L + (Random.nextFloat() * 1300f).toLong()
-                        // 3.108.12：坐标改存绝对 dp（条左端为原点），
-                        // 不再存条宽比例——比例坐标一切页就按新条宽
-                        // 整体拉伸，同一批粒子的位置/速度/间距全变，
-                        // 看着像换了一套（cheng 指正：详情页粒子应
-                        // 直接复制主页的）；绝对坐标下切页只是条在
-                        // 变宽，粒子本身原样不动、接着飞
                         particles.add(
                             DockParticle(
-                                startX / dens, endX / dens,
-                                y0 / dens, dyv / dens,
-                                durMs,
+                                startX / barWpx, endX / barWpx,
+                                y0 / barHpx, dyv / barHpx,
+                                (2000 + Random.nextFloat() * 1300).toLong(),
                                 0.7f + Random.nextFloat() * 0.6f, fm
                             )
                         )
@@ -882,8 +838,8 @@ private fun DockMiniBar(
                     for (p in particles) {
                         val prog = ((fm - p.bornAt).toFloat() / p.durMs).coerceIn(0f, 1f)
                         val e = ParticleEase.transform(prog)
-                        val x = (p.startX + (p.endX - p.startX) * e).dp.toPx()
-                        val y = (p.y0 + p.dy * e).dp.toPx()
+                        val x = (p.startX + (p.endX - p.startX) * e) * size.width
+                        val y = (p.y0 + p.dy * e) * size.height
                         val a = if (prog < 0.12f) 0.85f * (prog / 0.12f)
                         else 0.85f * (1f - (prog - 0.12f) / 0.88f)
                         val s = p.s0 + (0.35f - p.s0) * prog

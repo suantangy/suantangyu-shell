@@ -609,7 +609,6 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
             Modifier
                 .fillMaxSize()
                 .drawWithContent {
-                    FrameProbe.onHomeDraw()
                     // 3.86.58：每帧都录（读 recordFrame 订阅滚动帧）；
                     // 图层半尺寸——以全视图宽高之半 record、内容
                     // scale 0.5 录入（Dock 侧 scale 2 画回），录制与

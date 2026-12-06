@@ -108,16 +108,6 @@ class KeepAliveService : Service() {
     private val tickRunnable = object : Runnable {
         override fun run() {
             try {
-                // 3.108.14 帧探针：每 2 秒把帧间隔/绘制/录制汇总进引擎日志
-                // 3.108.17：drain 前先采样面板当前刷新率（系统压档实证）
-                try {
-                    val dm = getSystemService(android.content.Context.DISPLAY_SERVICE)
-                        as? android.hardware.display.DisplayManager
-                    FrameProbe.refreshHz =
-                        dm?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
-                            ?.refreshRate ?: 0f
-                } catch (_: Exception) {}
-                try { FrameProbe.drain { m -> engineLog(m) } } catch (_: Exception) {}
                 if (nativeActive && player != null) {
                     // 原生模式：位置直接读播放器（真实值），每秒对齐一次锚点并同步给网页
                     val prevSec = positionMs / 1000
@@ -2905,16 +2895,11 @@ class KeepAliveService : Service() {
         val o = playerUiSnapshot()
         try {
             o.put("lyric", lyricLine)
-            // 3.108.10：播放意图（playWhenReady）随快照给 Dock——
-            // 缓冲时 playing 翻 false 但意图不变，粒子场看意图存亡
-            o.put(
-                "pwr",
-                try {
-                    player?.playWhenReady == true
-                } catch (_: Exception) {
-                    false
-                }
-            )
+        } catch (_: Exception) {
+        }
+        // 3.108.19：粒子场看播放意图（网页版只在真暂停清场，缓冲不算）
+        try {
+            o.put("pwr", player?.playWhenReady == true)
         } catch (_: Exception) {
         }
         return o

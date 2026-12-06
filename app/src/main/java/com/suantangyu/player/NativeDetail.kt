@@ -62,7 +62,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
@@ -103,8 +102,6 @@ data class DetailSong(
 
 object NativeDetailStore {
     var open by mutableStateOf(false)
-    // 3.108.14 帧探针：详情列表是否正在滑动（详情页写入、探针读）
-    var scrolling: Boolean = false
     var title by mutableStateOf("")
     var sub by mutableStateOf("")
     var desc by mutableStateOf("")
@@ -118,16 +115,6 @@ object NativeDetailStore {
     var songs by mutableStateOf<List<DetailSong>>(emptyList())
     var dataVersion by mutableStateOf(0)
     var detailLayer by mutableStateOf<GraphicsLayer?>(null)
-    // 3.108.16 烘焙层：详情图层（带 BlurEffect＋饱和）每次录制后把
-    // 成品烘进这张无效果的普通图层，Dock 切片改贴它——带效果的
-    // 图层被 Dock 每帧 drawLayer 是详情模式帧成本比主页多一倍的
-    // 来源（探针：主页贴 1 张满帧 120、详情贴 2 张会整段锁死
-    // ~28fps）。烘焙内容与原图层像素一致、录制节奏不变
-    var detailBakedLayer by mutableStateOf<GraphicsLayer?>(null)
-    var bakedReady by mutableStateOf(false)
-    // 详情页完全落位（入场动画完＋无拖动）：此时详情图层整片
-    // 不透明、底下那张页面图层全被盖住，Dock 切片可跳过不画
-    var pageSettled by mutableStateOf(false)
     var winLeftPx by mutableStateOf(0)
     var winTopPx by mutableStateOf(0)
     var rootShown by mutableStateOf(false)
@@ -336,17 +323,12 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
     var rootHpx by remember { mutableStateOf(0f) }
     val listState = rememberLazyListState()
     var recordFrame by remember { mutableStateOf(0) }
-    // 3.108.13：玻璃图层录制节流（上次录制时刻）——见根部 drawWithContent
-    var lastRecordMs by remember { mutableStateOf(0L) }
 
     // Dock 玻璃图层：与主页同配方（半尺寸录、BlurEffect 75 Clamp、饱和 1.85）
     val layer = rememberGraphicsLayer()
-    // 3.108.16 烘焙层：无任何效果，录制后把 layer 的成品烘进来
-    val bakedLayer = rememberGraphicsLayer()
     var layerFxSet by remember { mutableStateOf(false) }
     SideEffect {
         st.detailLayer = layer
-        st.detailBakedLayer = bakedLayer
         if (!layerFxSet && Build.VERSION.SDK_INT >= 31) {
             layerFxSet = true
             try {
@@ -374,17 +356,6 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
         }.collect { recordFrame++ }
     }
     LaunchedEffect(st.dataVersion) { recordFrame++ }
-    // 3.108.14 帧探针：滑动状态外报（探针汇总时标注长帧是否赶上滑动）
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.isScrollInProgress }.collect { st.scrolling = it }
-    }
-    // 3.108.16：落位外报——入场动画走完且无拖动时页面整片不透明，
-    // Dock 切片跳过底下那张页面图层（全被盖住、画了也看不见）
-    LaunchedEffect(Unit) {
-        snapshotFlow {
-            enterT.value >= 0.999f && dragA.value == 0f && !gestureClosing
-        }.collect { st.pageSettled = it }
-    }
 
     // 3.90.12：页面的淡出（ratioA）改由详情视图本身的 alpha 承担，
     // 位移（dragA）留在页面内的墙/内容图层上。原先两者同挂页面
@@ -553,20 +524,9 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                         }
                     }
                 .drawWithContent {
-                    FrameProbe.onDetailDraw()
                     val frame = recordFrame
-                    // 3.108.13：录制节流 50ms——原先详情页每画一帧就把
-                    // 整页（全屏 112 模糊墙＋列表）重录一遍进玻璃图层，
-                    // 滑动时每 3–4 帧就爆掉一帧的预算，Dock 的粒子跟着
-                    // 一卡一卡（cheng 录屏实证：滑动时粒子有时丝滑
-                    // 有时糊）；玻璃底本身是 75 重模糊，50ms 一录肉眼
-                    // 分辨不出，录制开销砍到零头。首帧 lastRecordMs=0
-                    // 立即录，不影响打开
-                    val nowR = android.os.SystemClock.uptimeMillis()
-                    if (frame >= 0 && nowR - lastRecordMs >= 50L) {
-                        lastRecordMs = nowR
+                    if (frame >= 0) {
                         try {
-                            val recT0 = System.nanoTime()
                             val cds = this
                             val strip = 240.dp.toPx()
                             val fw = size.width
@@ -580,15 +540,6 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                                     }
                                 }
                             }
-                            FrameProbe.onDetailRecord((System.nanoTime() - recT0) / 1_000_000)
-                            // 3.108.16 烘焙：带效果图层的成品当场烘进
-                            // 无效果图层，Dock 切片之后只贴烘焙层
-                            bakedLayer.record(
-                                IntSize((fw / 2f).toInt(), (fh / 2f).toInt())
-                            ) {
-                                drawLayer(layer)
-                            }
-                            st.bakedReady = true
                         } catch (_: Exception) {
                         }
                     }
@@ -615,24 +566,12 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                     Box(Modifier.fillMaxSize().clipToBounds()) {
                         Box(
                             Modifier
-                                .align(Alignment.Center)
-                                .fillMaxSize(0.2f)
+                                .fillMaxSize()
                                 .graphicsLayer {
-                                    // 3.108.15：墙改小图渲染——内容缩到
-                                    // 1/5、模糊半径同步除以 5、图层总缩放
-                                    // = 原 1.44/1.32 × 5，几何与糊度与
-                                    // 全尺寸渲染等价（112 强模糊下肉眼
-                                    // 无差），但模糊要吃的像素量降到约
-                                    // 1/25。帧探针实证（3.108.14 日志）：
-                                    // 滑动时整页重录回放这堵全屏墙是长帧
-                                    // 主源，重活后帧率还会整段锁死在
-                                    // ~28fps 十几秒（显示管线被打进低
-                                    // 功耗档），触发器都是这堵墙的全
-                                    // 尺寸反复渲染
-                                    scaleX = 1.44f * 5f
-                                    scaleY = 1.32f * 5f
+                                    scaleX = 1.44f
+                                    scaleY = 1.32f
                                     renderEffect = androidx.compose.ui.graphics.BlurEffect(
-                                        112f / 5f, 112f / 5f, TileMode.Clamp
+                                        112f, 112f, TileMode.Clamp
                                     )
                                 }
                         ) {
