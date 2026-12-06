@@ -564,6 +564,9 @@ fun NativeSearchRoot(onAction: (String, String, String) -> Unit) {
                                 }
                             }
                             NativeSearchStore.layerRecords++
+                            NativeDockStore.glassOffL = NativeSearchStore.winLeftPx
+                            NativeDockStore.glassOffT = NativeSearchStore.winTopPx
+                            NativeDockStore.glassHasContent = true
                         } catch (_: Exception) {
                         }
                     }

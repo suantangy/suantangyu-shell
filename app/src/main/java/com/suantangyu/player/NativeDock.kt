@@ -119,6 +119,13 @@ object NativeDockStore {
     // （Blur 75 Clamp＋饱和 1.85）；各页 store 的 xxxLayer 字段改为
     // 指向它（别名），歌曲卡等其它消费者读到的也是同一张
     var glassLayer by mutableStateOf<GraphicsLayer?>(null)
+    // 3.108.30：共用录图的「出处」——图里当前内容是哪页录的，就用那页
+    // 的根窗口位置对位（各页根位置不同：主页根被快照 rect 挪到标题栏
+    // 下方、其余三页在原点）。切换瞬间图里还是旧页的条，按出处摆位仍
+    // 落在同一窗口带上；3.108.29 用新页偏移画旧图，错位帧就是切页闪
+    var glassOffL by mutableStateOf(0)
+    var glassOffT by mutableStateOf(0)
+    var glassHasContent by mutableStateOf(false)
     var page by mutableStateOf("home")
     var collapsed by mutableStateOf(false)
     var detail by mutableStateOf(false)
@@ -298,8 +305,8 @@ private fun DockHalo(radiusDp: Float, offYDp: Float, blurDp: Float, alpha: Float
 private fun DockBackdropSlice(wash: Brush) {
     val st = NativeDockStore
     var winPos by remember { mutableStateOf(Offset.Zero) }
-    // 3.108.29：3.108.26 的垫图/接班已撤——四页共用一张录图后各支
-    // 画的本就是同一张（store 字段互为别名），没有换源交接可垫
+    // 3.108.29：四页共用一张录图（NativeDockStore.glassLayer）；
+    // 3.108.30：出图改按「出处偏移」摆位，理由见 glassOffL 处
     // 3.87.0：详情页在场时优先画详情视图录制的 GraphicsLayer——与主页
     // 同一方案（逐帧半尺寸录、糊+饱和挂图层），按窗口坐标对位
     val detailLayer = if (NativeDetailStore.blurActive()) {
@@ -316,41 +323,21 @@ private fun DockBackdropSlice(wash: Brush) {
         // 再盖详情图层、最后统一罩。页面在位时详情图层整条不透明、
         // 垫底不可见；页面拖离/关出时滑空的位置由垫底补上，不再只剩
         // 白纱（3.90.12 真机视频实锤：关完那一下字能透过迷你条读出）
-        val underSearch = if (NativeDockStore.page == "search" &&
-            NativeSearchStore.blurActive()
-        ) NativeSearchStore.searchLayer else null
-        val underLib = if (underSearch == null && NativeDockStore.page == "lib") {
-            NativeLibStore.libLayer
-        } else null
-        val underHome = if (underSearch == null && underLib == null &&
-            NativeDockStore.page == "home"
-        ) {
-            NativeHomeStore.homeLayer
+        // 3.108.30：垫底改用共用图＋出处偏移（图里本就是下层页录的条，
+        // 按出处摆位即原位；旧三支按当前页偏移画、图内容对不上时同样错位）
+        val underLayer = if (NativeDockStore.glassHasContent) {
+            NativeDockStore.glassLayer
         } else null
         Box(
             Modifier.fillMaxSize()
                 .onGloballyPositioned { winPos = it.positionInWindow() }
                 .drawWithContent {
-                    if (underSearch != null) {
+                    if (underLayer != null) {
                         translate(
-                            left = (NativeSearchStore.winLeftPx - winPos.x),
-                            top = (NativeSearchStore.winTopPx - winPos.y)
+                            left = (NativeDockStore.glassOffL - winPos.x),
+                            top = (NativeDockStore.glassOffT - winPos.y)
                         ) {
-                            scale(2f, 2f, Offset.Zero) { drawLayer(underSearch) }
-                        }
-                    } else if (underLib != null) {
-                        translate(
-                            left = (NativeLibStore.winLeftPx - winPos.x),
-                            top = (NativeLibStore.winTopPx - winPos.y)
-                        ) {
-                            scale(2f, 2f, Offset.Zero) { drawLayer(underLib) }
-                        }
-                    } else if (underHome != null) {
-                        translate(
-                            left = (NativeHomeStore.rectLeftPx - winPos.x),
-                            top = (NativeHomeStore.rectTopPx - winPos.y)
-                        ) {
-                            scale(2f, 2f, Offset.Zero) { drawLayer(underHome) }
+                            scale(2f, 2f, Offset.Zero) { drawLayer(underLayer) }
                         }
                     }
                     if (detailLayer != null) {
@@ -366,79 +353,22 @@ private fun DockBackdropSlice(wash: Brush) {
         )
         return
     }
-    // 3.88.0：搜索页在场时画搜索视图录制的 GraphicsLayer（详情同方案，
-    // 优先级：详情 > 搜索 > 主页）
-    val searchLayer = if (NativeSearchStore.blurActive()) {
-        NativeSearchStore.searchLayer
-    } else null
-    if (searchLayer != null) {
+    // 3.108.30：四页共用一张图后不再分支出图——画图里当前的内容，
+    // 偏移用录它那页留下的出处（glassOffL/T）。新页还没录时图里是
+    // 旧页的条，按出处摆位仍落在同一窗口带上，不跳位、不空窗；
+    // 有图就画（glassHasContent），不再等新页的 blurActive 标记，
+    // 设置页切换时标记滞后造成的透明闪一并消除
+    val sharedLayer = NativeDockStore.glassLayer
+    if (sharedLayer != null && NativeDockStore.glassHasContent) {
         Box(
             Modifier.fillMaxSize()
                 .onGloballyPositioned { winPos = it.positionInWindow() }
                 .drawWithContent {
                     translate(
-                        left = (NativeSearchStore.winLeftPx - winPos.x),
-                        top = (NativeSearchStore.winTopPx - winPos.y)
+                        left = (NativeDockStore.glassOffL - winPos.x),
+                        top = (NativeDockStore.glassOffT - winPos.y)
                     ) {
-                        scale(2f, 2f, Offset.Zero) { drawLayer(searchLayer) }
-                    }
-                    drawRect(wash, size = size)
-                }
-        )
-        return
-    }
-    // 3.91.0：资料库在场时画资料库视图录制的 GraphicsLayer（同方案）
-    val libLayer = if (NativeLibStore.blurActive()) NativeLibStore.libLayer else null
-    if (libLayer != null) {
-        Box(
-            Modifier.fillMaxSize()
-                .onGloballyPositioned { winPos = it.positionInWindow() }
-                .drawWithContent {
-                    translate(
-                        left = (NativeLibStore.winLeftPx - winPos.x),
-                        top = (NativeLibStore.winTopPx - winPos.y)
-                    ) {
-                        scale(2f, 2f, Offset.Zero) { drawLayer(libLayer) }
-                    }
-                    drawRect(wash, size = size)
-                }
-        )
-        return
-    }
-    // 3.92.0：设置页在场时画设置视图录制的 GraphicsLayer（同方案）
-    val setLayer = if (NativeSetStore.blurActive()) NativeSetStore.setLayer else null
-    if (setLayer != null) {
-        Box(
-            Modifier.fillMaxSize()
-                .onGloballyPositioned { winPos = it.positionInWindow() }
-                .drawWithContent {
-                    translate(
-                        left = (NativeSetStore.winLeftPx - winPos.x),
-                        top = (NativeSetStore.winTopPx - winPos.y)
-                    ) {
-                        scale(2f, 2f, Offset.Zero) { drawLayer(setLayer) }
-                    }
-                    drawRect(wash, size = size)
-                }
-        )
-        return
-    }
-    // 3.86.10：主页在场时改画主页录制的 GraphicsLayer（3.86.8 同款：
-    // 已挂 RenderEffect 模糊+饱和），按窗口坐标对位——不再用烘焙位图/WebView 截图糊
-    val homeLayer = if (NativeHomeStore.blurActive()) NativeHomeStore.homeLayer else null
-    if (homeLayer != null) {
-        // drawLayer 是 ContentDrawScope 的成员（drawBehind 的 DrawScope 没有），
-        // 故这一支走 drawWithContent；本 Box 无子内容，不调 drawContent 无副作用
-        Box(
-            Modifier.fillMaxSize()
-                .onGloballyPositioned { winPos = it.positionInWindow() }
-                .drawWithContent {
-                    translate(
-                        left = (NativeHomeStore.rectLeftPx - winPos.x),
-                        top = (NativeHomeStore.rectTopPx - winPos.y)
-                    ) {
-                        // 3.86.58：图层半尺寸录制，放大 2 倍画回原位
-                        scale(2f, 2f, Offset.Zero) { drawLayer(homeLayer) }
+                        scale(2f, 2f, Offset.Zero) { drawLayer(sharedLayer) }
                     }
                     drawRect(wash, size = size)
                 }
@@ -727,7 +657,7 @@ private fun DockSideBtn(
                     .clip(shape).dockPress(0.9f) { onClick() },
                 contentAlignment = Alignment.Center
             ) {
-                if (NativeHomeStore.blurActive() || NativeDetailStore.blurActive() || NativeSearchStore.blurActive() || NativeLibStore.blurActive() || NativeSetStore.blurActive() || NativeDockStore.detail) DockBackdropSlice(dockWash(false, dark))
+                if (NativeHomeStore.blurActive() || NativeDetailStore.blurActive() || NativeSearchStore.blurActive() || NativeLibStore.blurActive() || NativeSetStore.blurActive() || NativeDockStore.detail || NativeDockStore.glassHasContent) DockBackdropSlice(dockWash(false, dark))
                 if (home) DockSvg(D_HOME, 24.dp, col) else DockSearchIcon(24.dp, col)
             }
         }
@@ -826,7 +756,7 @@ private fun DockMiniBar(
                 ) { onOpenPlayer() }
         ) {
             // 3.90.13：闸放宽为任一图层在供就画——原先只认主页，详情/搜索在场时两条只剩白渐变、压不住亮内容
-            if (NativeHomeStore.blurActive() || NativeDetailStore.blurActive() || NativeSearchStore.blurActive() || NativeLibStore.blurActive() || NativeSetStore.blurActive() || NativeDockStore.detail) DockBackdropSlice(dockWash(true, dark))
+            if (NativeHomeStore.blurActive() || NativeDetailStore.blurActive() || NativeSearchStore.blurActive() || NativeLibStore.blurActive() || NativeSetStore.blurActive() || NativeDockStore.detail || NativeDockStore.glassHasContent) DockBackdropSlice(dockWash(true, dark))
             if (isLiuli && frac > 0f) {
                 // 网页 .mini-fill：固定 --pink #fa2d48（不随主题色），渐变
                 // 26/18/8/2 还要再乘 mask（72% 前全显、88% 处 .45、末端 0），
@@ -978,7 +908,7 @@ private fun DockTabBar(
         else -> RoundedCornerShape(28.dp)
     }
     Box(Modifier.fillMaxWidth().height(tabH.dp).clipToBounds()) {
-        val hasBd = NativeHomeStore.blurActive() || NativeDetailStore.blurActive() || NativeSearchStore.blurActive() || NativeLibStore.blurActive() || NativeSetStore.blurActive() || NativeDockStore.detail
+        val hasBd = NativeHomeStore.blurActive() || NativeDetailStore.blurActive() || NativeSearchStore.blurActive() || NativeLibStore.blurActive() || NativeSetStore.blurActive() || NativeDockStore.detail || NativeDockStore.glassHasContent
         val inner = if (isNetease) {
             // 网易风通栏：无整圈边框/阴影，只有顶边线；内容坐在上方 60dp
             if (hasBd) Modifier.fillMaxSize()
