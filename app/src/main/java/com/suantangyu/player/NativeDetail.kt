@@ -545,6 +545,7 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                                 }
                             }
                             NativeDetailStore.layerRecords++
+                            NativeDockStore.recDone++
                         } catch (_: Exception) {
                         }
                     }

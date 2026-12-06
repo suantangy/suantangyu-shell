@@ -616,6 +616,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                 }
                             }
                             NativeHomeStore.layerRecords++
+                            NativeDockStore.recDone++
                             NativeDockStore.glassOffL = NativeHomeStore.rectLeftPx
                             NativeDockStore.glassOffT = NativeHomeStore.rectTopPx
                             NativeDockStore.glassHasContent = true

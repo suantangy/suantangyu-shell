@@ -769,6 +769,7 @@ fun NativeLibRoot(onAction: (String, String, String) -> Unit) {
                                 }
                             }
                             NativeLibStore.layerRecords++
+                            NativeDockStore.recDone++
                             NativeDockStore.glassOffL = NativeLibStore.winLeftPx
                             NativeDockStore.glassOffT = NativeLibStore.winTopPx
                             NativeDockStore.glassHasContent = true

@@ -126,6 +126,9 @@ object NativeDockStore {
     var glassOffL by mutableStateOf(0)
     var glassOffT by mutableStateOf(0)
     var glassHasContent by mutableStateOf(false)
+    // 3.108.43 帧探针计数（玻璃/实底 A/B 实验专用，实验完随探针撤）
+    var recDone = 0
+    var recFrozen = 0
     var page by mutableStateOf("home")
     var collapsed by mutableStateOf(false)
     var detail by mutableStateOf(false)

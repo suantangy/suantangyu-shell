@@ -976,6 +976,7 @@ fun NativeSetRoot(onAction: (String, String, String) -> Unit) {
                                 }
                             }
                             NativeSetStore.layerRecords++
+                            NativeDockStore.recDone++
                             NativeDockStore.glassOffL = NativeSetStore.winLeftPx
                             NativeDockStore.glassOffT = NativeSetStore.winTopPx
                             NativeDockStore.glassHasContent = true
