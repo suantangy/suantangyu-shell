@@ -33,6 +33,43 @@ object FrameProbe {
 
     private var tickN = 0
 
+    // —— 3.108.17 系统级测量：与任何页面无关的独立帧时钟 ——
+    // 若页面全停时它也掉速，问题在应用之下（面板刷新率被系统
+    // 压档）；它满速而 dock 慢，问题才在 dock 视图内部
+    private var sysStarted = false
+    private var sysLastNs = 0L
+    private var sFrames = 0
+    private var sLong12 = 0
+    private var sMax = 0L
+
+    /** 面板当前刷新率（服务每轮 drain 前从 DisplayManager 填入） */
+    @Volatile
+    var refreshHz = 0f
+
+    private val sysCb = object : android.view.Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (sysLastNs > 0) {
+                val d = (frameTimeNanos - sysLastNs) / 1_000_000
+                if (d > 0 && d <= 1000) {
+                    sFrames++
+                    if (d > 12) sLong12++
+                    if (d > sMax) sMax = d
+                }
+            }
+            sysLastNs = frameTimeNanos
+            android.view.Choreographer.getInstance().postFrameCallback(this)
+        }
+    }
+
+    private fun ensureSysClock() {
+        if (sysStarted) return
+        sysStarted = true
+        try {
+            android.view.Choreographer.getInstance().postFrameCallback(sysCb)
+        } catch (_: Exception) {
+        }
+    }
+
     fun onDockFrame(deltaMs: Long, detail: Boolean) {
         if (deltaMs <= 0 || deltaMs > 1000) return
         if (detail) {
@@ -64,27 +101,33 @@ object FrameProbe {
 
     /** 服务 1 秒 tick 调用：每 2 秒汇一条（有帧数据才写） */
     fun drain(log: (String) -> Unit) {
+        ensureSysClock()
         tickN++
         if (tickN % 2 != 0) return
+        val sys = " | 系统帧 " + sFrames + " 长>12ms " + sLong12 +
+            " 最长 " + sMax + "ms 刷新率 " + refreshHz.toInt() + "Hz"
         if (dFrames > 0) {
             val scroll = if (NativeDetailStore.scrolling) " · 滑动中" else ""
             log(
                 "帧探针[详情] dock帧 " + dFrames +
                     " 长>12ms " + dLong12 + " >20ms " + dLong20 + " 最长 " + dMax + "ms" +
                     " | 详情绘制 " + detDraws + " 录制 " + detRecs + "次/" + detRecTotalMs +
-                    "ms 最长 " + detRecMaxMs + "ms" + scroll
+                    "ms 最长 " + detRecMaxMs + "ms" + scroll +
+                    " | 烘焙 " + (if (NativeDetailStore.bakedReady) "已生效" else "未生效") +
+                    " 落位 " + (if (NativeDetailStore.pageSettled) "是" else "否") + sys
             )
         }
         if (hFrames > 0) {
             log(
                 "帧探针[主页] dock帧 " + hFrames +
                     " 长>12ms " + hLong12 + " >20ms " + hLong20 + " 最长 " + hMax + "ms" +
-                    " | 主页绘制 " + homeDraws
+                    " | 主页绘制 " + homeDraws + sys
             )
         }
         dFrames = 0; dLong12 = 0; dLong20 = 0; dMax = 0L
         hFrames = 0; hLong12 = 0; hLong20 = 0; hMax = 0L
         detDraws = 0; detRecs = 0; detRecTotalMs = 0L; detRecMaxMs = 0L
         homeDraws = 0
+        sFrames = 0; sLong12 = 0; sMax = 0L
     }
 }

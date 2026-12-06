@@ -109,6 +109,14 @@ class KeepAliveService : Service() {
         override fun run() {
             try {
                 // 3.108.14 帧探针：每 2 秒把帧间隔/绘制/录制汇总进引擎日志
+                // 3.108.17：drain 前先采样面板当前刷新率（系统压档实证）
+                try {
+                    val dm = getSystemService(android.content.Context.DISPLAY_SERVICE)
+                        as? android.hardware.display.DisplayManager
+                    FrameProbe.refreshHz =
+                        dm?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+                            ?.refreshRate ?: 0f
+                } catch (_: Exception) {}
                 try { FrameProbe.drain { m -> engineLog(m) } } catch (_: Exception) {}
                 if (nativeActive && player != null) {
                     // 原生模式：位置直接读播放器（真实值），每秒对齐一次锚点并同步给网页
