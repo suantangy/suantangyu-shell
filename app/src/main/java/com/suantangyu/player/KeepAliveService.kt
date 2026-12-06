@@ -439,11 +439,6 @@ class KeepAliveService : Service() {
         return e
     }
 
-    /** 3.108.21 临时诊断：歌词链路定位用，定位后撤 */
-    fun lyricDiag(msg: String) {
-        engineLog("歌词诊断：$msg")
-    }
-
     private fun engineLog(msg: String) {
         // 3.5.0：每行带时间戳（HH:mm:ss）——复盘时能对出事发时段与时长（cheng 定）
         val line = try {

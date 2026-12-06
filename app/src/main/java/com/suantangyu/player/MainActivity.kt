@@ -781,7 +781,6 @@ class MainActivity : AppCompatActivity() {
                 NativePlayerStore.quality = ""
                 // 3.101.0：歌词本地化——当前歌变了，引擎自己取词
                 if (webDataMode) {
-                    try { svc.lyricDiag("触发取词 uiKey=$uiKey") } catch (_: Exception) {}
                     try { NativeLyricsEngine.onSongChanged(svc.currentSongJson()) } catch (_: Exception) {}
                     // 3.105.0：播放器杂项自给（原数据页推送字段）——喜欢/
                     // 进度条样式/故事/评论/弹幕/跟唱标记全从存储与引擎算
@@ -975,9 +974,8 @@ class MainActivity : AppCompatActivity() {
                 // refreshNativePlayer 抢走 lastPlayerUiKey，播放页那边的
                 // uiKey 守卫永远等不到变化，onSongChanged 自 3.101 起
                 // 从未触发过。触发点搬到这里（常驻路径，不依赖播放页
-                // 是否打开）；诊断行定位确认后与引擎诊断一并撤。
+                // 是否打开）。
                 if (webDataMode) {
-                    try { svc.lyricDiag("触发取词（dock） uiKey=$uiKey") } catch (_: Exception) {}
                     try { NativeLyricsEngine.onSongChanged(svc.currentSongJson()) } catch (_: Exception) {}
                 }
                 requestPlayerPushBurst()
