@@ -3541,7 +3541,17 @@ class KeepAliveService : Service() {
                 // 原生模式：通知按钮直达播放器；否则走老路转发网页
                 if (nativeActive && player != null) {
                     val p = player!!
-                    if (p.playbackState == Player.STATE_ENDED) {
+                    // 3.108.27：进程被杀后账本恢复了、播放器却是空的，
+                    // p.play() 只会空转（按钮像死的）——改走脑起播，
+                    // 把当前歌重新解析起播
+                    val loaded = try {
+                        p.mediaItemCount > 0
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (!loaded && brainActive && brainCurKey.isNotEmpty()) {
+                        tickHandler.post { brainPlayKey(brainCurrentKey()) }
+                    } else if (p.playbackState == Player.STATE_ENDED) {
                         // 已播完：playWhenReady 仍是 true 会误判成"暂停"，这里直接重播
                         cancelPendingAdvance()
                         try {
@@ -3996,11 +4006,21 @@ class KeepAliveService : Service() {
             return
         }
         if (key == brainCurrentKey() && nativeActive) {
-            pushSync(
-                JSONObject().put("t", "advanced").put("key", key)
-                    .put("url", nativeUrl).put("repeat", false)
-            )
-            return
+            // 3.108.27：播放器真装着歌才算「已在播」走同步捷径；进程
+            // 重启恢复后播放器是空的，捷径会把起播吞掉——不 return，
+            // 落到下面走真起播
+            val loaded = try {
+                (player?.mediaItemCount ?: 0) > 0
+            } catch (_: Exception) {
+                false
+            }
+            if (loaded) {
+                pushSync(
+                    JSONObject().put("t", "advanced").put("key", key)
+                        .put("url", nativeUrl).put("repeat", false)
+                )
+                return
+            }
         }
         brainOpGen++
         brainStartKey = key
@@ -4121,6 +4141,39 @@ class KeepAliveService : Service() {
                 brainSleepUntilMs = 0L
             }
             brainActive = true
+            // 3.108.27：账本恢复了但展示字段还停在默认值（标题
+            // 「酸汤鱼音乐」/歌手「准备播放」），迷你条看着像没恢复过。
+            // 按当前键把歌名/歌手/封面/时长回填（只展示，仍不起播；
+            // 起播走 toggle 的空载分支重新解析）
+            try {
+                val sj = currentSongJson()
+                if (sj != null) {
+                    val nmv = sj.optString("name")
+                    if (nmv.isNotEmpty()) title = nmv
+                    val arv = sj.optString("artist").ifEmpty { sj.optString("singer") }
+                    if (arv.isNotEmpty()) artist = arv
+                    var cov = ""
+                    for (f in arrayOf(
+                        "cover", "pic", "albumPic", "album_pic", "picurl", "picUrl",
+                        "albumpic", "hts_albumpic", "img", "image", "albumImg"
+                    )) {
+                        val v = sj.optString(f, "")
+                        if (v.startsWith("http")) {
+                            cov = v
+                            break
+                        }
+                    }
+                    if (cov.isNotEmpty() && cov != coverUrl) {
+                        coverUrl = cov
+                        coverBitmap = null
+                        Thread { downloadCover(cov) }.start()
+                    }
+                    val iv = sj.optLong("interval", 0)
+                    if (iv > 0) durationMs = iv * 1000
+                    updateSessionMetadata()
+                }
+            } catch (_: Exception) {
+            }
             val nm = if (brainCurKey.isNotEmpty()) brainNameOf(brainCurKey) else ""
             val curPart = if (nm.isNotEmpty()) " 当前 " + nm else ""
             engineLog("引擎：脑状态恢复 队列 " + qs.size + " 首" + curPart)
