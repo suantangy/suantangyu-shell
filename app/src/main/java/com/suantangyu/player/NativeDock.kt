@@ -769,7 +769,11 @@ private fun DockMiniBar(
                 particleFrame = fm
                 particles.removeAll { fm - it.bornAt > it.durMs + 80 }
                 val fracNow = if (st.durMs > 0) st.livePosMs().toFloat() / st.durMs else 0f
-                if (st.playing && fm - lastSpawn >= 110 && barWpx > 0 && barHpx > 0 &&
+                // 3.108.11：生成节奏按上游实际值——上游 spawnMiniParticles
+                // 由 timeupdate 驱动（约 250ms 一次）＋函数内 90ms 节流，
+                // 实际约 250ms 一批；旧 110ms 是移植时把节流值当成了
+                // 节奏，生成量约上游 2.3 倍、场子长期超员靠硬删压着
+                if (st.playing && fm - lastSpawn >= 250 && barWpx > 0 && barHpx > 0 &&
                     fracNow > 0.001f && fracNow < 0.999f
                 ) {
                     lastSpawn = fm
@@ -788,15 +792,10 @@ private fun DockMiniBar(
                         val y0 = (10f + Random.nextFloat() *
                             maxOf(24f, barHpx / dens - 20f)) * dens
                         val dyv = (Random.nextFloat() - 0.5f) * 36f * dens
-                        // 3.108.8：恒速——寿命按飞行距离定（基准 60dp/s
-                        // ×0.85–1.15 抖动，钳 1.5–5s）。原固定寿命
-                        // 2–3.3s 让宽条（详情通栏）上的粒子同命飞更远
-                        // ＝看着更快、且同条内近慢远快；恒速后两页
-                        // 手感一致（cheng 2026-12-06 定）
-                        val travelDp = (startX - endX) / dens
-                        val speed = 60f * (0.85f + Random.nextFloat() * 0.3f)
-                        val durMs = (travelDp / speed * 1000f)
-                            .toLong().coerceIn(1500L, 5000L)
+                        // 3.108.11：寿命按上游原样定死 2.0–3.3s 随机
+                        // （与飞行距离无关）；3.108.8 的恒速是自加改动，
+                        // cheng 2026-12-06 定「按上游来」撤掉
+                        val durMs = 2000L + (Random.nextFloat() * 1300f).toLong()
                         particles.add(
                             DockParticle(
                                 startX / barWpx, endX / barWpx,
