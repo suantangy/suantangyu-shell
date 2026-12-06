@@ -136,6 +136,9 @@ object NativeSearchStore {
     // （NativeSheet.kt），本 store 不再持有卡片状态
     var dataVersion by mutableStateOf(0)
     var searchLayer by mutableStateOf<GraphicsLayer?>(null)
+    // 3.108.26：玻璃补录信号与录制计数（同主页成例）
+    var glassTick by mutableStateOf(0)
+    var layerRecords = 0
 
     // 3.89.1：顶部条带图层（换源菜单在搜索页的玻璃底）——searchLayer 只录
     // 底部 240dp 一条（Dock 用），菜单在页顶、切它必然切空（3.89.0 的
@@ -540,6 +543,7 @@ fun NativeSearchRoot(onAction: (String, String, String) -> Unit) {
         }
     }
     LaunchedEffect(st.dataVersion) { recordFrame++ }
+    LaunchedEffect(st.glassTick) { if (st.glassTick > 0) recordFrame++ }
 
     val topInset = if (NativeHomeStore.rectTopPx > 0) {
         with(density) { NativeHomeStore.rectTopPx.toDp() }
@@ -580,6 +584,7 @@ fun NativeSearchRoot(onAction: (String, String, String) -> Unit) {
                                     }
                                 }
                             }
+                            NativeSearchStore.layerRecords++
                         } catch (_: Exception) {
                         }
                     }

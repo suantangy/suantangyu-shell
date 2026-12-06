@@ -169,6 +169,10 @@ object NativeHomeStore {
     // 3.86.10：毛玻璃换 3.86.8 的图层机制——NativeHomeRoot 录 GraphicsLayer
     // （RenderEffect 模糊+饱和），Dock 画层；不用 3.86.5 的截视图烘焙位图
     var homeLayer by mutableStateOf<GraphicsLayer?>(null)
+    // 3.108.26：玻璃补录信号（回前台/获焦/切到本页时 +1，页面收到即
+    // 补录一帧）与录制计数（Dock 垫图接班判定用）
+    var glassTick by mutableStateOf(0)
+    var layerRecords = 0
     // 3.86.48（基线 3.86.37＋移植 3.86.39 已验好的换源卡片效果）：顶部条带
     // 图层（菜单玻璃底，NativeHomeRoot 录、HomePlatMenu 画）
     var homeLayerTop by mutableStateOf<GraphicsLayer?>(null)
@@ -593,6 +597,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
             recordFrame++
         }
     }
+    LaunchedEffect(st.glassTick) { if (st.glassTick > 0) recordFrame++ }
     LaunchedEffect(vis) {
         if (vis && listState.firstVisibleItemIndex == 0 &&
             listState.firstVisibleItemScrollOffset <= 4
@@ -629,6 +634,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                     }
                                 }
                             }
+                            NativeHomeStore.layerRecords++
                         } catch (_: Exception) {
                         }
                     }

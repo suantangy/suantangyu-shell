@@ -372,8 +372,28 @@ class MainActivity : AppCompatActivity() {
     // 整组不出现，滚动刷新都不回来）。回前台时向网页重取一次推
     // 送、并从服务刷新一遍曲目快照，闸按现状重新对齐。首次启动
     // pageReady 未到时跳过（加载自带 kick，不重复）
+    /** 3.108.26：给五个页面发玻璃补录信号（页面收到即补录一帧） */
+    private fun bumpGlassTicks() {
+        try {
+            NativeHomeStore.glassTick++
+            NativeSearchStore.glassTick++
+            NativeLibStore.glassTick++
+            NativeSetStore.glassTick++
+            NativeDetailStore.glassTick++
+        } catch (_: Exception) {
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // 3.108.26：重新获焦（下拉通知栏收起/切后台回来等）时补录——
+        // 失焦期间系统可能丢弃页面录图，静态页不会自己重录
+        if (hasFocus) bumpGlassTicks()
+    }
+
     override fun onResume() {
         super.onResume()
+        bumpGlassTicks()
         // 3.108.0：回前台对账改全原生（原向数据页重取推送的两路已删）：
         // Dock 外观按存储重对齐、曲目快照从服务刷新一遍
         try { NativeDockSync.apply() } catch (_: Exception) {}
@@ -865,6 +885,17 @@ class MainActivity : AppCompatActivity() {
     fun goPageNative(p: String) {
         if (webDataMode) {
             NativeDockStore.page = p
+            // 3.108.26：先给目标页发补录信号，让它露面首帧就补录，
+            // Dock 换源时录图尽量已到位（差的那一帧由 Dock 垫图兜）
+            try {
+                when (p) {
+                    "home" -> NativeHomeStore.glassTick++
+                    "search" -> NativeSearchStore.glassTick++
+                    "lib" -> NativeLibStore.glassTick++
+                    "set" -> NativeSetStore.glassTick++
+                }
+            } catch (_: Exception) {
+            }
             // 3.106.0：进资料库页时引擎补推一份最新名单
             if (p == "lib") {
                 try { NativeLibEngine.push() } catch (_: Exception) {}

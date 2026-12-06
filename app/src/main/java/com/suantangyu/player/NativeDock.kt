@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -50,6 +51,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -291,6 +293,27 @@ private fun DockHalo(radiusDp: Float, offYDp: Float, blurDp: Float, alpha: Float
 private fun DockBackdropSlice(wash: Brush) {
     val st = NativeDockStore
     var winPos by remember { mutableStateOf(Offset.Zero) }
+    // 3.108.26：垫图——记住最后一张已确认录到内容的页面图层。切页时
+    // 新图层首帧还没录好（差一帧就透）、或静态页图层被系统丢弃时，
+    // 先垫它再压罩，不让页面原文透出。接班规则：候选图层的录制计数
+    // 越过「到达本支时的计数」才算到位、才接班当垫图（详情支有自己
+    // 的垫底，不走这里；此处管搜索/资料库/设置/主页四支与无图层兜底）
+    var heldLayer by remember { mutableStateOf<GraphicsLayer?>(null) }
+    var heldLeft by remember { mutableStateOf(0f) }
+    var heldTop by remember { mutableStateOf(0f) }
+    var pendLayer by remember { mutableStateOf<GraphicsLayer?>(null) }
+    var pendBase by remember { mutableStateOf(-1) }
+    fun adopt(l: GraphicsLayer, lx: Float, ty: Float, rc: Int) {
+        if (pendLayer !== l) {
+            pendLayer = l
+            pendBase = rc
+        }
+        if (heldLayer !== l && rc > pendBase) {
+            heldLayer = l
+            heldLeft = lx
+            heldTop = ty
+        }
+    }
     // 3.87.0：详情页在场时优先画详情视图录制的 GraphicsLayer——与主页
     // 同一方案（逐帧半尺寸录、糊+饱和挂图层），按窗口坐标对位
     val detailLayer = if (NativeDetailStore.blurActive()) {
@@ -363,10 +386,25 @@ private fun DockBackdropSlice(wash: Brush) {
         NativeSearchStore.searchLayer
     } else null
     if (searchLayer != null) {
+        SideEffect {
+            adopt(
+                searchLayer, NativeSearchStore.winLeftPx.toFloat(),
+                NativeSearchStore.winTopPx.toFloat(), NativeSearchStore.layerRecords
+            )
+        }
         Box(
             Modifier.fillMaxSize()
                 .onGloballyPositioned { winPos = it.positionInWindow() }
                 .drawWithContent {
+                    val held = heldLayer
+                    if (held != null && held !== searchLayer) {
+                        translate(
+                            left = heldLeft - winPos.x,
+                            top = heldTop - winPos.y
+                        ) {
+                            scale(2f, 2f, Offset.Zero) { drawLayer(held) }
+                        }
+                    }
                     translate(
                         left = (NativeSearchStore.winLeftPx - winPos.x),
                         top = (NativeSearchStore.winTopPx - winPos.y)
@@ -381,10 +419,25 @@ private fun DockBackdropSlice(wash: Brush) {
     // 3.91.0：资料库在场时画资料库视图录制的 GraphicsLayer（同方案）
     val libLayer = if (NativeLibStore.blurActive()) NativeLibStore.libLayer else null
     if (libLayer != null) {
+        SideEffect {
+            adopt(
+                libLayer, NativeLibStore.winLeftPx.toFloat(),
+                NativeLibStore.winTopPx.toFloat(), NativeLibStore.layerRecords
+            )
+        }
         Box(
             Modifier.fillMaxSize()
                 .onGloballyPositioned { winPos = it.positionInWindow() }
                 .drawWithContent {
+                    val held = heldLayer
+                    if (held != null && held !== libLayer) {
+                        translate(
+                            left = heldLeft - winPos.x,
+                            top = heldTop - winPos.y
+                        ) {
+                            scale(2f, 2f, Offset.Zero) { drawLayer(held) }
+                        }
+                    }
                     translate(
                         left = (NativeLibStore.winLeftPx - winPos.x),
                         top = (NativeLibStore.winTopPx - winPos.y)
@@ -399,10 +452,25 @@ private fun DockBackdropSlice(wash: Brush) {
     // 3.92.0：设置页在场时画设置视图录制的 GraphicsLayer（同方案）
     val setLayer = if (NativeSetStore.blurActive()) NativeSetStore.setLayer else null
     if (setLayer != null) {
+        SideEffect {
+            adopt(
+                setLayer, NativeSetStore.winLeftPx.toFloat(),
+                NativeSetStore.winTopPx.toFloat(), NativeSetStore.layerRecords
+            )
+        }
         Box(
             Modifier.fillMaxSize()
                 .onGloballyPositioned { winPos = it.positionInWindow() }
                 .drawWithContent {
+                    val held = heldLayer
+                    if (held != null && held !== setLayer) {
+                        translate(
+                            left = heldLeft - winPos.x,
+                            top = heldTop - winPos.y
+                        ) {
+                            scale(2f, 2f, Offset.Zero) { drawLayer(held) }
+                        }
+                    }
                     translate(
                         left = (NativeSetStore.winLeftPx - winPos.x),
                         top = (NativeSetStore.winTopPx - winPos.y)
@@ -418,12 +486,27 @@ private fun DockBackdropSlice(wash: Brush) {
     // 已挂 RenderEffect 模糊+饱和），按窗口坐标对位——不再用烘焙位图/WebView 截图糊
     val homeLayer = if (NativeHomeStore.blurActive()) NativeHomeStore.homeLayer else null
     if (homeLayer != null) {
+        SideEffect {
+            adopt(
+                homeLayer, NativeHomeStore.rectLeftPx.toFloat(),
+                NativeHomeStore.rectTopPx.toFloat(), NativeHomeStore.layerRecords
+            )
+        }
         // drawLayer 是 ContentDrawScope 的成员（drawBehind 的 DrawScope 没有），
         // 故这一支走 drawWithContent；本 Box 无子内容，不调 drawContent 无副作用
         Box(
             Modifier.fillMaxSize()
                 .onGloballyPositioned { winPos = it.positionInWindow() }
                 .drawWithContent {
+                    val held = heldLayer
+                    if (held != null && held !== homeLayer) {
+                        translate(
+                            left = heldLeft - winPos.x,
+                            top = heldTop - winPos.y
+                        ) {
+                            scale(2f, 2f, Offset.Zero) { drawLayer(held) }
+                        }
+                    }
                     translate(
                         left = (NativeHomeStore.rectLeftPx - winPos.x),
                         top = (NativeHomeStore.rectTopPx - winPos.y)
@@ -435,6 +518,24 @@ private fun DockBackdropSlice(wash: Brush) {
                 }
         )
         return
+    }
+    // 3.108.26：无页面图层在供时，手里还有垫图就画垫图＋罩——断供
+    // 窗口里比只剩 dockGlass 渐变底更接近在供时的观感
+    val heldFinal = heldLayer
+    if (heldFinal != null) {
+        Box(
+            Modifier.fillMaxSize()
+                .onGloballyPositioned { winPos = it.positionInWindow() }
+                .drawWithContent {
+                    translate(
+                        left = heldLeft - winPos.x,
+                        top = heldTop - winPos.y
+                    ) {
+                        scale(2f, 2f, Offset.Zero) { drawLayer(heldFinal) }
+                    }
+                    drawRect(wash, size = size)
+                }
+        )
     }
     // 3.94.0：截图位图兜底已整套删除——无任何页面图层在供时不再画
     // 切片，Dock 靠 dockGlass 自身的渐变底＋边框＋阴影撑住（同网页

@@ -115,6 +115,9 @@ object NativeDetailStore {
     var songs by mutableStateOf<List<DetailSong>>(emptyList())
     var dataVersion by mutableStateOf(0)
     var detailLayer by mutableStateOf<GraphicsLayer?>(null)
+    // 3.108.26：玻璃补录信号与录制计数（同主页成例）
+    var glassTick by mutableStateOf(0)
+    var layerRecords = 0
     var winLeftPx by mutableStateOf(0)
     var winTopPx by mutableStateOf(0)
     var rootShown by mutableStateOf(false)
@@ -356,6 +359,7 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
         }.collect { recordFrame++ }
     }
     LaunchedEffect(st.dataVersion) { recordFrame++ }
+    LaunchedEffect(st.glassTick) { if (st.glassTick > 0) recordFrame++ }
 
     // 3.90.12：页面的淡出（ratioA）改由详情视图本身的 alpha 承担，
     // 位移（dragA）留在页面内的墙/内容图层上。原先两者同挂页面
@@ -540,6 +544,7 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                                     }
                                 }
                             }
+                            NativeDetailStore.layerRecords++
                         } catch (_: Exception) {
                         }
                     }
