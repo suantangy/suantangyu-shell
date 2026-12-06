@@ -133,6 +133,8 @@ object NativeDockStore {
     // 3.108.10：播放意图（playWhenReady）——缓冲不翻、真暂停才关，
     // 粒子场存亡看它不看 playing（见 DockMiniBar 粒子效果注释）
     var intent by mutableStateOf(false)
+    // 3.108.12：当前歌 key（脑 uiKey）——切歌清场用
+    var trackKey by mutableStateOf("")
     var anchorPosMs by mutableStateOf(0L)
     var anchorAtMs by mutableStateOf(0L)
     var durMs by mutableStateOf(0L)
@@ -752,6 +754,12 @@ private fun DockMiniBar(
     // —— 琉璃光粒子：播时从未播区飞向进度前沿（网页 spawnMiniParticles）——
     val particles = remember { mutableStateListOf<DockParticle>() }
     var particleFrame by remember { mutableStateOf(0L) }
+    // 3.108.12：切歌清场——3.108.10 改看意图后，切歌时意图不变、
+    // 效果不重启，老歌的粒子会串到新歌里飞（cheng 指正：切下一首
+    // 不清场不对）；歌 key 一变就清，新歌从空场重攒
+    LaunchedEffect(st.trackKey) {
+        if (st.trackKey.isNotEmpty()) particles.clear()
+    }
     // 3.108.10：粒子场改看「想播」意图（intent）不看瞬时 playing——
     // playing 是播放器原始 isPlaying，中途短暂缓冲（网易流最常见）
     // 就翻 false，旧写法每次翻转都重启效果、整场粒子全清，歌里
@@ -796,10 +804,16 @@ private fun DockMiniBar(
                         // （与飞行距离无关）；3.108.8 的恒速是自加改动，
                         // cheng 2026-12-06 定「按上游来」撤掉
                         val durMs = 2000L + (Random.nextFloat() * 1300f).toLong()
+                        // 3.108.12：坐标改存绝对 dp（条左端为原点），
+                        // 不再存条宽比例——比例坐标一切页就按新条宽
+                        // 整体拉伸，同一批粒子的位置/速度/间距全变，
+                        // 看着像换了一套（cheng 指正：详情页粒子应
+                        // 直接复制主页的）；绝对坐标下切页只是条在
+                        // 变宽，粒子本身原样不动、接着飞
                         particles.add(
                             DockParticle(
-                                startX / barWpx, endX / barWpx,
-                                y0 / barHpx, dyv / barHpx,
+                                startX / dens, endX / dens,
+                                y0 / dens, dyv / dens,
                                 durMs,
                                 0.7f + Random.nextFloat() * 0.6f, fm
                             )
@@ -853,8 +867,8 @@ private fun DockMiniBar(
                     for (p in particles) {
                         val prog = ((fm - p.bornAt).toFloat() / p.durMs).coerceIn(0f, 1f)
                         val e = ParticleEase.transform(prog)
-                        val x = (p.startX + (p.endX - p.startX) * e) * size.width
-                        val y = (p.y0 + p.dy * e) * size.height
+                        val x = (p.startX + (p.endX - p.startX) * e).dp.toPx()
+                        val y = (p.y0 + p.dy * e).dp.toPx()
                         val a = if (prog < 0.12f) 0.85f * (prog / 0.12f)
                         else 0.85f * (1f - (prog - 0.12f) / 0.88f)
                         val s = p.s0 + (0.35f - p.s0) * prog
