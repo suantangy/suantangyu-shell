@@ -59,6 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeDefaults
+import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
@@ -328,7 +329,13 @@ private fun LabBar(hazeState: HazeState, glassOn: Boolean, content: @Composable 
     val shape = RoundedCornerShape(28.dp)
     Box(Modifier.fillMaxWidth().height(56.dp).clip(shape)) {
         if (glassOn) {
-            Box(Modifier.fillMaxSize().hazeChild(state = hazeState, style = labGlassStyle))
+            // inputScale=None 是关键：Haze 默认 Auto 会把采样缩到 1/3、糊半径也乘 1/3，
+            // 安卓上出来的糊度严重不足（第一版实验页的字透过 Dock 还能看清，就是它）。
+            Box(
+                Modifier.fillMaxSize().hazeChild(state = hazeState, style = labGlassStyle) {
+                    inputScale = HazeInputScale.None
+                },
+            )
         } else {
             Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.85f)))
         }
