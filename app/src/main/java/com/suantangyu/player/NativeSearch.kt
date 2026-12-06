@@ -545,7 +545,9 @@ fun NativeSearchRoot(onAction: (String, String, String) -> Unit) {
             Modifier.fillMaxSize()
                 .drawWithContent {
                     val frame = recordFrame
-                    if (st.rootShown && frame >= 0) {
+                    if (st.rootShown && frame >= 0 &&
+                        NativeDockStore.glassRecDue(listState.isScrollInProgress)
+                    ) {
                         try {
                             val cds = this
                             val strip = 240.dp.toPx()

@@ -956,7 +956,9 @@ fun NativeSetRoot(onAction: (String, String, String) -> Unit) {
             Modifier.fillMaxSize()
                 .drawWithContent {
                     val frame = recordFrame
-                    if (st.active() && frame >= 0 && frame != lastRecordedFrame) {
+                    if (st.active() && frame >= 0 && frame != lastRecordedFrame &&
+                        NativeDockStore.glassRecDue(listState.isScrollInProgress)
+                    ) {
                         lastRecordedFrame = frame
                         try {
                             val cds = this
