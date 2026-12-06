@@ -31,6 +31,12 @@ object FrameProbe {
         var drawSum = 0.0
         var layoutSum = 0.0
         var inputSum = 0.0
+        // 3.108.34：补齐其余阶段——v1 实测总耗时 20–30ms 而绘制+布局+
+        // 输入只有约 1.5ms，缺口必在动画/同步/命令提交/换缓冲里
+        var animSum = 0.0
+        var syncSum = 0.0
+        var cmdSum = 0.0
+        var swapSum = 0.0
         var deltaN = 0
         var deltaMiss = 0 // 间隔 >12.5ms（丢了 120Hz 的拍）
         var deltaBad = 0 // 间隔 >25ms
@@ -38,6 +44,7 @@ object FrameProbe {
         fun reset() {
             n = 0; workSum = 0.0; workMax = 0.0; workOver = 0
             drawSum = 0.0; layoutSum = 0.0; inputSum = 0.0
+            animSum = 0.0; syncSum = 0.0; cmdSum = 0.0; swapSum = 0.0
             deltaN = 0; deltaMiss = 0; deltaBad = 0; deltaMax = 0.0
         }
     }
@@ -68,6 +75,10 @@ object FrameProbe {
                     a.drawSum += fm.getMetric(FrameMetrics.DRAW_DURATION) / 1e6
                     a.layoutSum += fm.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION) / 1e6
                     a.inputSum += fm.getMetric(FrameMetrics.INPUT_HANDLING_DURATION) / 1e6
+                    a.animSum += fm.getMetric(FrameMetrics.ANIMATION_DURATION) / 1e6
+                    a.syncSum += fm.getMetric(FrameMetrics.SYNC_DURATION) / 1e6
+                    a.cmdSum += fm.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION) / 1e6
+                    a.swapSum += fm.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION) / 1e6
                 } catch (_: Exception) {
                 }
             }
@@ -119,11 +130,16 @@ object FrameProbe {
             val drawAvg = if (a.n > 0) a.drawSum / a.n else 0.0
             val layoutAvg = if (a.n > 0) a.layoutSum / a.n else 0.0
             val inputAvg = if (a.n > 0) a.inputSum / a.n else 0.0
+            val animAvg = if (a.n > 0) a.animSum / a.n else 0.0
+            val syncAvg = if (a.n > 0) a.syncSum / a.n else 0.0
+            val cmdAvg = if (a.n > 0) a.cmdSum / a.n else 0.0
+            val swapAvg = if (a.n > 0) a.swapSum / a.n else 0.0
             val missPct = if (a.deltaN > 0) a.deltaMiss * 100 / a.deltaN else 0
             val badPct = if (a.deltaN > 0) a.deltaBad * 100 / a.deltaN else 0
             svc.diagLog(
                 "帧探针 page=$page 工作帧=${a.n} 均=${fmt(workAvg)}ms 最大=${fmt(a.workMax)}ms " +
-                    "超8.3占=$overPct% (绘制=${fmt(drawAvg)} 布局=${fmt(layoutAvg)} 输入=${fmt(inputAvg)}) " +
+                    "超8.3占=$overPct% (绘制=${fmt(drawAvg)} 布局=${fmt(layoutAvg)} 输入=${fmt(inputAvg)} " +
+                    "动画=${fmt(animAvg)} 同步=${fmt(syncAvg)} 提交=${fmt(cmdAvg)} 换缓冲=${fmt(swapAvg)}) " +
                     "节奏帧=${a.deltaN} 丢拍=$missPct% 大丢=$badPct% 间隔最大=${fmt(a.deltaMax)}ms"
             )
             a.reset()
