@@ -132,6 +132,8 @@ object NativeDockStore {
     var playing by mutableStateOf(false)
     // 3.108.19：播放意图（playWhenReady）——粒子场存亡看它，对齐网页版
     var intent by mutableStateOf(false)
+    // 3.108.20：当前歌键（脑快照 uiKey），切歌清场用
+    var trackKey by mutableStateOf("")
     var anchorPosMs by mutableStateOf(0L)
     var anchorAtMs by mutableStateOf(0L)
     var durMs by mutableStateOf(0L)
@@ -794,6 +796,11 @@ private fun DockMiniBar(
                 }
             }
         }
+    }
+    // 3.108.20：切歌清场——老粒子的终点是上一首的进度前沿，切歌即清、
+    // 从空场重新攒（cheng 拍板；同曲重播 uiKey 不变、不清）
+    LaunchedEffect(st.trackKey) {
+        if (st.trackKey.isNotEmpty()) particles.clear()
     }
     Box(
         Modifier.fillMaxWidth().height(miniH.dp)
