@@ -101,6 +101,39 @@ class MainActivity : AppCompatActivity() {
             }
         } catch (_: Exception) {
         }
+        // 3.108.18：3.108.17 探针实证面板模式全程 120Hz、但系统给
+        // 应用的 vsync 派发在详情页会被除频到 ~30Hz（独立帧时钟与
+        // dock 帧逐窗同数）——mode 票管不到派发。再补一张派发票：
+        // Android 15 的 View.setRequestedFrameRate（为「系统给动画
+        // 视图除频」而设的正规通道；编译 SDK 34 没有此 API，反射
+        // 调用，低版本自动跳过）——遍历视图树每个视图都投上
+        try {
+            val m = reqFrameRateMethod
+            if (m != null) {
+                fun walk(v: android.view.View) {
+                    try {
+                        m.invoke(v, 120f)
+                    } catch (_: Exception) {
+                    }
+                    if (v is android.view.ViewGroup) {
+                        for (i in 0 until v.childCount) walk(v.getChildAt(i))
+                    }
+                }
+                walk(window.decorView)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private val reqFrameRateMethod: java.lang.reflect.Method? by lazy {
+        try {
+            android.view.View::class.java.getMethod(
+                "setRequestedFrameRate",
+                Float::class.javaPrimitiveType
+            )
+        } catch (_: Exception) {
+            null
+        }
     }
 
     companion object {
