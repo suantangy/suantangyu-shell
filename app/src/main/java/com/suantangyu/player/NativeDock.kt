@@ -130,7 +130,15 @@ object NativeDockStore {
     var recDone = 0
     var recFrozen = 0
     var page by mutableStateOf("home")
-    var collapsed by mutableStateOf(false)
+    // 3.108.45 C 实验：冻结 Dock 收展——滚动写入一律不收，Dock 全程
+    // 展开静止，量滚动联动动画的账；实验完随探针一并撤
+    var freezeCollapse = true
+    private var collapsedState by mutableStateOf(false)
+    var collapsed: Boolean
+        get() = collapsedState
+        set(v) {
+            if (!freezeCollapse) collapsedState = v
+        }
     var detail by mutableStateOf(false)
     // 3.90.12：网页推来的 detail 原值；生效 detail 在详情在场期间被 rootShown 顶住、等 onHidden 才释放（网页版导航栏等页面走完才回来）
     var detailWeb by mutableStateOf(false)
@@ -306,12 +314,85 @@ private fun DockHalo(radiusDp: Float, offYDp: Float, blurDp: Float, alpha: Float
  */
 @Composable
 private fun DockBackdropSlice(wash: Brush) {
-    // 3.108.44 B 实验：实底——不画任何录图层，垫一层不透明底再罩
-    // 原 wash（颜色与玻璃版同族），底下不再透页面内容；A/B 量完
-    // 玻璃的账后决定去留，实验完随探针一并撤
-    val base = if (NativeDockStore.dark) Color(0xFF1C1C1E) else Color.White
-    Box(Modifier.fillMaxSize().background(base).background(wash))
+    val st = NativeDockStore
+    var winPos by remember { mutableStateOf(Offset.Zero) }
+    // 3.108.29：四页共用一张录图（NativeDockStore.glassLayer）；
+    // 3.108.30：出图改按「出处偏移」摆位，理由见 glassOffL 处
+    // 3.87.0：详情页在场时优先画详情视图录制的 GraphicsLayer——与主页
+    // 同一方案（逐帧半尺寸录、糊+饱和挂图层），按窗口坐标对位
+    val detailLayer = if (NativeDetailStore.blurActive()) {
+        NativeDetailStore.detailLayer
+    } else null
+    // 3.90.15：进这一支只看 Dock 的 detail 态、不再等详情图层在供。
+    // 手势关页后详情根立刻隐藏（rootShown=false），但 Dock 的
+    // detail 态要等网页回推才释放——3.90.14 真机视频里这段差了约
+    // 2 秒，其间旧条件三支全落空、迷你条只剩白渐变（亮主页上瓷砖
+    // 直接透出）。差窗里只垫底+罩也够实底
+    if (detailLayer != null || NativeDockStore.detail) {
+        // 3.90.13：详情图层之下先垫下层页面的糊（按当前页签取搜索或
+        // 主页的原始图层——blurActive 的 !detail 条款在这里正好绕开），
+        // 再盖详情图层、最后统一罩。页面在位时详情图层整条不透明、
+        // 垫底不可见；页面拖离/关出时滑空的位置由垫底补上，不再只剩
+        // 白纱（3.90.12 真机视频实锤：关完那一下字能透过迷你条读出）
+        // 3.108.30：垫底改用共用图＋出处偏移（图里本就是下层页录的条，
+        // 按出处摆位即原位；旧三支按当前页偏移画、图内容对不上时同样错位）
+        val underLayer = if (NativeDockStore.glassHasContent) {
+            NativeDockStore.glassLayer
+        } else null
+        Box(
+            Modifier.fillMaxSize()
+                .onGloballyPositioned { winPos = it.positionInWindow() }
+                .drawWithContent {
+                    if (underLayer != null) {
+                        translate(
+                            left = (NativeDockStore.glassOffL - winPos.x),
+                            top = (NativeDockStore.glassOffT - winPos.y)
+                        ) {
+                            scale(2f, 2f, Offset.Zero) { drawLayer(underLayer) }
+                        }
+                    }
+                    if (detailLayer != null) {
+                        translate(
+                            left = (NativeDetailStore.winLeftPx - winPos.x),
+                            top = (NativeDetailStore.winTopPx - winPos.y)
+                        ) {
+                            scale(2f, 2f, Offset.Zero) { drawLayer(detailLayer) }
+                        }
+                    }
+                    drawRect(wash, size = size)
+                }
+        )
+        return
+    }
+    // 3.108.30：四页共用一张图后不再分支出图——画图里当前的内容，
+    // 偏移用录它那页留下的出处（glassOffL/T）。新页还没录时图里是
+    // 旧页的条，按出处摆位仍落在同一窗口带上，不跳位、不空窗；
+    // 有图就画（glassHasContent），不再等新页的 blurActive 标记，
+    // 设置页切换时标记滞后造成的透明闪一并消除
+    val sharedLayer = NativeDockStore.glassLayer
+    if (sharedLayer != null && NativeDockStore.glassHasContent) {
+        Box(
+            Modifier.fillMaxSize()
+                .onGloballyPositioned { winPos = it.positionInWindow() }
+                .drawWithContent {
+                    translate(
+                        left = (NativeDockStore.glassOffL - winPos.x),
+                        top = (NativeDockStore.glassOffT - winPos.y)
+                    ) {
+                        scale(2f, 2f, Offset.Zero) { drawLayer(sharedLayer) }
+                    }
+                    drawRect(wash, size = size)
+                }
+        )
+        return
+    }
+    // 3.94.0：截图位图兜底已整套删除——无任何页面图层在供时不再画
+    // 切片，Dock 靠 dockGlass 自身的渐变底＋边框＋阴影撑住（同网页
+    // 无 backdrop 时的观感）；位图截取机器（captureDockBackdrop 等）
+    // 与网页 1_182/1_183 滚动通知同步退役
 }
+
+/** 与 dockGlass 的底色同值：有截取图时改由切片画（图在下、罩在上） */
 private fun dockWash(shown: Boolean, dark: Boolean): Brush {
     return if (dark) {
         val c = if (shown) Color(0xC72C2C2E) else Color(0xD11C1C1E)
@@ -587,7 +668,7 @@ private fun DockSideBtn(
                     .clip(shape).dockPress(0.9f) { onClick() },
                 contentAlignment = Alignment.Center
             ) {
-                DockBackdropSlice(dockWash(false, dark))
+                if (NativeHomeStore.blurActive() || NativeDetailStore.blurActive() || NativeSearchStore.blurActive() || NativeLibStore.blurActive() || NativeSetStore.blurActive() || NativeDockStore.detail || NativeDockStore.glassHasContent) DockBackdropSlice(dockWash(false, dark))
                 if (home) DockSvg(D_HOME, 24.dp, col) else DockSearchIcon(24.dp, col)
             }
         }
@@ -686,7 +767,7 @@ private fun DockMiniBar(
                 ) { onOpenPlayer() }
         ) {
             // 3.90.13：闸放宽为任一图层在供就画——原先只认主页，详情/搜索在场时两条只剩白渐变、压不住亮内容
-            DockBackdropSlice(dockWash(true, dark))
+            if (NativeHomeStore.blurActive() || NativeDetailStore.blurActive() || NativeSearchStore.blurActive() || NativeLibStore.blurActive() || NativeSetStore.blurActive() || NativeDockStore.detail || NativeDockStore.glassHasContent) DockBackdropSlice(dockWash(true, dark))
             if (isLiuli && frac > 0f) {
                 // 网页 .mini-fill：固定 --pink #fa2d48（不随主题色），渐变
                 // 26/18/8/2 还要再乘 mask（72% 前全显、88% 处 .45、末端 0），
@@ -838,7 +919,7 @@ private fun DockTabBar(
         else -> RoundedCornerShape(28.dp)
     }
     Box(Modifier.fillMaxWidth().height(tabH.dp).clipToBounds()) {
-        val hasBd = true // 3.108.44 B 实验：实底常在，不再看图层在供与否
+        val hasBd = NativeHomeStore.blurActive() || NativeDetailStore.blurActive() || NativeSearchStore.blurActive() || NativeLibStore.blurActive() || NativeSetStore.blurActive() || NativeDockStore.detail || NativeDockStore.glassHasContent
         val inner = if (isNetease) {
             // 网易风通栏：无整圈边框/阴影，只有顶边线；内容坐在上方 60dp
             if (hasBd) Modifier.fillMaxSize()

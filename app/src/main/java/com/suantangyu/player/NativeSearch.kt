@@ -545,7 +545,7 @@ fun NativeSearchRoot(onAction: (String, String, String) -> Unit) {
             Modifier.fillMaxSize()
                 .drawWithContent {
                     val frame = recordFrame
-                    if (st.rootShown && frame >= 0 && NativeSongSheetStore.visible) {
+                    if (st.rootShown && frame >= 0) {
                         try {
                             val cds = this
                             val strip = 240.dp.toPx()

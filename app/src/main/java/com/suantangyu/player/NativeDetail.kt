@@ -529,7 +529,7 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                     }
                 .drawWithContent {
                     val frame = recordFrame
-                    if (frame >= 0 && NativeSongSheetStore.visible) {
+                    if (frame >= 0) {
                         try {
                             val cds = this
                             val strip = 240.dp.toPx()

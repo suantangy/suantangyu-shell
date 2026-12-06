@@ -749,7 +749,7 @@ fun NativeLibRoot(onAction: (String, String, String) -> Unit) {
             Modifier.fillMaxSize()
                 .drawWithContent {
                     val frame = recordFrame
-                    if (st.active() && frame >= 0 && frame != lastRecordedFrame && NativeSongSheetStore.visible) {
+                    if (st.active() && frame >= 0 && frame != lastRecordedFrame) {
                         lastRecordedFrame = frame
                         try {
                             val cds = this
