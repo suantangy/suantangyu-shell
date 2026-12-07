@@ -573,7 +573,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
             LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp,
-                    bottom = 0.dp) // -538：cheng 2026-12-07 令，取消屏底白边——底留白清零，榜单瓷砖贴到屏最底边，屏底白条（标签行＋安全区露根底 #F3F3F6）随之消失；末行可能进手势条区，他已点头
+                    bottom = (-88).dp) // -539：cheng 2026-12-07 令，瓷砖贴屏底边——-538 只清了底留白不够，瓷砖下面还有标签（8dp＋16dp）＋12dp 段尾＋安全区/底垫约 52dp 白，共约 88dp；底垫取负值把整段推到屏外，瓷砖底边贴住屏底边，末行标签被裁掉（他只要瓷砖贴底）
             ) {
                 // —— 双卡 ——
                 item(key = "duo") {
