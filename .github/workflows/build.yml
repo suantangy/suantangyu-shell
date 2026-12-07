@@ -66,6 +66,18 @@ jobs:
           name: suantangyu-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
 
+      # 3.108.52-release：debug/release A/B 帧率对照。release 用 debug keystore
+      # 签名（与 debug 安装同签名，可覆盖安装），仍是真 release 构建（R8 + 不可调试）。
+      # debug 构建路径不动；release 失败只拦 release，不动 debug 产物。
+      - name: Build release APK
+        run: ./gradle-9.8.0/bin/gradle assembleRelease --no-daemon
+
+      - name: Upload release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: suantangyu-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+
       # 检查更新的数据源：每次构建后发一个公开 Release，网页点“检查更新”时查 releases/latest。
       # tag 用 v<versionName>-<run_number>，同版本号多次构建也不会撞 tag；网页比对时只取横杠前的版本号，
       # 所以壳发版必须同时升 versionName，否则同版本号的新构建不会被判为新版本。
@@ -75,4 +87,4 @@ jobs:
         run: |
           VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
           TAG="v${VERSION}-${GITHUB_RUN_NUMBER}"
-          gh release create "$TAG" app/build/outputs/apk/debug/app-debug.apk --title "酸汤鱼音乐 v${VERSION}" --generate-notes
+          gh release create "$TAG" app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release.apk --title "酸汤鱼音乐 v${VERSION}" --generate-notes

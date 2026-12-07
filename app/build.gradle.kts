@@ -43,8 +43,18 @@ android {
     }
 
     buildTypes {
+        // 3.108.52-release：debug/release A/B 帧率对照专用。R8 开 + 资源压缩，
+        // 签名仍用 debug keystore（与现有 debug 安装同签名，可直接覆盖安装），
+        // 但这仍是真 release 构建：debuggable=false。minify 关着的旧 release
+        // 块已作废（今晚所有探针数都是 debug 数，须用此版同口径对照）。
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
     compileOptions {
