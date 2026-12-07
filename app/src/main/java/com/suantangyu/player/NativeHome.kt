@@ -573,7 +573,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
             LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp,
-                    bottom = (if (st.safeBWeb > 0) st.safeBWeb else st.safeBottomDp).dp) // -537：去主页白底（向搜索页看齐）——砍掉 157dp 底留白，内容贴到底、透过透明导航栏滑到屏底；3.86.12 的 157dp 校准（末行瓷砖距屏底）随之作废
+                    bottom = 0.dp) // -538：cheng 2026-12-07 令，取消屏底白边——底留白清零，榜单瓷砖贴到屏最底边，屏底白条（标签行＋安全区露根底 #F3F3F6）随之消失；末行可能进手势条区，他已点头
             ) {
                 // —— 双卡 ——
                 item(key = "duo") {
