@@ -3,6 +3,7 @@ package com.suantangyu.player
 import android.os.Build
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -457,13 +459,22 @@ private fun HomeCover(url: String, modifier: Modifier, radius: androidx.compose.
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NativeHomeRoot(onAction: (String, String) -> Unit) {
     val st = NativeHomeStore
     if (!st.enabled) return
     val vis = st.visibleNow()
     val pal = remember(st.dark) { HomePal(st.dark) }
-    val listState = rememberLazyListState()
+    // 3.108.52-533 A/B：加宽预取窗口（落雪 windowSize 的 Compose 对应物）——
+    // hotList 整块 640dp 进视口那一帧 32 个 Text 集中测量（最差帧 24ms）；
+    // ahead 1.0 视口让整块提前备好、量尺寸的活分摊到前面帧里。
+    // 止损线：最差帧没改善或均值变差就撤。
+    // 注意：1.12.1 里 cacheWindow 只走 state 参数（LazyColumn 没有这参数），
+    // LazyLayoutCacheWindow 在 foundation.lazy.layout 包。
+    val listState = rememberLazyListState(
+        cacheWindow = LazyLayoutCacheWindow(aheadFraction = 1.0f, behindFraction = 0.3f)
+    )
     // 3.108.51：毛玻璃改走 Haze 同树采样（ShellRoot 挂 hazeSource、
     // Dock/菜单直接采样），本页不再录图层（3.86.58 的逐帧录制与
     // 3.86.48 的顶部条带图层整套删除）
