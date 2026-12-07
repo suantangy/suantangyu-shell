@@ -1,6 +1,7 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
+    // 3.108.52：AGP 9.0 起 Kotlin 支持内置，kotlin.android 插件已删除
+    //（留着会在配置期硬失败，CI 523 实锤）；只留 Compose 编译器插件。
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
