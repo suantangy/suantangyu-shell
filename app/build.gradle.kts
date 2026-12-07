@@ -75,9 +75,11 @@ dependencies {
     implementation("org.chromium.net:cronet-embedded:119.6045.31")
     // 3.3.0 原生解析：QuickJS 引擎（LX 音源脚本在服务内运行，不依赖 WebView）
     implementation("wang.harlon.quickjs:wrapper-android:3.2.3")
-    // 3.80.0：Compose（原生队列 sheet；BOM 2024.10.00 保持不动，Kotlin
-    // 2.4.0 的 Compose 编译器插件向后兼容旧版运行时）
-    implementation(platform("androidx.compose:compose-bom:2024.10.00"))
+    // 3.108.52：Compose BOM 2026.09.00（照 myMusic）：Haze 2.0.1 的依赖树
+    // 本来就会把 ui/runtime/animation 顶到 1.12.1，只剩 foundation 1.10.0 /
+    // material3 1.3.0 混着跑（CI 524 的解析结果）；BOM 一步对齐到
+    // 1.12.1 / material3 1.4.0，本地 kcheck 已按这套版本验过 EXIT 0。
+    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
