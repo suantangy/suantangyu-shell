@@ -17,19 +17,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
-      - name: Download Gradle 8.7
+      - name: Download Gradle 9.8.0
         run: |
-          wget -q https://services.gradle.org/distributions/gradle-8.7-bin.zip
-          unzip -q gradle-8.7-bin.zip
+          wget -q https://services.gradle.org/distributions/gradle-9.8.0-bin.zip
+          unzip -q gradle-9.8.0-bin.zip
 
       - name: Accept Android SDK licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+
+      # 3.108.52：Haze 2.0.1 要求 compileSdk 37；装平台 37.0 + build-tools 37.0.0
+      #（包名照 myMusic 的 CI：platforms;android-37.0）。
+      - name: Install Android SDK 37
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0"
 
       # 固定签名：每台新机器现生成的 debug key 都不同，覆盖安装会报 -7 签名不同；
       # 用 Secrets 里存的固定 debug.keystore 还原到 ~/.android/debug.keystore，之后所有构建签名一致。
@@ -52,7 +58,7 @@ jobs:
           keytool -list -keystore app/debug.keystore -storepass android 2>&1 | grep -E "SHA-256|androiddebugkey" || echo "app keystore unreadable"
 
       - name: Build debug APK
-        run: ./gradle-8.7/bin/gradle assembleDebug --no-daemon
+        run: ./gradle-9.8.0/bin/gradle assembleDebug --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
