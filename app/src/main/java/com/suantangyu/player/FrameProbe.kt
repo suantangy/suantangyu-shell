@@ -23,8 +23,10 @@ object FrameProbe {
     private var lastSummaryMs = 0L
     private var lastCollapsed = false
     private var collapseToggles = 0
-    // 3.108.47：分账——已生效（collapsedVisual）翻转次数＋滚动中帧的
-    // 工作/节奏分开累计，判 .46 的滚停收展到底有没有在滚动期间生效
+    // 3.108.47：分账——已生效翻转次数＋滚动中帧的工作/节奏分开累计，
+    // 判 .46 的滚停收展到底有没有在滚动期间生效
+    // 3.108.51：收展防抖已撤，滚动中分账随 scrolling 字段一并删除；
+    // 已生效切换改读 collapsed（与收展切换同数）
     private var lastVisual = false
     private var visualToggles = 0
 
@@ -46,17 +48,11 @@ object FrameProbe {
         var deltaMiss = 0 // 间隔 >12.5ms（丢了 120Hz 的拍）
         var deltaBad = 0 // 间隔 >25ms
         var deltaMax = 0.0
-        // 3.108.47：滚动中（NativeDockStore.scrolling 为真）的分账
-        var scrN = 0
-        var scrWorkSum = 0.0
-        var scrDeltaN = 0
-        var scrDeltaMiss = 0
         fun reset() {
             n = 0; workSum = 0.0; workMax = 0.0; workOver = 0
             drawSum = 0.0; layoutSum = 0.0; inputSum = 0.0
             animSum = 0.0; syncSum = 0.0; cmdSum = 0.0; swapSum = 0.0
             deltaN = 0; deltaMiss = 0; deltaBad = 0; deltaMax = 0.0
-            scrN = 0; scrWorkSum = 0.0; scrDeltaN = 0; scrDeltaMiss = 0
         }
     }
 
@@ -90,10 +86,6 @@ object FrameProbe {
                     a.syncSum += fm.getMetric(FrameMetrics.SYNC_DURATION) / 1e6
                     a.cmdSum += fm.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION) / 1e6
                     a.swapSum += fm.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION) / 1e6
-                    if (NativeDockStore.scrolling) {
-                        a.scrN++
-                        a.scrWorkSum += total
-                    }
                 } catch (_: Exception) {
                 }
             }
@@ -115,10 +107,6 @@ object FrameProbe {
                             if (dMs > 12.5) a.deltaMiss++
                             if (dMs > 25.0) a.deltaBad++
                             if (dMs > a.deltaMax) a.deltaMax = dMs
-                            if (NativeDockStore.scrolling) {
-                                a.scrDeltaN++
-                                if (dMs > 12.5) a.scrDeltaMiss++
-                            }
                         }
                     }
                     lastFrameNs = frameTimeNanos
@@ -127,7 +115,9 @@ object FrameProbe {
                         lastCollapsed = c
                         collapseToggles++
                     }
-                    val vis = NativeDockStore.collapsedVisual
+                    // 3.108.51：收展防抖已撤（琉璃光回边滑边动），
+                    // 已生效切换即收展切换本身，读 collapsed
+                    val vis = NativeDockStore.collapsed
                     if (vis != lastVisual) {
                         lastVisual = vis
                         visualToggles++
@@ -160,14 +150,11 @@ object FrameProbe {
             val swapAvg = if (a.n > 0) a.swapSum / a.n else 0.0
             val missPct = if (a.deltaN > 0) a.deltaMiss * 100 / a.deltaN else 0
             val badPct = if (a.deltaN > 0) a.deltaBad * 100 / a.deltaN else 0
-            val scrAvg = if (a.scrN > 0) a.scrWorkSum / a.scrN else 0.0
-            val scrMissPct = if (a.scrDeltaN > 0) a.scrDeltaMiss * 100 / a.scrDeltaN else 0
             svc.diagLog(
                 "帧探针 page=$page 工作帧=${a.n} 均=${fmt(workAvg)}ms 最大=${fmt(a.workMax)}ms " +
                     "超8.3占=$overPct% (绘制=${fmt(drawAvg)} 布局=${fmt(layoutAvg)} 输入=${fmt(inputAvg)} " +
                     "动画=${fmt(animAvg)} 同步=${fmt(syncAvg)} 提交=${fmt(cmdAvg)} 换缓冲=${fmt(swapAvg)}) " +
-                    "节奏帧=${a.deltaN} 丢拍=$missPct% 大丢=$badPct% 间隔最大=${fmt(a.deltaMax)}ms " +
-                    "滚动中: 工作帧=${a.scrN} 均=${fmt(scrAvg)}ms 节奏帧=${a.scrDeltaN} 丢拍=$scrMissPct%"
+                    "节奏帧=${a.deltaN} 丢拍=$missPct% 大丢=$badPct% 间隔最大=${fmt(a.deltaMax)}ms"
             )
             a.reset()
         }

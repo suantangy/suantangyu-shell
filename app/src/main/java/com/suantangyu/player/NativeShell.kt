@@ -1,0 +1,197 @@
+package com.suantangyu.player
+
+// 单树（路线一，cheng 2026-12-07 批准重开）：四个页签页＋标题行＋详情页＋
+// Dock＋站源菜单＋播放页＋队列＋歌曲操作卡＋设置弹窗同处一棵 Compose 树
+// （同一个 ComposeView、一次 setContent）。3.108.41 只搬了树、机制没换，
+// cheng 裁定不够；3.108.42 把 Dock 玻璃换成 Haze 1.3.1 同树采样后仍不
+// 够，整树退回 .30。3.108.51 重开：Haze 用 .42 同款 1.3.1（hazeSource/
+// hazeChild；2.0.1 的 Kotlin 元数据是 2.4.0，壳工具链 2.0.20 读不了），
+// 逐帧录图（glassLayer/underLayer/各页 record 块）整套退役；播放页/队列/操作卡/弹窗也进树（.42 仍留旧总盖层）。
+//
+// 槽位显隐沿用旧独立视图的 INVISIBLE 语义：alpha 0＋吞触摸，组合不销毁，
+// 滚动/输入状态不丢。显隐判定仍由 MainActivity 的 sync* 函数计算后写进
+// 各 store 的 slotShown，本文件只读。
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.zIndex
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+
+@Composable
+fun ShellRoot(
+    onHomeAction: (String, String) -> Unit,
+    onSearchAction: (String, String, String) -> Unit,
+    onLibAction: (String, String, String) -> Unit,
+    onSetAction: (String, String, String) -> Unit,
+    onDetailAction: (String, String) -> Unit,
+    onDockTab: (String) -> Unit,
+    onDockToggle: () -> Unit,
+    onDockNext: () -> Unit,
+    onDockOpenPlayer: () -> Unit,
+    onDockQueue: () -> Unit,
+    onPlatMenuSelect: (String) -> Unit,
+    onPlatMenuDismiss: () -> Unit,
+    onPlayerClose: () -> Unit,
+    onPlayerToggle: () -> Unit,
+    onPlayerPrev: () -> Unit,
+    onPlayerNext: () -> Unit,
+    onPlayerSeek: (Long) -> Unit,
+    onPlayerMode: () -> Unit,
+    onPlayerFav: () -> Unit,
+    onPlayerRate: (Float) -> Unit,
+    onPlayerSleep: (Int, Boolean, String) -> Unit,
+    onPlayerQueue: () -> Unit,
+    onPlayerOpenWeb: () -> Unit,
+    onPlayerTool: (String) -> Unit,
+    onQueuePlay: (String) -> Unit,
+    onQueueRemove: (String) -> Unit,
+    onQueueMove: (String, Int) -> Unit,
+    onQueueLoadMore: () -> Unit,
+    onQueueHidden: () -> Unit,
+    onSetPopupAction: (String, String, String) -> Unit,
+    showWebBtn: Boolean,
+) {
+    val hazeState = remember { HazeState() }
+    SideEffect {
+        if (NativeDockStore.hazeState !== hazeState) {
+            NativeDockStore.hazeState = hazeState
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
+        // 被 Dock/操作卡/菜单采样的内容区：四页签页＋标题行＋详情（Dock 本身不在内）
+        Box(Modifier.fillMaxSize().hazeSource(hazeState)) {
+            ShellSlot(shown = NativeHomeStore.slotShown) {
+                // 主页槽位几何照旧视图的 LayoutParams：跟快照 rect 走，
+                // 高截到窗口底（3.86.11：底边出屏会把视口垫到屏外）
+                val hst = NativeHomeStore
+                val density = LocalDensity.current
+                val parentH = LocalContext.current.resources.displayMetrics.heightPixels
+                val targetH = minOf(
+                    hst.rectHeightPx,
+                    (parentH - hst.rectTopPx).coerceAtLeast(0)
+                )
+                Box(
+                    Modifier
+                        .offset { IntOffset(hst.rectLeftPx, hst.rectTopPx) }
+                        .size(
+                            with(density) { hst.rectWidthPx.toDp() },
+                            with(density) { targetH.toDp() }
+                        )
+                ) {
+                    NativeHomeRoot(onAction = onHomeAction)
+                }
+            }
+            ShellSlot(shown = NativeSearchStore.slotShown) {
+                NativeSearchRoot(onAction = onSearchAction)
+            }
+            ShellSlot(shown = NativeLibStore.slotShown) {
+                NativeLibRoot(onAction = onLibAction)
+            }
+            ShellSlot(shown = NativeSetStore.slotShown) {
+                NativeSetRoot(onAction = onSetAction)
+            }
+
+            // 标题行：自带 headerNow() 门控，层序在页签页之上、详情之下
+            Box(Modifier.fillMaxSize().zIndex(2f)) {
+                HomeHeaderNative()
+            }
+
+            // 详情页：open 时在场、关完（onHidden）离场，层序在标题行之上、Dock 之下
+            if (NativeDetailStore.viewShown) {
+                Box(Modifier.fillMaxSize().zIndex(3f)) {
+                    NativeDetailRoot(onAction = onDetailAction)
+                }
+            }
+        }
+
+        // 站源菜单：内容区之上、Dock 之下（旧总盖层同位）
+        if (NativeHomeStore.platMenuShown &&
+            (NativeDockStore.page == "home" || NativeDockStore.page == "search" ||
+                NativeDockStore.page == "lib" || NativeDockStore.page == "set")
+        ) {
+            HomePlatMenu(
+                onSelect = onPlatMenuSelect,
+                onDismiss = onPlatMenuDismiss
+            )
+        }
+
+        Box(Modifier.fillMaxSize().zIndex(4f)) {
+            NativeDockRoot(
+                onTab = onDockTab,
+                onToggle = onDockToggle,
+                onNext = onDockNext,
+                onOpenPlayer = onDockOpenPlayer,
+                onQueue = onDockQueue,
+            )
+        }
+
+        // 播放页／队列：各带 visible 门，旧总盖层同位（Dock 之上）
+        NativePlayerRoot(
+            onClose = onPlayerClose,
+            onToggle = onPlayerToggle,
+            onPrev = onPlayerPrev,
+            onNext = onPlayerNext,
+            onSeek = onPlayerSeek,
+            onMode = onPlayerMode,
+            onFav = onPlayerFav,
+            onRate = onPlayerRate,
+            onSleep = onPlayerSleep,
+            onQueue = onPlayerQueue,
+            onOpenWeb = onPlayerOpenWeb,
+            onTool = onPlayerTool,
+            showWebBtn = showWebBtn,
+        )
+        NativeQueueRoot(
+            onPlay = onQueuePlay,
+            onRemove = onQueueRemove,
+            onMove = onQueueMove,
+            onLoadMore = onQueueLoadMore,
+            onHidden = onQueueHidden,
+        )
+
+        // 3.89.0：全 App 共用歌曲操作卡——盖层最末，压住 Dock 与标题行，同网页遮罩语义
+        NativeSongSheet()
+        // 3.93.0：设置页六弹窗原生层——盖层最末，自带全屏罩压住 Dock 与标题行，设置页不再让位
+        NativeSetPopups(onAction = onSetPopupAction)
+    }
+}
+
+/**
+ * 页签页槽位：shown 时 zIndex 压过其它页签页；隐藏时 alpha 0 且吞掉
+ * 落进本槽的触摸（对齐旧视图 INVISIBLE 保状态的语义）。
+ */
+@Composable
+private fun ShellSlot(shown: Boolean, content: @Composable () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .zIndex(if (shown) 1f else 0f)
+            .graphicsLayer { alpha = if (shown) 1f else 0f }
+            .then(
+                if (shown) Modifier else Modifier.pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            awaitPointerEvent().changes.forEach { it.consume() }
+                        }
+                    }
+                }
+            )
+    ) {
+        content()
+    }
+}

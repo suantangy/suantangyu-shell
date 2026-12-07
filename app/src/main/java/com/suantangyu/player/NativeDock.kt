@@ -1,6 +1,7 @@
 package com.suantangyu.player
 
 import android.graphics.Bitmap
+import android.os.Build
 import android.util.LruCache
 import android.graphics.BlurMaskFilter
 import android.os.SystemClock
@@ -98,6 +99,11 @@ import kotlinx.coroutines.delay
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.random.Random
+import dev.chrisbanes.haze.HazeDefaults
+import dev.chrisbanes.haze.HazeInputScale
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeChild
 
 // ===== 3.85.0 原生 Dock（三期：迷你条＋底部导航）=====
 // 照网页 1_180 的 #dock 全栈复刻（审计 dock_audit_1_180.md）：三套
@@ -113,63 +119,20 @@ import kotlin.random.Random
 
 object NativeDockStore {
     var enabled by mutableStateOf(false)
-    // 3.108.29：Dock 玻璃共用录图（办法二）——四个页签页共录这一张，
-    // Dock 永远只画这一张、切页不换源（照网页 backdrop 的形状：来源
-    // 恒定、内容随前台页更新）。由 Dock 视图根部创建发布并挂配方
-    // （Blur 75 Clamp＋饱和 1.85）；各页 store 的 xxxLayer 字段改为
-    // 指向它（别名），歌曲卡等其它消费者读到的也是同一张
-    var glassLayer by mutableStateOf<GraphicsLayer?>(null)
-    // 3.108.30：共用录图的「出处」——图里当前内容是哪页录的，就用那页
-    // 的根窗口位置对位（各页根位置不同：主页根被快照 rect 挪到标题栏
-    // 下方、其余三页在原点）。切换瞬间图里还是旧页的条，按出处摆位仍
-    // 落在同一窗口带上；3.108.29 用新页偏移画旧图，错位帧就是切页闪
-    var glassOffL by mutableStateOf(0)
-    var glassOffT by mutableStateOf(0)
-    var glassHasContent by mutableStateOf(false)
+    // 3.108.51：毛玻璃改走 Haze 同树采样（ShellRoot 创建发布）——
+    // Dock/操作卡/菜单直接采样身后内容，不再有共用录图 glassLayer；
+    // 逐帧录图整套退役（3.108.29–30 的 glassLayer/glassOffL/T/
+    // glassHasContent 与各页 record 块一并删除）
+    var hazeState by mutableStateOf<dev.chrisbanes.haze.HazeState?>(null)
     // 3.108.43 帧探针计数（玻璃/实底 A/B 实验专用，实验完随探针撤）
     var recDone = 0
     var recFrozen = 0
     var page by mutableStateOf("home")
-    // 3.108.46：收展改「滚停才生效」——滚动中各页的收展写入只攒意图
-    // （pendingCollapsed），scrolling 落假的那一刻才落到 collapsedState；
-    // Dock 绘制只读 collapsedState，滚动全程不做收展动画（3.108.43–45
-    // 探针实测：收展联动约 9.5–14ms/帧，是滑动卡顿的主犯）。collapsed
-    // 的读口径＝意图优先（pending ?: 已生效），各页的守卫逻辑照旧。
-    private var scrollingState by mutableStateOf(false)
-    // 3.108.48：落生效加 350ms 防抖——.47 探针分账实锤：手指一离屏
-    // isScrollInProgress 就落假、意图当场落生效，800ms 动画又跟下一段
-    // 滑动撞上，等于动画一直在跑（已生效切换≈意图切换、滚动中帧照旧
-    // 约 26ms）。停稳满 350ms 才落，中途再滑即取消待落。
-    private val flushHandler = android.os.Handler(android.os.Looper.getMainLooper())
-    private val flushRunnable = Runnable {
-        if (!scrollingState) {
-            pendingCollapsed?.let { collapsedState = it }
-            pendingCollapsed = null
-        }
-    }
-    var scrolling: Boolean
-        get() = scrollingState
-        set(v) {
-            scrollingState = v
-            flushHandler.removeCallbacks(flushRunnable)
-            if (!v) flushHandler.postDelayed(flushRunnable, 350L)
-        }
-    private var collapsedState by mutableStateOf(false)
-    private var pendingCollapsed: Boolean? = null
-    var collapsed: Boolean
-        get() = pendingCollapsed ?: collapsedState
-        set(v) {
-            if (scrollingState) {
-                pendingCollapsed = v
-            } else {
-                flushHandler.removeCallbacks(flushRunnable)
-                pendingCollapsed = null
-                collapsedState = v
-            }
-        }
-    /** Dock 绘制专用：已生效的收展态（滚动中恒不变） */
-    val collapsedVisual: Boolean
-        get() = collapsedState
+    // 3.108.51：琉璃光收展回原样——边滑边动（cheng 2026-12-07 定：
+    // 默认 Dock 改网易风、琉璃光只留给主动切过去的用户，收展动画
+    // 不再防抖）。3.108.46 的滚停攒意图＋3.108.48 的 350ms 防抖
+    // （pendingCollapsed/scrolling/flushHandler）整套删除。
+    var collapsed by mutableStateOf(false)
     var detail by mutableStateOf(false)
     // 3.90.12：网页推来的 detail 原值；生效 detail 在详情在场期间被 rootShown 顶住、等 onHidden 才释放（网页版导航栏等页面走完才回来）
     var detailWeb by mutableStateOf(false)
@@ -338,89 +301,43 @@ private fun DockHalo(radiusDp: Float, offYDp: Float, blurDp: Float, alpha: Float
 }
 
 /**
- * 真毛玻璃切片：把当前页面视图录制的 GraphicsLayer（已挂模糊+饱和）
- * 按本元素在窗口中的位置对位画出，再压一层与网页玻璃同值的罩（wash）。
- * 须放在已被 clip 的容器内当第一个子元素。3.94.0 起只有图层一路，
- * 旧的 WebView 截图位图兜底已整套删除。
+ * 真毛玻璃背板（3.108.51 单树＋Haze 1.3.1）：ShellRoot 把四页＋标题行＋
+ * 详情挂在 hazeSource 下，Dock 在同一棵树里直接采样身后内容做模糊，
+ * 不再有「页面逐帧录图→Dock 切片」的录图环节（.42 同款）。采样之上
+ * 再压一层与网页玻璃同值的罩（wash）。须放在已被 clip 的容器内当第
+ * 一个子元素。
+ * 配方差异（已向 cheng 明说）：旧切片是模糊＋饱和 1.85；Haze 1.3.1
+ * 无饱和口子，本版只有模糊＋罩，颜色鲜艳度可能略降。blurRadius 24dp
+ * 与 inputScale=None 均为实验室版在 cheng 手机上验过的原值。
+ * 版本说明：2.0.1（myMusic 同版）的 Kotlin 元数据是 2.4.0，壳工具链
+ * Kotlin 2.0.20 读不了（kcheck 与真机构建同此限），故用 .42 的 1.3.1。
+ * hazeState 未发布（首帧）或系统版本低时不画背板，Dock 靠 dockGlass
+ * 自身的渐变底＋边框＋阴影撑住（同旧无图层时的回落）。操作卡／菜单
+ * 共用此配方。
  */
+internal val AqHazeStyle: HazeStyle =
+    HazeDefaults.style(
+        backgroundColor = Color(0xFFEDEDEF),
+        tint = HazeTint(Color.Transparent),
+        blurRadius = 24.dp,
+        noiseFactor = 0f,
+    )
+
 @Composable
 private fun DockBackdropSlice(wash: Brush) {
-    val st = NativeDockStore
-    var winPos by remember { mutableStateOf(Offset.Zero) }
-    // 3.108.29：四页共用一张录图（NativeDockStore.glassLayer）；
-    // 3.108.30：出图改按「出处偏移」摆位，理由见 glassOffL 处
-    // 3.87.0：详情页在场时优先画详情视图录制的 GraphicsLayer——与主页
-    // 同一方案（逐帧半尺寸录、糊+饱和挂图层），按窗口坐标对位
-    val detailLayer = if (NativeDetailStore.blurActive()) {
-        NativeDetailStore.detailLayer
-    } else null
-    // 3.90.15：进这一支只看 Dock 的 detail 态、不再等详情图层在供。
-    // 手势关页后详情根立刻隐藏（rootShown=false），但 Dock 的
-    // detail 态要等网页回推才释放——3.90.14 真机视频里这段差了约
-    // 2 秒，其间旧条件三支全落空、迷你条只剩白渐变（亮主页上瓷砖
-    // 直接透出）。差窗里只垫底+罩也够实底
-    if (detailLayer != null || NativeDockStore.detail) {
-        // 3.90.13：详情图层之下先垫下层页面的糊（按当前页签取搜索或
-        // 主页的原始图层——blurActive 的 !detail 条款在这里正好绕开），
-        // 再盖详情图层、最后统一罩。页面在位时详情图层整条不透明、
-        // 垫底不可见；页面拖离/关出时滑空的位置由垫底补上，不再只剩
-        // 白纱（3.90.12 真机视频实锤：关完那一下字能透过迷你条读出）
-        // 3.108.30：垫底改用共用图＋出处偏移（图里本就是下层页录的条，
-        // 按出处摆位即原位；旧三支按当前页偏移画、图内容对不上时同样错位）
-        val underLayer = if (NativeDockStore.glassHasContent) {
-            NativeDockStore.glassLayer
-        } else null
+    val hazeState = NativeDockStore.hazeState
+    if (hazeState == null || Build.VERSION.SDK_INT < 31) return
+    Box(Modifier.fillMaxSize()) {
         Box(
-            Modifier.fillMaxSize()
-                .onGloballyPositioned { winPos = it.positionInWindow() }
-                .drawWithContent {
-                    if (underLayer != null) {
-                        translate(
-                            left = (NativeDockStore.glassOffL - winPos.x),
-                            top = (NativeDockStore.glassOffT - winPos.y)
-                        ) {
-                            scale(2f, 2f, Offset.Zero) { drawLayer(underLayer) }
-                        }
-                    }
-                    if (detailLayer != null) {
-                        translate(
-                            left = (NativeDetailStore.winLeftPx - winPos.x),
-                            top = (NativeDetailStore.winTopPx - winPos.y)
-                        ) {
-                            scale(2f, 2f, Offset.Zero) { drawLayer(detailLayer) }
-                        }
-                    }
-                    drawRect(wash, size = size)
-                }
+            Modifier.fillMaxSize().hazeChild(
+                state = hazeState,
+                style = AqHazeStyle,
+            ) {
+                inputScale = HazeInputScale.None
+            }
         )
-        return
+        Box(Modifier.fillMaxSize().background(wash))
     }
-    // 3.108.30：四页共用一张图后不再分支出图——画图里当前的内容，
-    // 偏移用录它那页留下的出处（glassOffL/T）。新页还没录时图里是
-    // 旧页的条，按出处摆位仍落在同一窗口带上，不跳位、不空窗；
-    // 有图就画（glassHasContent），不再等新页的 blurActive 标记，
-    // 设置页切换时标记滞后造成的透明闪一并消除
-    val sharedLayer = NativeDockStore.glassLayer
-    if (sharedLayer != null && NativeDockStore.glassHasContent) {
-        Box(
-            Modifier.fillMaxSize()
-                .onGloballyPositioned { winPos = it.positionInWindow() }
-                .drawWithContent {
-                    translate(
-                        left = (NativeDockStore.glassOffL - winPos.x),
-                        top = (NativeDockStore.glassOffT - winPos.y)
-                    ) {
-                        scale(2f, 2f, Offset.Zero) { drawLayer(sharedLayer) }
-                    }
-                    drawRect(wash, size = size)
-                }
-        )
-        return
-    }
-    // 3.94.0：截图位图兜底已整套删除——无任何页面图层在供时不再画
-    // 切片，Dock 靠 dockGlass 自身的渐变底＋边框＋阴影撑住（同网页
-    // 无 backdrop 时的观感）；位图截取机器（captureDockBackdrop 等）
-    // 与网页 1_182/1_183 滚动通知同步退役
 }
 
 /** 与 dockGlass 的底色同值：有截取图时改由切片画（图在下、罩在上） */
@@ -699,7 +616,7 @@ private fun DockSideBtn(
                     .clip(shape).dockPress(0.9f) { onClick() },
                 contentAlignment = Alignment.Center
             ) {
-                if (NativeHomeStore.blurActive() || NativeDetailStore.blurActive() || NativeSearchStore.blurActive() || NativeLibStore.blurActive() || NativeSetStore.blurActive() || NativeDockStore.detail || NativeDockStore.glassHasContent) DockBackdropSlice(dockWash(false, dark))
+                DockBackdropSlice(dockWash(false, dark))
                 if (home) DockSvg(D_HOME, 24.dp, col) else DockSearchIcon(24.dp, col)
             }
         }
@@ -797,8 +714,8 @@ private fun DockMiniBar(
                     indication = null
                 ) { onOpenPlayer() }
         ) {
-            // 3.90.13：闸放宽为任一图层在供就画——原先只认主页，详情/搜索在场时两条只剩白渐变、压不住亮内容
-            if (NativeHomeStore.blurActive() || NativeDetailStore.blurActive() || NativeSearchStore.blurActive() || NativeLibStore.blurActive() || NativeSetStore.blurActive() || NativeDockStore.detail || NativeDockStore.glassHasContent) DockBackdropSlice(dockWash(true, dark))
+            // 3.108.51：Haze 同树采样——切片自带 hazeState/SDK 门，调用方不再判图层在供
+            DockBackdropSlice(dockWash(true, dark))
             if (isLiuli && frac > 0f) {
                 // 网页 .mini-fill：固定 --pink #fa2d48（不随主题色），渐变
                 // 26/18/8/2 还要再乘 mask（72% 前全显、88% 处 .45、末端 0），
@@ -950,7 +867,8 @@ private fun DockTabBar(
         else -> RoundedCornerShape(28.dp)
     }
     Box(Modifier.fillMaxWidth().height(tabH.dp).clipToBounds()) {
-        val hasBd = NativeHomeStore.blurActive() || NativeDetailStore.blurActive() || NativeSearchStore.blurActive() || NativeLibStore.blurActive() || NativeSetStore.blurActive() || NativeDockStore.detail || NativeDockStore.glassHasContent
+        // 3.108.51：Haze 在供才画切片，否则 dockGlass 渐变底撑住（同旧无图层回落）
+        val hasBd = NativeDockStore.hazeState != null && Build.VERSION.SDK_INT >= 31
         val inner = if (isNetease) {
             // 网易风通栏：无整圈边框/阴影，只有顶边线；内容坐在上方 60dp
             if (hasBd) Modifier.fillMaxSize()
@@ -1094,7 +1012,7 @@ private fun DockRootContent(
     // 歌手行 .55s 塌高、下一首约 .45s 先走；展开反过来：导航栏 .8s 涨高把
     // 迷你条顶上去、迷你条瞬时满宽。旧版单 tween 780ms 全员同速（导航栏慢慢
     // 裁、迷你条缓缓沉），方式完全两样（cheng 2026-11-28 指认）。
-    val colActive = st.collapsedVisual && isLiuli && !st.detail
+    val colActive = st.collapsed && isLiuli && !st.detail
     val tabGrow = remember { Animatable(1f) }
     LaunchedEffect(colActive) {
         if (colActive) tabGrow.snapTo(0f)

@@ -20,7 +20,7 @@ object NativeDockSync {
         val act = MainActivity.instance ?: return
         act.runOnUiThread {
             try {
-                NativeDockStore.style = NativeStorage.get("aq_dock_style") ?: "liuli"
+                NativeDockStore.style = NativeStorage.get("aq_dock_style") ?: "netease"
                 NativeDockStore.dark = NativeTheme.dark()
                 val acc = NativeTheme.accentHex()
                 NativeDockStore.accentHex = acc

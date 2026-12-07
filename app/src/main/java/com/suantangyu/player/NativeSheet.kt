@@ -28,16 +28,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.HazeInputScale
+import dev.chrisbanes.haze.hazeChild
 
 /** 3.89.0：全 App 共用歌曲操作卡（播放/喜欢/下载）——搜索（3.88.7 首建）、
  * 主页热门、详情页三处长按共用一张。调用方打开时把三个动作以闭包交进来，
@@ -67,13 +61,6 @@ object NativeSongSheetStore {
         visible = false
     }
 
-    // 真糊的第二层来源：总盖层在卡打开期间，把卡以下的内容（Dock/播放页/
-    // 队列）录成的糊图层（MainActivity 盖层包一层录制，Dock 玻璃同配方）。
-    // 第一层是当前页面自己的录制图层（详情 > 搜索 > 主页，DockBackdropSlice
-    // 同优先级）。两层都无时回落 0.94 罩（3.88.7 的旧观感）
-    var underLayer by mutableStateOf<GraphicsLayer?>(null)
-    var underLeftPx by mutableStateOf(0)
-    var underTopPx by mutableStateOf(0)
 }
 
 /** 网页 .sheet 的同构栈：遮罩 rgba(0,0,0,0.45) 淡入 .36s；卡 margin 12、
@@ -156,58 +143,28 @@ fun NativeSongSheet() {
 
 @Composable
 private fun SongSheetFrost(dark: Boolean, modifier: Modifier) {
-    var winPos by remember { mutableStateOf(Offset.Zero) }
-    val (pageLayer, pageLeft, pageTop) = when {
-        NativeDetailStore.blurActive() -> Triple(
-            NativeDetailStore.detailLayer as GraphicsLayer?,
-            NativeDetailStore.winLeftPx, NativeDetailStore.winTopPx
-        )
-        NativeSearchStore.blurActive() -> Triple(
-            NativeSearchStore.searchLayer as GraphicsLayer?,
-            NativeSearchStore.winLeftPx, NativeSearchStore.winTopPx
-        )
-        NativeLibStore.blurActive() -> Triple(
-            NativeLibStore.libLayer as GraphicsLayer?,
-            NativeLibStore.winLeftPx, NativeLibStore.winTopPx
-        )
-        NativeHomeStore.blurActive() -> Triple(
-            NativeHomeStore.homeLayer as GraphicsLayer?,
-            NativeHomeStore.rectLeftPx, NativeHomeStore.rectTopPx
-        )
-        else -> Triple(null as GraphicsLayer?, 0, 0)
-    }
-    val under = NativeSongSheetStore.underLayer
+    // 3.108.51：卡底改 Haze 同树采样——网页是 backdrop 糊＋0.94 罩
+    // （遮罩 0.45 黑在糊的采样之内，顺序等价：先糊后罩）。旧两层录图
+    // 切片（页面底条图层＋总盖层 underLayer）整套删除。
+    val hazeState = NativeDockStore.hazeState
     val wash = if (dark) Color(44, 44, 46).copy(alpha = 0.94f)
     else Color.White.copy(alpha = 0.94f)
-    Box(
-        modifier
-            .onGloballyPositioned { winPos = it.positionInWindow() }
-            .drawWithContent {
-                var any = false
-                if (pageLayer != null && Build.VERSION.SDK_INT >= 31) {
-                    translate(
-                        left = (pageLeft - winPos.x),
-                        top = (pageTop - winPos.y)
-                    ) {
-                        scale(2f, 2f, Offset.Zero) { drawLayer(pageLayer) }
-                    }
-                    any = true
+    Box(modifier) {
+        if (hazeState != null && Build.VERSION.SDK_INT >= 31) {
+            Box(
+                Modifier.matchParentSize().hazeChild(
+                    state = hazeState,
+                    style = AqHazeStyle,
+                ) {
+                    inputScale = HazeInputScale.None
                 }
-                if (under != null && Build.VERSION.SDK_INT >= 31) {
-                    translate(
-                        left = (NativeSongSheetStore.underLeftPx - winPos.x),
-                        top = (NativeSongSheetStore.underTopPx - winPos.y)
-                    ) {
-                        scale(2f, 2f, Offset.Zero) { drawLayer(under) }
-                    }
-                    any = true
-                }
-                // 网页里遮罩在卡的 backdrop 采样之内（先罩后糊）；糊是
-                // 近似线性的，先糊后罩结果等价
-                if (any) drawRect(Color.Black.copy(alpha = 0.45f), size = size)
-                drawRect(wash, size = size)
-            }
-    )
+            )
+            // 网页里遮罩在卡的 backdrop 采样之内（先罩后糊）；糊是
+            // 近似线性的，先糊后罩结果等价
+            Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.45f)))
+        }
+        Box(Modifier.matchParentSize().background(wash))
+    }
 }
 
 @Composable

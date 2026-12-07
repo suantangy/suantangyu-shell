@@ -403,315 +403,117 @@ class MainActivity : AppCompatActivity() {
         syncNativeComposeVisibility()
     }
 
-    // ===== 3.80.0 原生队列（一期试点）=====
-    private var queueComposeView: ComposeView? = null
-    // 3.86.5：主页独立 ComposeView（糊图走 View.draw 截它）
-    private var homeComposeView: ComposeView? = null
+    // ===== 3.108.51 单树：全 App 一个 ComposeView（ShellRoot）=====
+    private var shellComposeView: ComposeView? = null
 
     private fun setupNativeQueueView() {
-        // 3.86.5：主页先建自己的视图（垫在主盖层之下、网页之上），
-        // 位置/尺寸由 syncHomeView 跟快照 rect 对齐
-        val homeCv = ComposeView(this)
-        homeCv.visibility = View.INVISIBLE
-        homeCv.setContent {
-            NativeHomeRoot(
-                onAction = { act, arg -> homeAction(act, arg) }
-            )
-        }
-        addContentView(homeCv, ViewGroup.LayoutParams(1, 1))
-        homeComposeView = homeCv
-        // 3.88.0：搜索页独立视图（主页之上、标题层之下、详情视图之下，
-        // 全屏）——标题行（headerCv）压在它之上与主页共用同一组件，
-        // 详情页（专辑/歌单点开）再盖在最上面。3.88.2 教训：addContentView
-        // 后加的压在上层，3.88.0 把本块写在 headerCv 之后，搜索视图的
-        // 不透明底把标题行整行埋在下面（cheng 截图：搜索页无标题无胶囊）
-        val searchCv = ComposeView(this)
-        searchCv.visibility = View.INVISIBLE
-        searchCv.setContent {
-            NativeSearchRoot(
-                onAction = { act, a, b -> searchAction(act, a, b) }
+        // 3.108.51 单树（路线一重开）：主页/搜索/资料库/设置/标题行/
+        // 详情/Dock/菜单/播放页/队列/操作卡/弹窗合进同一个 ComposeView
+        // （ShellRoot），树内 zIndex 复刻旧视图栈层序（页签页 < 标题行
+        // < 详情 < Dock < 播放页/队列 < 操作卡/弹窗），Dock 玻璃的 Haze
+        // 采样从此在树内完成、不再跨视图。旧八视图（homeCv/searchCv/
+        // libCv/setCv/headerCv/detailCv/总盖层 cv）整体退役，显隐改走
+        // 各 store 的 slotShown（sync* 函数计算后写入，语义同旧
+        // INVISIBLE）。逐帧录图（glassLayer/underLayer）整套删除。
+        val shellCv = ComposeView(this)
+        shellCv.setContent {
+            ShellRoot(
+                onHomeAction = { act, arg -> homeAction(act, arg) },
+                onSearchAction = { act, a, b -> searchAction(act, a, b) },
+                onLibAction = { act, a, b -> libAction(act, a, b) },
+                onSetAction = { act, a, b -> setAction(act, a, b) },
+                onDetailAction = { act, arg -> detailAction(act, arg) },
+                onDockTab = { p ->
+                    // 同旧总盖层里 Dock 的 onTab（3.86.63/3.95.1 两注
+                    // 仍成立）：收起态点页签先展开；切页顺手关网页播放页
+                    NativeDockStore.collapsed = false
+                    runJsOnPage("window.__aqCloseWebPlayer&&window.__aqCloseWebPlayer()")
+                    goPageNative(p)
+                },
+                onDockToggle = { nativePlayerToggle() },
+                onDockNext = { nativePlayerStep(next = true) },
+                onDockOpenPlayer = {
+                    showNativePlayer(NativeDockStore.dark, NativeDockStore.accentHex)
+                },
+                onDockQueue = {
+                    showNativeQueue(NativeDockStore.dark, NativeDockStore.accentHex)
+                },
+                onPlatMenuSelect = { id ->
+                    NativeHomeStore.platMenuShown = false
+                    setPlatNative(id)
+                },
+                onPlatMenuDismiss = {
+                    NativeHomeStore.platMenuShown = false
+                    runJsOnPage("window.__aqPlatMenuClosed&&window.__aqPlatMenuClosed()")
+                },
+                onPlayerClose = { onNativePlayerHidden() },
+                onPlayerToggle = { nativePlayerToggle() },
+                onPlayerPrev = { nativePlayerStep(next = false) },
+                onPlayerNext = { nativePlayerStep(next = true) },
+                onPlayerSeek = { pos -> nativePlayerSeek(pos) },
+                onPlayerMode = { runJsOnPage("window.__aqPlayerCmd&&window.__aqPlayerCmd('mode')") },
+                onPlayerFav = {
+                    // 3.105.0：数据模式喜欢归 NativeFavs 直写存储
+                    if (webDataMode) {
+                        val sj = KeepAliveService.instance?.currentSongJson()
+                        if (sj != null) {
+                            NativePlayerStore.fav = NativeFavs.toggleSong(sj)
+                        }
+                    } else {
+                        runJsOnPage("window.__aqPlayerCmd&&window.__aqPlayerCmd('fav')")
+                    }
+                },
+                onPlayerRate = { r -> nativePlayerRate(r) },
+                onPlayerSleep = { mins, after, label -> nativePlayerSleep(mins, after, label) },
+                onPlayerQueue = { showNativeQueue(playerLastDark, playerLastAccent) },
+                onPlayerOpenWeb = {
+                    NativePlayerStore.hideSignal++
+                    runJsOnPage("window.__aqOpenWebPlayer&&window.__aqOpenWebPlayer()")
+                },
+                onPlayerTool = { tool ->
+                    if (tool == "trans" && webDataMode && NativeLyricsEngine.owns()) {
+                        // 3.101.0：译文开关归歌词引擎（网页侧已无词可翻）
+                        NativeLyricsEngine.toggleTrans()
+                    } else if (webDataMode) {
+                        // 3.96.0：数据模式没有网页播放页可开——命令
+                        // 直发：纯状态工具（跟唱等）照常生效，界面类
+                        // 工具（海报墙/音效/故事/评论等）待原生化
+                        runJsOnPage(
+                            "window.__aqPlayerCmd&&window.__aqPlayerCmd('tool:$tool')"
+                        )
+                    } else {
+                        NativePlayerStore.hideSignal++
+                        runJsOnPage("window.__aqOpenWebPlayer&&window.__aqOpenWebPlayer()")
+                        playerPollHandler.postDelayed({
+                            runJsOnPage(
+                                "window.__aqPlayerCmd&&window.__aqPlayerCmd('tool:$tool')"
+                            )
+                        }, 750)
+                    }
+                },
+                onQueuePlay = { key -> nativeQueuePlay(key) },
+                onQueueRemove = { key -> nativeQueueRemove(key) },
+                onQueueMove = { key, to -> nativeQueueMove(key, to) },
+                onQueueLoadMore = { nativeQueueEdit("loadmore", "", 0) },
+                onQueueHidden = { syncNativeComposeVisibility() },
+                onSetPopupAction = { act, a, b -> setAction(act, a, b) },
+                showWebBtn = !webDataMode,
             )
         }
         addContentView(
-            searchCv,
+            shellCv,
             ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         )
-        searchComposeView = searchCv
-        // 3.91.0：资料库独立视图（搜索视图之上、标题层之下，全屏）——
-        // 层序照搜索页成例：后加的压在上层，标题行必须在它之后建，
-        // 否则不透明底会把标题行埋掉（3.88.2 教训）
-        val libCv = ComposeView(this)
-        libCv.visibility = View.INVISIBLE
-        libCv.setContent {
-            NativeLibRoot(
-                onAction = { act, a, b -> libAction(act, a, b) }
-            )
-        }
-        addContentView(
-            libCv,
-            ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        )
-        libComposeView = libCv
-        // 3.92.0：设置页独立视图（资料库视图之上、标题层之下）——
-        // 逐面原生化最后一面，层序同资料库成例
-        val setCv = ComposeView(this)
-        setCv.visibility = View.INVISIBLE
-        setCv.setContent {
-            NativeSetRoot(
-                onAction = { act, a, b -> setAction(act, a, b) }
-            )
-        }
-        addContentView(
-            setCv,
-            ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        )
-        setComposeView = setCv
-        // 3.87.13：标题行单独一层（同上游 DOM：.header 是主页上方的独立
-        // 横条、不在主页里）——夹在主页视图与详情视图之间，固定画着，
-        // 详情整层从它上面盖过/滑开，不再有任何显隐开关。3.87.12 曾把它
-        // 塞进主页视图，但主页视图的框从横条下方才开始，标题被画到框
-        // 外裁掉（cheng 截图实锤），故改独立层。3.88.2：搜索视图插在它
-        // 与主页视图之间（先于它 addContentView，标题行压在搜索之上）
-        val headerCv = ComposeView(this)
-        headerCv.setContent { HomeHeaderNative() }
-        addContentView(
-            headerCv,
-            ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        )
-        // 3.87.0：详情页独立视图（主页之上、主盖层之下，全屏）
-        val detailCv = ComposeView(this)
-        detailCv.visibility = View.INVISIBLE
-        detailCv.setContent {
-            NativeDetailRoot(
-                onAction = { act, arg -> detailAction(act, arg) }
-            )
-        }
-        addContentView(
-            detailCv,
-            ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        )
-        detailComposeView = detailCv
+        shellComposeView = shellCv
         NativeDetailStore.onHidden = {
-            detailComposeView?.visibility = View.INVISIBLE
+            NativeDetailStore.viewShown = false
             // 3.90.12：详情页真正关完，此刻才释放 Dock 的 detail
             // 状态，导航栏的回位动画从这里开始跑（对齐网页时序）
             NativeDockStore.detail = NativeDockStore.detailWeb
         }
-        val cv = ComposeView(this)
-        cv.visibility = View.GONE
-        cv.setContent {
-            // 3.89.0：共用操作卡的真糊第二层——卡打开期间把卡以下内容
-            // （菜单/Dock/播放页/队列）录成糊图层供卡片切（Dock 玻璃同
-            // 配方：半尺寸、BlurEffect 75 Clamp、饱和 1.85）；平时不录
-            val underLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
-            var underFxSet by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-            androidx.compose.runtime.SideEffect {
-                NativeSongSheetStore.underLayer = underLayer
-                if (!underFxSet && Build.VERSION.SDK_INT >= 31) {
-                    underFxSet = true
-                    try {
-                        underLayer.renderEffect = androidx.compose.ui.graphics.BlurEffect(
-                            75f, 75f, androidx.compose.ui.graphics.TileMode.Clamp
-                        )
-                        val sat = 1.85f
-                        underLayer.colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(
-                            androidx.compose.ui.graphics.ColorMatrix(
-                                floatArrayOf(
-                                    0.213f + 0.787f * sat, 0.715f - 0.715f * sat, 0.072f - 0.072f * sat, 0f, 0f,
-                                    0.213f - 0.213f * sat, 0.715f + 0.285f * sat, 0.072f - 0.072f * sat, 0f, 0f,
-                                    0.213f - 0.213f * sat, 0.715f - 0.715f * sat, 0.072f + 0.928f * sat, 0f, 0f,
-                                    0f, 0f, 0f, 1f, 0f
-                                )
-                            )
-                        )
-                    } catch (_: Exception) {
-                    }
-                }
-            }
-            // 3.108.29：Dock 玻璃共用录图（创建发布照 underLayer 成例，
-            // 配方同为 BlurEffect 75 Clamp＋饱和 1.85）——四个页签页
-            // 往这一张里录各自的底部条，Dock 只画这一张、切页不换源
-            val glassLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
-            var glassFxSet by androidx.compose.runtime.remember {
-                androidx.compose.runtime.mutableStateOf(false)
-            }
-            androidx.compose.runtime.SideEffect {
-                val firstPub = NativeDockStore.glassLayer !== glassLayer
-                NativeDockStore.glassLayer = glassLayer
-                if (!glassFxSet && Build.VERSION.SDK_INT >= 31) {
-                    glassFxSet = true
-                    try {
-                        glassLayer.renderEffect = androidx.compose.ui.graphics.BlurEffect(
-                            75f, 75f, androidx.compose.ui.graphics.TileMode.Clamp
-                        )
-                        val sat = 1.85f
-                        glassLayer.colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(
-                            androidx.compose.ui.graphics.ColorMatrix(
-                                floatArrayOf(
-                                    0.213f + 0.787f * sat, 0.715f - 0.715f * sat, 0.072f - 0.072f * sat, 0f, 0f,
-                                    0.213f - 0.213f * sat, 0.715f + 0.285f * sat, 0.072f - 0.072f * sat, 0f, 0f,
-                                    0.213f - 0.213f * sat, 0.715f - 0.715f * sat, 0.072f + 0.928f * sat, 0f, 0f,
-                                    0f, 0f, 0f, 1f, 0f
-                                )
-                            )
-                        )
-                    } catch (_: Exception) {
-                    }
-                }
-                // 首次发布后催各页补录（页面先于此处组合时首录会落空）
-                if (firstPub) bumpGlassTicks()
-            }
-            androidx.compose.foundation.layout.Box(
-                Modifier
-                    .fillMaxSize()
-                    .onGloballyPositioned {
-                        val pos = it.positionInWindow()
-                        NativeSongSheetStore.underLeftPx = pos.x.roundToInt()
-                        NativeSongSheetStore.underTopPx = pos.y.roundToInt()
-                    }
-                    .drawWithContent {
-                        if (NativeSongSheetStore.visible && Build.VERSION.SDK_INT >= 31) {
-                            val cds = this
-                            try {
-                                underLayer.record(
-                                    androidx.compose.ui.unit.IntSize(
-                                        (size.width / 2f).toInt(),
-                                        (size.height / 2f).toInt()
-                                    )
-                                ) {
-                                    scale(0.5f, 0.5f, Offset.Zero) {
-                                        with(cds) { drawContent() }
-                                    }
-                                }
-                            } catch (_: Exception) {
-                            }
-                        }
-                        drawContent()
-                    }
-            ) {
-                if (NativeHomeStore.platMenuShown &&
-                    (NativeDockStore.page == "home" || NativeDockStore.page == "search" ||
-                        NativeDockStore.page == "lib" || NativeDockStore.page == "set")
-                ) {
-                    HomePlatMenu(
-                        onSelect = { id ->
-                            NativeHomeStore.platMenuShown = false
-                            setPlatNative(id)
-                        },
-                        onDismiss = {
-                            NativeHomeStore.platMenuShown = false
-                            runJsOnPage("window.__aqPlatMenuClosed&&window.__aqPlatMenuClosed()")
-                        }
-                    )
-                }
-                NativeDockRoot(
-                    onTab = { p ->
-                        // 3.86.63: web __aqDockGo expands a collapsed dock on any
-                        // tab/side-button tap; mirror it shell-side - onDockState
-                        // ignores the web's collapsed value while the native
-                        // home is up, which also swallowed that tap-expand
-                        NativeDockStore.collapsed = false
-                        // 3.95.1：切页回原生时顺手关掉网页播放页（工具流
-                        // 把它开在 WebView 里、没关会透过主页顶部透明
-                        // 带漏出标题；closeNowPlaying 自带未开守卫）
-                        runJsOnPage("window.__aqCloseWebPlayer&&window.__aqCloseWebPlayer()")
-                        goPageNative(p)
-                    },
-                    onToggle = { nativePlayerToggle() },
-                    onNext = { nativePlayerStep(next = true) },
-                    onOpenPlayer = {
-                        showNativePlayer(NativeDockStore.dark, NativeDockStore.accentHex)
-                    },
-                    onQueue = {
-                        showNativeQueue(NativeDockStore.dark, NativeDockStore.accentHex)
-                    }
-                )
-                NativePlayerRoot(
-                    onClose = { onNativePlayerHidden() },
-                    onToggle = { nativePlayerToggle() },
-                    onPrev = { nativePlayerStep(next = false) },
-                    onNext = { nativePlayerStep(next = true) },
-                    onSeek = { pos -> nativePlayerSeek(pos) },
-                    onMode = { runJsOnPage("window.__aqPlayerCmd&&window.__aqPlayerCmd('mode')") },
-                    onFav = {
-                        // 3.105.0：数据模式喜欢归 NativeFavs 直写存储
-                        if (webDataMode) {
-                            val sj = KeepAliveService.instance?.currentSongJson()
-                            if (sj != null) {
-                                NativePlayerStore.fav = NativeFavs.toggleSong(sj)
-                            }
-                        } else {
-                            runJsOnPage("window.__aqPlayerCmd&&window.__aqPlayerCmd('fav')")
-                        }
-                    },
-                    onRate = { r -> nativePlayerRate(r) },
-                    onSleep = { mins, after, label -> nativePlayerSleep(mins, after, label) },
-                    onQueue = { showNativeQueue(playerLastDark, playerLastAccent) },
-                    onOpenWeb = {
-                        NativePlayerStore.hideSignal++
-                        runJsOnPage("window.__aqOpenWebPlayer&&window.__aqOpenWebPlayer()")
-                    },
-                    onTool = { tool ->
-                        if (tool == "trans" && webDataMode && NativeLyricsEngine.owns()) {
-                            // 3.101.0：译文开关归歌词引擎（网页侧已无词可翻）
-                            NativeLyricsEngine.toggleTrans()
-                        } else if (webDataMode) {
-                            // 3.96.0：数据模式没有网页播放页可开——命令
-                            // 直发：纯状态工具（跟唱等）照常生效，界面类
-                            // 工具（海报墙/音效/故事/评论等）待原生化
-                            runJsOnPage(
-                                "window.__aqPlayerCmd&&window.__aqPlayerCmd('tool:$tool')"
-                            )
-                        } else {
-                            NativePlayerStore.hideSignal++
-                            runJsOnPage("window.__aqOpenWebPlayer&&window.__aqOpenWebPlayer()")
-                            playerPollHandler.postDelayed({
-                                runJsOnPage(
-                                    "window.__aqPlayerCmd&&window.__aqPlayerCmd('tool:$tool')"
-                                )
-                            }, 750)
-                        }
-                    },
-                    showWebBtn = !webDataMode,
-                )
-                NativeQueueRoot(
-                    onPlay = { key -> nativeQueuePlay(key) },
-                    onRemove = { key -> nativeQueueRemove(key) },
-                    onMove = { key, to -> nativeQueueMove(key, to) },
-                    onLoadMore = { nativeQueueEdit("loadmore", "", 0) },
-                    onHidden = { syncNativeComposeVisibility() }
-                )
-            }
-            // 3.89.0：全 App 共用歌曲操作卡（3.88.7 的搜索卡推广）——
-            // 盖层最末，压住 Dock 与标题行，同网页遮罩语义
-            NativeSongSheet()
-            // 3.93.0：设置页六弹窗原生层（网页 1_208 起）——盖层
-            // 最末，自带全屏罩压住 Dock 与标题行，设置页不再让位
-            NativeSetPopups(onAction = { act, a, b -> setAction(act, a, b) })
-        }
-        addContentView(
-            cv,
-            ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        )
-        queueComposeView = cv
     }
 
     /** 桥入口（BaoBridge.showNativeQueue 已切主线程） */
@@ -736,13 +538,9 @@ class MainActivity : AppCompatActivity() {
         if (NativeDockStore.enabled) runOnUiThread { refreshNativeDock() }
     }
 
-    /** Compose 盖层显隐:队列或播放页任一在场就 VISIBLE(两者共用一个 ComposeView) */
+    /** 3.108.51 单树：盖层显隐已由树内 store 门控（播放页/队列各带
+     * visible 门），旧独立盖层视图退役，本函数保留签名供调用点 */
     private fun syncNativeComposeVisibility() {
-        val v = queueComposeView ?: return
-        v.visibility =
-            if (NativeQueueStore.visible || NativePlayerStore.visible ||
-                NativeDockStore.enabled
-            ) View.VISIBLE else View.GONE
     }
 
     // ===== 3.82.0 原生播放页（二期）=====
@@ -1109,21 +907,18 @@ class MainActivity : AppCompatActivity() {
     fun onNativeDetailPush() {
         runOnUiThread {
             if (NativeDetailStore.open) {
-                detailComposeView?.visibility = View.VISIBLE
+                NativeDetailStore.viewShown = true
             }
             syncHomeView()
         }
     }
-
-    /** 3.87.0 原生详情页：详情独立视图（主页视图之上、主盖层之下） */
-    private var detailComposeView: ComposeView? = null
 
     /** 3.87.0：网页推详情快照（桥线程进来，切主线程落状态） */
     fun onDetailState(json: String) {
         runOnUiThread {
             NativeDetailStore.parse(json)
             if (NativeDetailStore.open) {
-                detailComposeView?.visibility = View.VISIBLE
+                NativeDetailStore.viewShown = true
             }
             syncHomeView()
         }
@@ -1135,15 +930,6 @@ class MainActivity : AppCompatActivity() {
         if (NativeDetailEngine.action(act, arg)) return
         runJsOnPage("window.__aqDetailAction&&window.__aqDetailAction('$act','$arg')")
     }
-
-    /** 3.88.0：搜索页独立视图（标题层之上、详情视图之下） */
-    private var searchComposeView: ComposeView? = null
-
-    /** 3.91.0：资料库独立视图（搜索层之上、标题层之下） */
-    private var libComposeView: ComposeView? = null
-
-    /** 3.92.0：设置页独立视图（资料库层之上、标题层之下） */
-    private var setComposeView: ComposeView? = null
 
     // 3.92.3：设置页弹窗关闭后，原生页等网页罩淡完（约 300ms）再回来，
     // 免得罩还压着时整页一步亮起；期间有新弹窗打开则取消等待立刻让位
@@ -1200,14 +986,14 @@ class MainActivity : AppCompatActivity() {
                 wasOverlay.isNotEmpty() && NativeSetStore.overlay.isEmpty()
             ) {
                 setReshowPending = true
-                setComposeView?.removeCallbacks(setReshowRunnable)
-                setComposeView?.postDelayed(setReshowRunnable, 300)
+                uiHandler.removeCallbacks(setReshowRunnable)
+                uiHandler.postDelayed(setReshowRunnable, 300)
             }
             if (!NativeSetStore.popCapable &&
                 wasOverlay.isEmpty() && NativeSetStore.overlay.isNotEmpty()
             ) {
                 setReshowPending = false
-                setComposeView?.removeCallbacks(setReshowRunnable)
+                uiHandler.removeCallbacks(setReshowRunnable)
                 // 原生列表与网页 #p-set 同从标题行下缘起滚，偏移同义；
                 // 3.92.1：scrollPx 是设备像素，scrollTop 按 CSS 像素计，
                 // 须除以密度（3.92.0 直塞放大 3.5 倍、垫底页冲到页底）
@@ -1255,35 +1041,25 @@ class MainActivity : AppCompatActivity() {
      * 让位/回位延迟只服务旧网页的回退路径。
      * 3.93.1：闸改 popCapable，理由见 onSetState */
     private fun syncSetView() {
-        val sv = setComposeView ?: return
         val st = NativeSetStore
         val show = st.received && NativeDockStore.page == "set" &&
             (st.popCapable || st.overlay.isEmpty()) &&
             (st.popCapable || !setReshowPending)
-        if (show) {
-            if (sv.visibility != View.VISIBLE) sv.visibility = View.VISIBLE
-            st.rootShown = true
-        } else {
-            if (sv.visibility != View.INVISIBLE) sv.visibility = View.INVISIBLE
-            st.rootShown = false
-        }
+        // 3.108.51 单树：显隐改写槽位状态（旧版在此切独立视图 visibility）
+        st.slotShown = show
+        st.rootShown = show
     }
 
     /** 3.91.0：资料库视图显隐。详情页开在资料库上时保持可见
      * （下拉关闭露出它，与主页 detailOverHome 同一套并集信号） */
     private fun syncLibView() {
-        val lv = libComposeView ?: return
         val st = NativeLibStore
         val detailOverLib = (NativeDetailStore.open || NativeDockStore.detail) &&
             NativeDockStore.page == "lib" && st.received
         val show = (st.received && NativeDockStore.page == "lib") || detailOverLib
-        if (show) {
-            if (lv.visibility != View.VISIBLE) lv.visibility = View.VISIBLE
-            st.rootShown = true
-        } else {
-            if (lv.visibility != View.INVISIBLE) lv.visibility = View.INVISIBLE
-            st.rootShown = false
-        }
+        // 3.108.51 单树：显隐改写槽位状态（旧版在此切独立视图 visibility）
+        st.slotShown = show
+        st.rootShown = show
     }
 
     /** 3.88.0：搜索页输入/点击回线到网页 __aqSearchAction（参数含用户
@@ -1306,49 +1082,25 @@ class MainActivity : AppCompatActivity() {
      * 3.88.7：长按操作卡改原生画在总盖层上，搜索视图不再让位
      * （3.88.1 的让位逻辑连同 sheetOpen 一并废除） */
     private fun syncSearchView() {
-        val sv = searchComposeView ?: return
         val show = NativeSearchStore.received && NativeDockStore.page == "search"
-        if (show) {
-            if (sv.visibility != View.VISIBLE) sv.visibility = View.VISIBLE
-            NativeSearchStore.rootShown = true
-        } else {
-            if (sv.visibility != View.INVISIBLE) sv.visibility = View.INVISIBLE
-            NativeSearchStore.rootShown = false
-        }
+        // 3.108.51 单树：显隐改写槽位状态（旧版在此切独立视图 visibility）
+        NativeSearchStore.slotShown = show
+        NativeSearchStore.rootShown = show
     }
 
     /** 3.86.5：主页独立视图的显隐与位置（跟快照 rect 走；INVISIBLE 保住滚动状态） */
     private fun syncHomeView() {
-        val hv = homeComposeView ?: return
         val st = NativeHomeStore
-        // 3.87.0：详情页开在主页上时主页视图保持可见（下拉关闭时露出它，
-        // 与网页版露出主页一致）；其录制块以 visibleNow 为门、详情期不空转
+        // 3.87.0：详情页开在主页上时主页保持可见（下拉关闭时露出它，
+        // 与网页版露出主页一致）
         // 3.87.2：Dock 的 detail 标记比详情快照先到（快照走 150ms 去抖时
         // 更是如此），只认快照会在两推之间把主页藏掉、露出一片空白
         // （3.87.1 实测打开详情页先白屏约 165ms）——两个信号取并集
         val detailOverHome = (NativeDetailStore.open || NativeDockStore.detail) &&
             NativeDockStore.page == "home" && st.enabled && st.rectWidthPx > 0
-        if (st.visibleNow() || detailOverHome) {
-            // 3.86.11：网页报的 rect 底边会伸出窗口底边外，视图照单全收则
-            // LazyColumn 视口跟着出屏、底部留白大半垫在屏外——高截到窗口底
-            val parentH = (hv.parent as? View)?.height?.takeIf { it > 0 }
-                ?: resources.displayMetrics.heightPixels
-            val targetH = minOf(
-                st.rectHeightPx,
-                (parentH - st.rectTopPx).coerceAtLeast(0)
-            )
-            val lp = hv.layoutParams
-            if (lp.width != st.rectWidthPx || lp.height != targetH) {
-                lp.width = st.rectWidthPx
-                lp.height = targetH
-                hv.layoutParams = lp
-            }
-            hv.x = st.rectLeftPx.toFloat()
-            hv.y = st.rectTopPx.toFloat()
-            if (hv.visibility != View.VISIBLE) hv.visibility = View.VISIBLE
-        } else {
-            if (hv.visibility != View.INVISIBLE) hv.visibility = View.INVISIBLE
-        }
+        // 3.108.51 单树：显隐改写槽位状态；槽位几何（rect 定位＋3.86.11 的
+        // 高截窗口底）由 ShellRoot 的主页槽直接读 rect 状态完成
+        st.slotShown = st.visibleNow() || detailOverHome
     }
 
     /** 3.86.0：原生主页点击回线——转发给网页隐藏 DOM 的真实 click */

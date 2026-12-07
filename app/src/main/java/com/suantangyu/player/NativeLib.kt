@@ -109,6 +109,9 @@ object NativeLibStore {
     var winLeftPx by mutableStateOf(0)
     var winTopPx by mutableStateOf(0)
     var rootShown by mutableStateOf(false)
+    // 3.108.51 单树：槽位显隐（MainActivity.syncLibView 计算后写入，
+    // 语义同旧独立视图 INVISIBLE；ShellRoot 的 ShellSlot 只读）
+    var slotShown by mutableStateOf(false)
 
     fun active(): Boolean = received && NativeDockStore.page == "lib"
 
@@ -626,49 +629,11 @@ fun NativeLibRoot(onAction: (String, String, String) -> Unit) {
     val pal = remember(dark) { LibPal(dark) }
     val density = LocalDensity.current
     val listState = rememberLazyListState()
-    // 3.108.46：本页滚动态汇进 Dock 存储——滚动中收展只攒意图、滚停才生效
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.isScrollInProgress }
-            .collect { NativeDockStore.scrolling = it }
-    }
-    var recordFrame by remember { mutableStateOf(0) }
-    // 3.91.3：上次录制时的 recordFrame——录制只在帧号前进时做
-    // （滚动/数据推送才推帧号）；面板动画逐帧重绘但不推帧号，
-    // 自动跳过录制，不再陪着动画把整页重画一遍录进图层
-    var lastRecordedFrame by remember { mutableStateOf(-1) }
-
-    // 3.108.29：底部条改录 Dock 共用录图（NativeDockStore.glassLayer，
-    // 配方由创建处统一挂），本页不再自建底部图层
-    // 3.91.1：顶部条带图层（换源菜单在资料库页的玻璃底，照搜索
-    // searchLayerTop 的成例：半径 70、饱和 2.0，菜单开时才录）
-    val layerTop = rememberGraphicsLayer()
-    var topFxSet by remember { mutableStateOf(false) }
-    SideEffect {
-        st.libLayer = NativeDockStore.glassLayer
-        st.libLayerTop = layerTop
-        if (!topFxSet && Build.VERSION.SDK_INT >= 31) {
-            topFxSet = true
-            try {
-                layerTop.renderEffect = androidx.compose.ui.graphics.BlurEffect(
-                    70f, 70f, TileMode.Clamp
-                )
-                val s2 = 2.0f
-                layerTop.colorFilter = ColorFilter.colorMatrix(
-                    ColorMatrix(
-                        floatArrayOf(
-                            0.213f + 0.787f * s2, 0.715f - 0.715f * s2, 0.072f - 0.072f * s2, 0f, 0f,
-                            0.213f - 0.213f * s2, 0.715f + 0.285f * s2, 0.072f - 0.072f * s2, 0f, 0f,
-                            0.213f - 0.213f * s2, 0.715f - 0.715f * s2, 0.072f + 0.928f * s2, 0f, 0f,
-                            0f, 0f, 0f, 1f, 0f
-                        )
-                    )
-                )
-            } catch (_: Exception) {
-            }
-        }
-    }
+    // 3.108.51：毛玻璃改走 Haze 同树采样（ShellRoot 挂 hazeSource、
+    // Dock/菜单直接采样），本页不再录图层（底部条逐帧录制与顶部条带
+    // 图层整套删除）
     // 滚动驱动 Dock 收起：照网页 bindPageScroll 的衰减累积规则（与
-    // 原生主页/搜索同一套）；同时给图层录制打帧
+    // 原生主页/搜索同一套）
     val densityF = density.density
     LaunchedEffect(listState) {
         var lastIndex = -1
@@ -727,11 +692,8 @@ fun NativeLibRoot(onAction: (String, String, String) -> Unit) {
             } else {
                 lastIndex = -1
             }
-            recordFrame++
         }
     }
-    LaunchedEffect(st.dataVersion) { recordFrame++ }
-    LaunchedEffect(st.glassTick) { if (st.glassTick > 0) recordFrame++ }
 
     val topInset = if (NativeHomeStore.rectTopPx > 0) {
         with(density) { NativeHomeStore.rectTopPx.toDp() }
@@ -752,56 +714,6 @@ fun NativeLibRoot(onAction: (String, String, String) -> Unit) {
     ) {
         Box(
             Modifier.fillMaxSize()
-                .drawWithContent {
-                    val frame = recordFrame
-                    if (st.active() && frame >= 0 && frame != lastRecordedFrame) {
-                        lastRecordedFrame = frame
-                        try {
-                            val cds = this
-                            val strip = 240.dp.toPx()
-                            val fw = size.width
-                            val fh = size.height
-                            NativeDockStore.glassLayer?.record(
-                                androidx.compose.ui.unit.IntSize(
-                                    (fw / 2f).toInt().coerceAtLeast(1),
-                                    (fh / 2f).toInt().coerceAtLeast(1)
-                                )
-                            ) {
-                                scale(0.5f, 0.5f, Offset.Zero) {
-                                    clipRect(0f, fh - strip, fw, fh) {
-                                        with(cds) { drawContent() }
-                                    }
-                                }
-                            }
-                            NativeLibStore.layerRecords++
-                            NativeDockStore.recDone++
-                            NativeDockStore.glassOffL = NativeLibStore.winLeftPx
-                            NativeDockStore.glassOffT = NativeLibStore.winTopPx
-                            NativeDockStore.glassHasContent = true
-                        } catch (_: Exception) {
-                        }
-                    }
-                    // 3.91.1：换源菜单打开时录顶部 320dp 条（菜单玻璃
-                    // 底，照搜索页同款门控，平时不录、零开销）
-                    if (st.active() && NativeHomeStore.platMenuShown) {
-                        try {
-                            val cds2 = this
-                            val topStrip = 320.dp.toPx()
-                            layerTop.record(
-                                androidx.compose.ui.unit.IntSize(
-                                    (size.width / 2f).toInt().coerceAtLeast(1),
-                                    (topStrip / 2f).toInt().coerceAtLeast(1)
-                                )
-                            ) {
-                                scale(0.5f, 0.5f, Offset.Zero) {
-                                    with(cds2) { drawContent() }
-                                }
-                            }
-                        } catch (_: Exception) {
-                        }
-                    }
-                    drawContent()
-                }
                 .background(pal.bg)
         ) {
             // 3.91.1：滚动视口照搜索页 3.88.6 的结构——视口从标题行

@@ -69,14 +69,12 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -93,8 +91,7 @@ import org.json.JSONObject
 /** 3.87.0 原生详情页（歌单/专辑/榜单详情），与网页 1_192 对接：
  * 网页保留数据与状态机（detailState/加载/播放/收藏），推快照给壳绘制，
  * 壳把点击回线到网页的真实 DOM/处理函数（__aqDetailAction）。
- * Dock 毛玻璃照搬主页方案：本视图逐帧录底部条带 GraphicsLayer，
- * Dock 侧 DockBackdropSlice 在详情在场时切这一层（3.86.58 同机制）。 */
+ * 3.108.51：Dock 毛玻璃改走 Haze 同树采样，本视图不再录图层。 */
 data class DetailSong(
     val name: String, val artist: String, val album: String,
     val cover: String, val durSec: Int, val liked: Boolean, val playing: Boolean
@@ -121,6 +118,9 @@ object NativeDetailStore {
     var winLeftPx by mutableStateOf(0)
     var winTopPx by mutableStateOf(0)
     var rootShown by mutableStateOf(false)
+    // 3.108.51 单树：详情槽在场标记（open 时 MainActivity 置 true，
+    // 关完 onHidden 置 false；ShellRoot 只读）
+    var viewShown by mutableStateOf(false)
     var onHidden: (() -> Unit)? = null
 
     // 3.87.1 世代锁（与网页 1_193 的 seq/openTs 对应）：已应用会话的
@@ -325,41 +325,9 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
     var gestureClosing by remember { mutableStateOf(false) }
     var rootHpx by remember { mutableStateOf(0f) }
     val listState = rememberLazyListState()
-    var recordFrame by remember { mutableStateOf(0) }
 
-    // Dock 玻璃图层：与主页同配方（半尺寸录、BlurEffect 75 Clamp、饱和 1.85）
-    val layer = rememberGraphicsLayer()
-    var layerFxSet by remember { mutableStateOf(false) }
-    SideEffect {
-        st.detailLayer = layer
-        if (!layerFxSet && Build.VERSION.SDK_INT >= 31) {
-            layerFxSet = true
-            try {
-                layer.renderEffect = androidx.compose.ui.graphics.BlurEffect(
-                    75f, 75f, TileMode.Clamp
-                )
-                val s = 1.85f
-                layer.colorFilter = ColorFilter.colorMatrix(
-                    ColorMatrix(
-                        floatArrayOf(
-                            0.213f + 0.787f * s, 0.715f - 0.715f * s, 0.072f - 0.072f * s, 0f, 0f,
-                            0.213f - 0.213f * s, 0.715f + 0.285f * s, 0.072f - 0.072f * s, 0f, 0f,
-                            0.213f - 0.213f * s, 0.715f - 0.715f * s, 0.072f + 0.928f * s, 0f, 0f,
-                            0f, 0f, 0f, 1f, 0f
-                        )
-                    )
-                )
-            } catch (_: Exception) {
-            }
-        }
-    }
-    LaunchedEffect(listState) {
-        snapshotFlow {
-            listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
-        }.collect { recordFrame++ }
-    }
-    LaunchedEffect(st.dataVersion) { recordFrame++ }
-    LaunchedEffect(st.glassTick) { if (st.glassTick > 0) recordFrame++ }
+    // 3.108.51：毛玻璃改走 Haze 同树采样（ShellRoot 挂 hazeSource、
+    // Dock 直接采样），本页不再录图层（底部条逐帧录制整套删除）
 
     // 3.90.12：页面的淡出（ratioA）改由详情视图本身的 alpha 承担，
     // 位移（dragA）留在页面内的墙/内容图层上。原先两者同挂页面
@@ -369,10 +337,6 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
     // 搬到视图层后，录制内容里再无这对引用：糊底继续实时跟随墙
     // 的位移，浓度永远是在位时的样子。页面自身外观不变（视图
     // alpha 与图层 alpha 乘积等价）
-    val hostView = LocalView.current
-    LaunchedEffect(Unit) {
-        snapshotFlow { ratioA.value }.collect { hostView.alpha = it }
-    }
 
     LaunchedEffect(st.open) {
         if (st.open) {
@@ -385,7 +349,7 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                 dragA.snapTo(0f)
                 ratioA.snapTo(1f)
                 // 3.90.12：视图 alpha 同步复位，防重开时墙晚一帧
-                hostView.alpha = 1f
+                // （3.108.51 单树：alpha 改挂详情根 Box，见下）
                 if (listState.firstVisibleItemIndex != 0 ||
                     listState.firstVisibleItemScrollOffset != 0
                 ) {
@@ -439,6 +403,10 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
+            // 3.108.51 单树：下拉关闭的淡出（ratioA）改挂详情根 Box——
+            // 旧版写 hostView.alpha，单树下 LocalView 是整棵树的宿主
+            // 视图，写它会把整 App 一起淡掉
+            .graphicsLayer { alpha = ratioA.value }
             .onGloballyPositioned {
                 val p = it.positionInWindow()
                 st.winLeftPx = p.x.toInt()
@@ -527,30 +495,6 @@ fun NativeDetailRoot(onAction: (String, String) -> Unit) {
                             }
                         }
                     }
-                .drawWithContent {
-                    val frame = recordFrame
-                    if (frame >= 0) {
-                        try {
-                            val cds = this
-                            val strip = 240.dp.toPx()
-                            val fw = size.width
-                            val fh = size.height
-                            layer.record(
-                                IntSize((fw / 2f).toInt(), (fh / 2f).toInt())
-                            ) {
-                                scale(0.5f, 0.5f, Offset.Zero) {
-                                    clipRect(0f, fh - strip, fw, fh) {
-                                        with(cds) { drawContent() }
-                                    }
-                                }
-                            }
-                            NativeDetailStore.layerRecords++
-                            NativeDockStore.recDone++
-                        } catch (_: Exception) {
-                        }
-                    }
-                    drawContent()
-                }
         ) {
             // —— 模糊墙（打开即整幅在位、无过渡；关闭瞬间撤） ——
             Box(

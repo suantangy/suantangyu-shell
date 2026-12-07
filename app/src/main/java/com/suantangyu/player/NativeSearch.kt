@@ -99,9 +99,7 @@ import org.json.JSONObject
  * 管（快照不回写，拼音组字不被打断）。布局数值照 1_199 真机真值表
  * （vw=411/dpr=3.5）：搜索框 top 55 高 44.57、词条区高 56、页签行高
  * 47.43、计数行 30、歌曲行 80.29、歌手行 84.29、歌单行 92.29。
- * Dock 毛玻璃照搬主页/详情方案：本视图逐帧半尺寸录底部 240dp 条
- * GraphicsLayer（BlurEffect 75 Clamp＋饱和 1.85），DockBackdropSlice
- * 在搜索在场时切这一层（优先级：详情 > 搜索 > 主页）。 */
+ * 3.108.51：Dock 毛玻璃改走 Haze 同树采样，本视图不再录图层。 */
 data class SearchTrack(
     val name: String, val sub: String, val dur: String, val liked: Boolean
 )
@@ -148,6 +146,9 @@ object NativeSearchStore {
     var winLeftPx by mutableStateOf(0)
     var winTopPx by mutableStateOf(0)
     var rootShown by mutableStateOf(false)
+    // 3.108.51 单树：槽位显隐（MainActivity.syncSearchView 计算后写入，
+    // 语义同旧独立视图 INVISIBLE；ShellRoot 的 ShellSlot 只读）
+    var slotShown by mutableStateOf(false)
 
     fun active(): Boolean = received && NativeDockStore.page == "search"
 
@@ -424,47 +425,15 @@ fun NativeSearchRoot(onAction: (String, String, String) -> Unit) {
     val pal = remember(dark) { SearchPal(dark) }
     val density = LocalDensity.current
     val listState = rememberLazyListState()
-    // 3.108.46：本页滚动态汇进 Dock 存储——滚动中收展只攒意图、滚停才生效
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.isScrollInProgress }
-            .collect { NativeDockStore.scrolling = it }
-    }
-    var recordFrame by remember { mutableStateOf(0) }
     var query by remember { mutableStateOf("") }
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
 
-    // 3.108.29：底部条改录 Dock 共用录图（NativeDockStore.glassLayer，
-    // 配方由创建处统一挂），本页不再自建底部图层
-    // 3.89.1：菜单玻璃图层（顶部条带；配方照主页 layerTop：半径 70、饱和 2.0）
-    val layerTop = rememberGraphicsLayer()
-    var topFxSet by remember { mutableStateOf(false) }
-    SideEffect {
-        st.searchLayer = NativeDockStore.glassLayer
-        st.searchLayerTop = layerTop
-        if (!topFxSet && Build.VERSION.SDK_INT >= 31) {
-            topFxSet = true
-            try {
-                layerTop.renderEffect = androidx.compose.ui.graphics.BlurEffect(
-                    70f, 70f, TileMode.Clamp
-                )
-                val s2 = 2.0f
-                layerTop.colorFilter = ColorFilter.colorMatrix(
-                    ColorMatrix(
-                        floatArrayOf(
-                            0.213f + 0.787f * s2, 0.715f - 0.715f * s2, 0.072f - 0.072f * s2, 0f, 0f,
-                            0.213f - 0.213f * s2, 0.715f + 0.285f * s2, 0.072f - 0.072f * s2, 0f, 0f,
-                            0.213f - 0.213f * s2, 0.715f - 0.715f * s2, 0.072f + 0.928f * s2, 0f, 0f,
-                            0f, 0f, 0f, 1f, 0f
-                        )
-                    )
-                )
-            } catch (_: Exception) {
-            }
-        }
-    }
+    // 3.108.51：毛玻璃改走 Haze 同树采样（ShellRoot 挂 hazeSource、
+    // Dock/菜单直接采样），本页不再录图层（底部条逐帧录制与顶部条带
+    // 图层整套删除）
     // 滚动驱动 Dock 收起：照网页 bindPageScroll 的衰减累积规则（与原生
-    // 主页同一套，3.86.63 已验）；同时给图层录制打帧
+    // 主页同一套，3.86.63 已验）
     val densityF = density.density
     LaunchedEffect(listState) {
         var lastIndex = -1
@@ -523,11 +492,8 @@ fun NativeSearchRoot(onAction: (String, String, String) -> Unit) {
             } else {
                 lastIndex = -1
             }
-            recordFrame++
         }
     }
-    LaunchedEffect(st.dataVersion) { recordFrame++ }
-    LaunchedEffect(st.glassTick) { if (st.glassTick > 0) recordFrame++ }
 
     val topInset = if (NativeHomeStore.rectTopPx > 0) {
         with(density) { NativeHomeStore.rectTopPx.toDp() }
@@ -548,55 +514,6 @@ fun NativeSearchRoot(onAction: (String, String, String) -> Unit) {
     ) {
         Box(
             Modifier.fillMaxSize()
-                .drawWithContent {
-                    val frame = recordFrame
-                    if (st.rootShown && frame >= 0) {
-                        try {
-                            val cds = this
-                            val strip = 240.dp.toPx()
-                            val fw = size.width
-                            val fh = size.height
-                            NativeDockStore.glassLayer?.record(
-                                androidx.compose.ui.unit.IntSize(
-                                    (fw / 2f).toInt().coerceAtLeast(1),
-                                    (fh / 2f).toInt().coerceAtLeast(1)
-                                )
-                            ) {
-                                scale(0.5f, 0.5f, Offset.Zero) {
-                                    clipRect(0f, fh - strip, fw, fh) {
-                                        with(cds) { drawContent() }
-                                    }
-                                }
-                            }
-                            NativeSearchStore.layerRecords++
-                            NativeDockStore.recDone++
-                            NativeDockStore.glassOffL = NativeSearchStore.winLeftPx
-                            NativeDockStore.glassOffT = NativeSearchStore.winTopPx
-                            NativeDockStore.glassHasContent = true
-                        } catch (_: Exception) {
-                        }
-                    }
-                    // 3.89.1：换源菜单打开时录顶部 320dp 条（菜单玻璃底，
-                    // 照主页同款门控，平时不录、零开销）
-                    if (st.rootShown && NativeHomeStore.platMenuShown) {
-                        try {
-                            val cds2 = this
-                            val topStrip = 320.dp.toPx()
-                            layerTop.record(
-                                androidx.compose.ui.unit.IntSize(
-                                    (size.width / 2f).toInt().coerceAtLeast(1),
-                                    (topStrip / 2f).toInt().coerceAtLeast(1)
-                                )
-                            ) {
-                                scale(0.5f, 0.5f, Offset.Zero) {
-                                    with(cds2) { drawContent() }
-                                }
-                            }
-                        } catch (_: Exception) {
-                        }
-                    }
-                    drawContent()
-                }
                 .background(pal.bg)
         ) {
             // 3.88.6：滚动视口从标题行下缘开始（同网页：.header 固定、

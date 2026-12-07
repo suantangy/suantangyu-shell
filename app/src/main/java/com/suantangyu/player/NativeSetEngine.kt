@@ -121,7 +121,7 @@ object NativeSetEngine {
                 "segAutoQ" -> if ((NativeStorage.get("aq_auto_q") ?: "1") != "0") "1" else "0"
                 "segTheme" -> NativeStorage.get("aq_theme") ?: "light"
                 "segThemeColor" -> NativeStorage.get("aq_theme_color") ?: "red"
-                "segDockStyle" -> NativeStorage.get("aq_dock_style") ?: "liuli"
+                "segDockStyle" -> NativeStorage.get("aq_dock_style") ?: "netease"
                 "segNpStyle" -> NativeStorage.get("aq_np_style") ?: "classic"
                 "segNpSeek" -> NativeStorage.get("aq_np_seek") ?: "orbit"
                 "segLikeFx" -> {

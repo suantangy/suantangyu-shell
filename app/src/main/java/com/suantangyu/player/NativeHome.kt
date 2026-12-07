@@ -36,7 +36,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -55,12 +54,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -81,13 +77,14 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONObject
+import dev.chrisbanes.haze.HazeInputScale
+import dev.chrisbanes.haze.hazeChild
 import kotlin.math.roundToInt
 
 // 3.86.0 原生主页：网页（1_184）把主页六区算好推快照，壳只渲染＋把点击
@@ -173,6 +170,9 @@ object NativeHomeStore {
     // 补录一帧）与录制计数（Dock 垫图接班判定用）
     var glassTick by mutableStateOf(0)
     var layerRecords = 0
+    // 3.108.51 单树：槽位显隐（MainActivity.syncHomeView 计算后写入，
+    // 语义同旧独立视图 INVISIBLE；ShellRoot 的 ShellSlot 只读）
+    var slotShown by mutableStateOf(false)
     // 3.86.48（基线 3.86.37＋移植 3.86.39 已验好的换源卡片效果）：顶部条带
     // 图层（菜单玻璃底，NativeHomeRoot 录、HomePlatMenu 画）
     var homeLayerTop by mutableStateOf<GraphicsLayer?>(null)
@@ -405,11 +405,6 @@ private fun Modifier.homePress(scaleTo: Float = 0.97f, onClick: () -> Unit): Mod
         .clickable(interactionSource = src, indication = null, onClick = onClick)
 }
 
-// 3.108.50 实验：主页 homeShadow 关掉——只为量 BlurMaskFilter 软件模糊在
-// 滚动里占多少（主页 4 处在用；.49 已证封面约 0ms）。为真时 homeShadow
-// 直接返回原 Modifier、不画阴影；卡片会暂时显平，实验完即撤。
-private const val EXP_NO_HOME_SHADOW = true
-
 /** 3.86.62: web box-shadow, hand-drawn like the Dock's DockHalo (approved
  * convention): main layer (offY, blur, alpha) + near layer (offY/5, blur/6,
  * alpha2), BlurMaskFilter at blur/2. Must sit BEFORE the element's clip in
@@ -417,7 +412,6 @@ private const val EXP_NO_HOME_SHADOW = true
 private fun Modifier.homeShadow(
     radiusDp: Float, offYDp: Float, blurDp: Float, alpha: Float, alpha2: Float = 0f
 ): Modifier {
-    if (EXP_NO_HOME_SHADOW) return this
     return this.drawBehind {
     val r = radiusDp.dp.toPx()
     val oy = offYDp.dp.toPx()
@@ -444,18 +438,8 @@ private fun Modifier.homeShadow(
     }
 }
 
-// 3.108.49 实验：主页封面改纯色块——只为量封面解码/上纹理在滚动里占多少
-// （myMusic 大卡是纯色块＋字；我方封面统一 inSampleSize=2、不按格子尺寸
-// 精确缩）。为真时 HomeCover 一律不解码、不贴图，只留同尺寸同圆角的
-// bg 底色；布局尺寸不变。实验完即撤。
-private const val EXP_NO_COVER = false
-
 @Composable
 private fun HomeCover(url: String, modifier: Modifier, radius: androidx.compose.ui.unit.Dp, bg: Color) {
-    if (EXP_NO_COVER) {
-        Box(modifier.clip(RoundedCornerShape(radius)).background(bg))
-        return
-    }
     val bmp = CoverBitmap(url)
     Box(modifier.clip(RoundedCornerShape(radius)).background(bg)) {
         if (bmp != null) {
@@ -473,57 +457,10 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
     if (!st.enabled) return
     val vis = st.visibleNow()
     val pal = remember(st.dark) { HomePal(st.dark) }
-    // 3.86.10：主页仍在独立 ComposeView（3.86.5 结构），毛玻璃改走 3.86.8 的
-    // 图层机制——本组合内录 GraphicsLayer（底部 240dp 条），挂 RenderEffect
-    // 模糊＋饱和 1.85，Dock 侧 drawLayer 对位画出
-    // 3.86.58（cheng 定：走 48 通路＋逐帧录制求实时）：图层半尺寸录
-    // （模糊半径随之 150→75），滚动中每帧重录，糊逐帧跟随内容
-    // 3.108.29：底部条改录 Dock 共用录图（NativeDockStore.glassLayer，
-    // 由 Dock 视图根部创建并挂好模糊＋饱和），本页不再自建底部图层
-    // 3.86.48：顶部条带图层（换源菜单玻璃底，自 3.86.39 移植）——网页
-    // .plat-menu 是 saturate(200%) blur(40px)：半尺寸录制下半径 70、饱和 2.0
-    val layerTop = rememberGraphicsLayer()
-    var layerFxSet by remember { mutableStateOf(false) }
-    SideEffect {
-        st.homeLayer = NativeDockStore.glassLayer
-        st.homeLayerTop = layerTop
-        if (!layerFxSet && Build.VERSION.SDK_INT >= 31) {
-            layerFxSet = true
-            try {
-                // 3.86.61: same Decal->Clamp fix as the dock layer (3.86.60).
-                // The menu card hangs near the recorded top strip's bottom
-                // edge (320dp) and the view's right edge, inside Decal's
-                // one-radius fade zone, so its blur was semi-transparent
-                // and page content ghosted through the lower rows.
-                layerTop.renderEffect = androidx.compose.ui.graphics.BlurEffect(
-                    70f, 70f, TileMode.Clamp
-                )
-                val s2 = 2.0f
-                layerTop.colorFilter = ColorFilter.colorMatrix(
-                    ColorMatrix(
-                        floatArrayOf(
-                            0.213f + 0.787f * s2, 0.715f - 0.715f * s2, 0.072f - 0.072f * s2, 0f, 0f,
-                            0.213f - 0.213f * s2, 0.715f + 0.285f * s2, 0.072f - 0.072f * s2, 0f, 0f,
-                            0.213f - 0.213f * s2, 0.715f - 0.715f * s2, 0.072f + 0.928f * s2, 0f, 0f,
-                            0f, 0f, 0f, 1f, 0f
-                        )
-                    )
-                )
-            } catch (_: Exception) {
-            }
-        }
-    }
     val listState = rememberLazyListState()
-    // 3.108.46：本页滚动态汇进 Dock 存储——滚动中收展只攒意图、滚停才生效
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.isScrollInProgress }
-            .collect { NativeDockStore.scrolling = it }
-    }
-    // 3.86.58：recordFrame 随滚动 offset 每变一次 +1（挂在下面收起
-    // 收集器尾），录制块在绘制期读它——滚动帧帧触发重绘＋重录，
-    // 糊逐帧跟随；不滚不动、零开销。48 的 recordTick 只在停稳 +1、
-    // 滚动中停录，是 48 糊冻住的根，本版整套移除
-    var recordFrame by remember { mutableStateOf(0) }
+    // 3.108.51：毛玻璃改走 Haze 同树采样（ShellRoot 挂 hazeSource、
+    // Dock/菜单直接采样），本页不再录图层（3.86.58 的逐帧录制与
+    // 3.86.48 的顶部条带图层整套删除）
     // 3.86.63: collapse rule ported from the web verbatim (bindPageScroll):
     // a decaying accumulator decides - acc = acc*0.85 + dyDp per sample,
     // collapse when acc > 140, expand when acc < -100, 520ms lockout after
@@ -598,10 +535,8 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
             } else {
                 lastIndex = -1
             }
-            recordFrame++
         }
     }
-    LaunchedEffect(st.glassTick) { if (st.glassTick > 0) recordFrame++ }
     LaunchedEffect(vis) {
         if (vis && listState.firstVisibleItemIndex == 0 &&
             listState.firstVisibleItemScrollOffset <= 4
@@ -617,57 +552,6 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
         Box(
             Modifier
                 .fillMaxSize()
-                .drawWithContent {
-                    // 3.86.58：每帧都录（读 recordFrame 订阅滚动帧）；
-                    // 图层半尺寸——以全视图宽高之半 record、内容
-                    // scale 0.5 录入（Dock 侧 scale 2 画回），录制与
-                    // 模糊开销降到约 1/4；仍只录底部 240dp 条
-                    val frame = recordFrame
-                    if (vis && frame >= 0) {
-                        try {
-                            val cds = this
-                            val strip = 240.dp.toPx()
-                            val fw = size.width
-                            val fh = size.height
-                            NativeDockStore.glassLayer?.record(
-                                IntSize((fw / 2f).toInt(), (fh / 2f).toInt())
-                            ) {
-                                scale(0.5f, 0.5f, Offset.Zero) {
-                                    clipRect(0f, fh - strip, fw, fh) {
-                                        with(cds) { drawContent() }
-                                    }
-                                }
-                            }
-                            NativeHomeStore.layerRecords++
-                            NativeDockStore.recDone++
-                            NativeDockStore.glassOffL = NativeHomeStore.rectLeftPx
-                            NativeDockStore.glassOffT = NativeHomeStore.rectTopPx
-                            NativeDockStore.glassHasContent = true
-                        } catch (_: Exception) {
-                        }
-                    }
-                    // 3.86.48：换源菜单打开时才录顶部 320dp 条（菜单玻璃底，
-                    // 自 3.86.39 移植），平时不录、零开销；坐标从页顶起、
-                    // 只需缩 0.5 不用平移
-                    if (vis && st.platMenuShown) {
-                        try {
-                            val cds2 = this
-                            val topStrip = 320.dp.toPx()
-                            layerTop.record(
-                                IntSize(
-                                    (size.width / 2f).toInt(),
-                                    (topStrip / 2f).toInt()
-                                )
-                            ) {
-                                scale(0.5f, 0.5f, Offset.Zero) {
-                                    with(cds2) { drawContent() }
-                                }
-                            }
-                        } catch (_: Exception) {
-                        }
-                    }
-                    drawContent()
-                }
                 .background(pal.bg)
         ) {
             LazyColumn(
@@ -1802,104 +1686,26 @@ fun HomePlatMenu(onSelect: (String) -> Unit, onDismiss: () -> Unit) {
                 .shadow(16.dp, RoundedCornerShape(14.dp))
                 .clip(RoundedCornerShape(14.dp))
         ) {
-            // 3.86.48：菜单底改真毛玻璃（自 3.86.39 移植，cheng 已验不透字）
-            // ——网页 .plat-menu 是 backdrop 糊＋rgba(255,255,255,.72) 罩
-            // （深色 rgba(44,44,46,.72)）；画顶部条带图层切片对位再压同值
-            // 罩，图层不可用时回落实底（旧观感）
-            // 3.89.0：搜索页在场时改切搜索视图的图层——此前只有主页条带
-            // 一支，主页隐藏时不录图，菜单在搜索页只剩 0.72 白罩压在
-            // 清晰内容上、没有糊（cheng 截图实锤）
-            // 3.89.1：切的必须是搜索的顶部条带图层 searchLayerTop。
-            // 3.89.0 切的是 searchLayer——它只录底部 240dp（Dock 的料），
-            // 菜单在页顶切了个空，等于没改（cheng 再次截图实锤）
-            val searchLayer = if (NativeSearchStore.topBlurActive()) {
-                NativeSearchStore.searchLayerTop
-            } else null
-            // 3.91.1：资料库页切资料库的顶部条带图层（3.89.0 搜索页
-            // 同病：切错图层等于没糊）；资料库页不落主页条带（那是
-            // 主页的旧画面），无图层时走下面的实底回落
-            val libLayer = if (NativeLibStore.topBlurActive()) {
-                NativeLibStore.libLayerTop
-            } else null
-            // 3.92.0：设置页切设置视图的顶部条带图层（同资料库成例）
-            val setLayer = if (NativeSetStore.topBlurActive()) {
-                NativeSetStore.setLayerTop
-            } else null
-            val topLayer = st.homeLayerTop
-            if (setLayer != null && Build.VERSION.SDK_INT >= 31) {
-                var mWinPos by remember { mutableStateOf(Offset.Zero) }
-                Box(
-                    Modifier.matchParentSize()
-                        .onGloballyPositioned { mWinPos = it.positionInWindow() }
-                        .drawWithContent {
-                            translate(
-                                left = (NativeSetStore.winLeftPx - mWinPos.x),
-                                top = (NativeSetStore.winTopPx - mWinPos.y)
-                            ) {
-                                scale(2f, 2f, Offset.Zero) { drawLayer(setLayer) }
-                            }
-                            drawRect(
-                                if (st.dark) Color(44, 44, 46).copy(alpha = 0.72f)
-                                else Color.White.copy(alpha = 0.72f)
-                            )
+            // 3.108.51：菜单底改 Haze 同树采样——网页 .plat-menu 是
+            // backdrop 糊＋rgba(255,255,255,.72) 罩（深色 rgba(44,44,46,
+            // .72)）；Haze 采样身后内容再压同值罩，图层不可用时回落实底
+            // （旧观感）。旧四分支顶部条带图层切片（3.86.48/3.89.1/
+            // 3.91.1/3.92.0）整套删除。
+            val menuWash = if (st.dark) Color(44, 44, 46).copy(alpha = 0.72f)
+            else Color.White.copy(alpha = 0.72f)
+            val menuHaze = NativeDockStore.hazeState
+            if (menuHaze != null && Build.VERSION.SDK_INT >= 31) {
+                Box(Modifier.matchParentSize()) {
+                    Box(
+                        Modifier.matchParentSize().hazeChild(
+                            state = menuHaze,
+                            style = AqHazeStyle,
+                        ) {
+                            inputScale = HazeInputScale.None
                         }
-                )
-            } else if (libLayer != null && Build.VERSION.SDK_INT >= 31) {
-                var mWinPos by remember { mutableStateOf(Offset.Zero) }
-                Box(
-                    Modifier.matchParentSize()
-                        .onGloballyPositioned { mWinPos = it.positionInWindow() }
-                        .drawWithContent {
-                            translate(
-                                left = (NativeLibStore.winLeftPx - mWinPos.x),
-                                top = (NativeLibStore.winTopPx - mWinPos.y)
-                            ) {
-                                scale(2f, 2f, Offset.Zero) { drawLayer(libLayer) }
-                            }
-                            drawRect(
-                                if (st.dark) Color(44, 44, 46).copy(alpha = 0.72f)
-                                else Color.White.copy(alpha = 0.72f)
-                            )
-                        }
-                )
-            } else if (searchLayer != null && Build.VERSION.SDK_INT >= 31) {
-                var mWinPos by remember { mutableStateOf(Offset.Zero) }
-                Box(
-                    Modifier.matchParentSize()
-                        .onGloballyPositioned { mWinPos = it.positionInWindow() }
-                        .drawWithContent {
-                            translate(
-                                left = (NativeSearchStore.winLeftPx - mWinPos.x),
-                                top = (NativeSearchStore.winTopPx - mWinPos.y)
-                            ) {
-                                scale(2f, 2f, Offset.Zero) { drawLayer(searchLayer) }
-                            }
-                            drawRect(
-                                if (st.dark) Color(44, 44, 46).copy(alpha = 0.72f)
-                                else Color.White.copy(alpha = 0.72f)
-                            )
-                        }
-                )
-            } else if (topLayer != null && Build.VERSION.SDK_INT >= 31 &&
-                NativeDockStore.page != "lib" && NativeDockStore.page != "set"
-            ) {
-                var mWinPos by remember { mutableStateOf(Offset.Zero) }
-                Box(
-                    Modifier.matchParentSize()
-                        .onGloballyPositioned { mWinPos = it.positionInWindow() }
-                        .drawWithContent {
-                            translate(
-                                left = (st.rectLeftPx - mWinPos.x),
-                                top = (st.rectTopPx - mWinPos.y)
-                            ) {
-                                scale(2f, 2f, Offset.Zero) { drawLayer(topLayer) }
-                            }
-                            drawRect(
-                                if (st.dark) Color(44, 44, 46).copy(alpha = 0.72f)
-                                else Color.White.copy(alpha = 0.72f)
-                            )
-                        }
-                )
+                    )
+                    Box(Modifier.matchParentSize().background(menuWash))
+                }
             } else {
                 Box(
                     Modifier.matchParentSize()

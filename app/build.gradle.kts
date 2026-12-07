@@ -12,8 +12,8 @@ android {
         applicationId = "com.suantangyu.player"
         minSdk = 26
         targetSdk = 34
-        versionCode = 399
-        versionName = "3.108.50"
+        versionCode = 400
+        versionName = "3.108.51"
     }
 
     // 固定签名：工作流把 Secrets 里的固定 keystore 还原成 app/debug.keystore 时，debug 构建就用它签，
@@ -74,4 +74,9 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.runtime:runtime")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    // 3.108.51 单树＋Haze（路线一重开）：Dock/操作卡/菜单的毛玻璃改走
+    // 同树采样（hazeSource/hazeChild），逐帧录图整套退役。版本 1.3.1
+    //（.42 同款）：2.0.1 的 Kotlin 元数据是 2.4.0，壳工具链 Kotlin
+    // 2.0.20 读不了（kcheck 与真机构建同此限），故回 1.3.1。
+    implementation("dev.chrisbanes.haze:haze:1.3.1")
 }
