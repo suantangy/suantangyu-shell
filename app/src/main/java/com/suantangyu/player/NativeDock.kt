@@ -51,11 +51,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.State
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
@@ -83,6 +85,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
@@ -429,10 +432,19 @@ private fun DockLyricLine(text: String, color: Color) {
     }
 }
 
+/** 布局/绘制阶段读进度：必须在 layout/draw lambda 里调用——读 tick 只订阅该阶段（重布局/重绘），不触发重组；再用实时位置算 frac。 */
+private fun fracOfTick(tick: State<Int>): Float {
+    tick.value
+    val st = NativeDockStore
+    return if (st.durMs > 0) (st.livePosMs().toFloat() / st.durMs).coerceIn(0f, 1f) else 0f
+}
+
 /** 进度环（网易风/黑胶盘）：36px 画布、r16、描边 2.4、-90° 起、圆头 */
 @Composable
-private fun DockRing(frac: Float, accent: Color, dark: Boolean) {
+private fun DockRing(fracTick: State<Int>, accent: Color, dark: Boolean) {
     Canvas(Modifier.size(36.dp)) {
+        // 绘制阶段读进度：50ms 一跳只重绘、不重组
+        val frac = fracOfTick(fracTick)
         val stroke = 2.4.dp.toPx()
         val r = 16.dp.toPx()
         val topLeft = Offset(size.width / 2 - r, size.height / 2 - r)
@@ -453,7 +465,7 @@ private fun DockRing(frac: Float, accent: Color, dark: Boolean) {
 
 /** 黑胶盘：Ø76 径向黑盘＋同心纹＋光扫＋中心孔，封面 44 居中，整盘转 */
 @Composable
-private fun DockDisc(spin: Float, bmp: Bitmap?, dark: Boolean) {
+private fun DockDisc(spin: State<Float>, bmp: Bitmap?, dark: Boolean) {
     // 3.85.3 照网页 .mini-vinyl 逐项复刻：投影（不转）＋盘体（转）＋封面＋中心孔（压在封面上）
     Box(Modifier.size(76.dp), contentAlignment = Alignment.Center) {
         Box(
@@ -468,7 +480,7 @@ private fun DockDisc(spin: Float, bmp: Bitmap?, dark: Boolean) {
             }
         )
         Box(
-            Modifier.fillMaxSize().graphicsLayer { rotationZ = spin },
+            Modifier.fillMaxSize().graphicsLayer { rotationZ = spin.value },
             contentAlignment = Alignment.Center
         ) {
             Canvas(Modifier.fillMaxSize()) {
@@ -584,9 +596,9 @@ private fun DockStickyCover(url: String): Bitmap? {
 }
 
 @Composable
-private fun DockCover(sizeDp: Float, spin: Float, bmp: Bitmap?, dark: Boolean) {
+private fun DockCover(sizeDp: Float, spin: State<Float>, bmp: Bitmap?, dark: Boolean) {
     Box(
-        Modifier.size(sizeDp.dp).graphicsLayer { rotationZ = spin }
+        Modifier.size(sizeDp.dp).graphicsLayer { rotationZ = spin.value }
             .background(if (dark) Color(0xFF2C2C2E) else Color(0xFFEEEEEE), CircleShape),
         contentAlignment = Alignment.Center
     ) {
@@ -651,7 +663,7 @@ private fun DockMiniBar(
     miniH: Float, coverS: Float, nameSp: Float, nameWeight: FontWeight,
     nextW: Float, nextAlpha: Float, artistAlpha: Float, artistHFrac: Float,
     discOff: Float, discSpacerW: Float, detailT: Float,
-    frac: Float, spin: Float, bmp: Bitmap?,
+    fracTick: State<Int>, spin: State<Float>, bmp: Bitmap?,
     shOff: Float, shBlur: Float, shAlpha: Float, shAlpha2: Float,
     onToggle: () -> Unit, onNext: () -> Unit,
     onOpenPlayer: () -> Unit, onQueue: () -> Unit,
@@ -738,7 +750,9 @@ private fun DockMiniBar(
         ) {
             // 3.108.51：Haze 同树采样——切片自带 hazeState/SDK 门，调用方不再判图层在供
             DockBackdropSlice(dockWash(true, dark), solid = collapseAnimating)
-            if (isLiuli && frac > 0f) {
+            // 3.108.52-recomp：进度填充改布局阶段读——frac 为 0 时布局宽即 0、画不出东西，
+            // 与旧版 `if (frac > 0f)` 门等效，门本身不再在组合体里读 frac
+            if (isLiuli) {
                 // 网页 .mini-fill：固定 --pink #fa2d48（不随主题色），渐变
                 // 26/18/8/2 还要再乘 mask（72% 前全显、88% 处 .45、末端 0），
                 // 旧版漏了 mask、前沿偏硬（3.85.17 补齐为等效止点）
@@ -755,7 +769,18 @@ private fun DockMiniBar(
                     1f to Color.Transparent
                 )
                 Box(
-                    Modifier.fillMaxHeight().fillMaxWidth(frac)
+                    Modifier.fillMaxHeight()
+                        .layout { measurable, constraints ->
+                            // 布局阶段读进度：50ms 一跳只重布局、不重组
+                            val f = fracOfTick(fracTick)
+                            val w = (constraints.maxWidth * f).roundToInt()
+                            val placeable = measurable.measure(
+                                constraints.copy(minWidth = w, maxWidth = w)
+                            )
+                            layout(w, constraints.maxHeight) {
+                                placeable.place(0, 0)
+                            }
+                        }
                         .background(Brush.horizontalGradient(colorStops = stops))
                 )
             }
@@ -835,7 +860,7 @@ private fun DockMiniBar(
                         Modifier.size(40.dp).dockPress(0.85f) { onToggle() },
                         contentAlignment = Alignment.Center
                     ) {
-                        if (isNetease || isHeijiao) DockRing(frac, accent, dark)
+                        if (isNetease || isHeijiao) DockRing(fracTick, accent, dark)
                         DockSvg(if (st.playing) D_PAUSE else D_PLAY, 22.dp, btnColor)
                     }
                     if (nextW > 0.5f) {
@@ -991,7 +1016,11 @@ private fun DockRootContent(
     val isHeijiao = st.style == "heijiao"
     val isLiuli = !isNetease && !isHeijiao
     // 进度自走（仅播放时）：50ms 一跳推 frac/环
-    var tick by remember { mutableStateOf(0) }
+    // 3.108.52-recomp：tick/spin 只以 State 对象往下传——组合体不再读它们的值，
+    // 进度在布局/绘制阶段读（fracOfTick）、旋转在 graphicsLayer 里读（spin.value），
+    // 播着歌时 Dock 不再每帧/每 50ms 重组
+    val tickState = remember { mutableStateOf(0) }
+    var tick by tickState
     LaunchedEffect(st.playing) {
         if (!st.playing) return@LaunchedEffect
         while (true) {
@@ -999,23 +1028,27 @@ private fun DockRootContent(
             tick++
         }
     }
-    val tickNow = tick
     // 3.85.1：迷你歌词句自己算——脑的 lyricLine 是锁屏轮换通道（当前句↔下一句每 2.8s 轮换），
     // 直接显示会抢先；按网页 syncLyrics 规则（行时间 <= 位置+0.15s）从带时间歌词里取当前句
-    val lyricLines = NativePlayerStore.lyrics
-    val dockLyric = if (lyricLines.isEmpty()) "" else {
-        val posL = st.livePosMs() + 150
-        var txt = ""
-        for (ln in lyricLines) {
-            if (ln.t <= posL) txt = ln.x else break
+    // 3.108.52-recomp：歌词句改 derivedStateOf 包住 tick——tick 变只重算文本，文本不变
+    // 不通知组合层（歌词几秒才换一句），否则去 tick 读会让歌词句冻住
+    val dockLyric by remember {
+        derivedStateOf {
+            tickState.value
+            val lines = NativePlayerStore.lyrics
+            if (lines.isEmpty()) "" else {
+                val posL = st.livePosMs() + 150
+                var txt = ""
+                for (ln in lines) {
+                    if (ln.t <= posL) txt = ln.x else break
+                }
+                txt.trim()
+            }
         }
-        txt.trim()
     }
-    val frac = if (st.durMs > 0 && tickNow >= 0) {
-        (st.livePosMs().toFloat() / st.durMs).coerceIn(0f, 1f)
-    } else 0f
     // 封面/盘旋转：播时按真实时间推进，停时冻在当前角（网页 paused 同款）
-    var spin by remember { mutableStateOf(0f) }
+    val spinState = remember { mutableStateOf(0f) }
+    var spin by spinState
     val spinPeriod = if (isHeijiao) 18000f else 16000f
     LaunchedEffect(st.playing, spinPeriod) {
         if (!st.playing) return@LaunchedEffect
@@ -1228,7 +1261,7 @@ private fun DockRootContent(
                             isLiuli, isNetease, isHeijiao, st.dark, st.accent,
                             lyricColor, dockLyric, miniH, coverS, nameSp, nameWeight,
                             nextW, nextAlpha, artistAlpha, artistHFrac, discOff, discSpacerW,
-                            detailT, frac, spin, bmp,
+                            detailT, tickState, spinState, bmp,
                             shOff, shBlur, shAlpha, shAlpha2,
                             onToggle, onNext, onOpenPlayer, onQueue, collapseAnimating
                         )
@@ -1284,7 +1317,7 @@ private fun DockRootContent(
                             isLiuli, isNetease, isHeijiao, st.dark, st.accent,
                             lyricColor, dockLyric, miniH, coverS, nameSp, nameWeight,
                             nextW, nextAlpha, artistAlpha, artistHFrac, discOff, discSpacerW,
-                            detailT, frac, spin, bmp,
+                            detailT, tickState, spinState, bmp,
                             shOff, shBlur, shAlpha, shAlpha2,
                             onToggle, onNext, onOpenPlayer, onQueue, collapseAnimating
                         )

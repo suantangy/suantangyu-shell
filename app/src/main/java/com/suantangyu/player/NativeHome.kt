@@ -923,30 +923,32 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                 item(key = "hotHead") {
                     SecHead("热门歌曲", if (st.hotRefresh) "换一批" else null, pal) { onAction("hotRefresh", "") }
                 }
-                item(key = "hotList") {
-                    Column {
-                        st.hot.forEachIndexed { i, s ->
-                            HotRow(s, pal, i == st.hot.lastIndex,
-                                onClick = { onAction("hot", i.toString()) },
+                // 3.108.52-recomp：热歌 8 行改 lazy items——旧版整个 Column 塞一个
+                // item，进视口时 8 行一次全量 compose＋measure；行键/布局与旧版一致，
+                // 末尾 28dp 间距单独立项
+                itemsIndexed(st.hot, key = { i, s -> "hot$i${s.name}" }, contentType = { _, _ -> "hotRow" }) { i, s ->
+                    HotRow(s, pal, i == st.hot.lastIndex,
+                        onClick = { onAction("hot", i.toString()) },
+                        onLike = { onAction("hotLike", i.toString()) },
+                        onLong = {
+                            NativeSongSheetStore.show(
+                                liked = s.fav,
+                                onPlay = { onAction("hot", i.toString()) },
                                 onLike = { onAction("hotLike", i.toString()) },
-                                onLong = {
-                                    NativeSongSheetStore.show(
-                                        liked = s.fav,
-                                        onPlay = { onAction("hot", i.toString()) },
-                                        onLike = { onAction("hotLike", i.toString()) },
-                                        onDownload = { onAction("hotDownload", i.toString()) }
-                                    )
-                                })
-                        }
-                    }
-                    Spacer(Modifier.height(28.dp))
+                                onDownload = { onAction("hotDownload", i.toString()) }
+                            )
+                        })
                 }
+                item(key = "hotListEnd") { Spacer(Modifier.height(28.dp)) }
                 // —— 精品榜单 ——
                 item(key = "rankHead") {
                     SecHead("精品榜单", "换一批", pal) { onAction("rankRefresh", "") }
                 }
-                item(key = "rankGrid") {
-                    if (st.rankMsg.isNotEmpty() && st.ranks.isEmpty()) {
+                // 3.108.52-recomp：精品榜单 12 块改 lazy rows——旧版 Grid3 全塞一个
+                // item，进视口时 12 块一次全量 compose＋measure；按 3 列分行，每行
+                // 一个 item，行内间距/行间 12dp/末尾 12dp 与旧版 Grid3 一致
+                if (st.rankMsg.isNotEmpty() && st.ranks.isEmpty()) {
+                    item(key = "rankGrid") {
                         // 3.90.16：空态文案对齐网页——.empty 类默认居中、
                         // grid-column 1/-1 占满整行；原先漏了居中、靠左
                         // 显示（字号/上下 16 留白原本就对）
@@ -956,55 +958,71 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             modifier = Modifier.fillMaxWidth()
                                 .padding(vertical = 16.dp)
                         )
-                    } else {
-                        Box(Modifier.padding(horizontal = 2.dp)) {
-                            Grid3(st.ranks.size) { i ->
-                                val c = st.ranks[i]
-                                Column(
-                                    Modifier.homePress {
-                                        onAction("rank", i.toString())
-                                    }
-                                ) {
-                                    Box(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .aspectRatio(1f)
-                                            .homeShadow(14f, 8f, 22f, 0.08f, 0.04f)
-                                    ) {
-                                        HomeCover(
-                                            c.cover, Modifier.fillMaxSize(), 14.dp,
-                                            pal.surface2
-                                        )
-                                        Box(
-                                            Modifier
-                                                .fillMaxSize()
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .background(
-                                                    Brush.verticalGradient(
-                                                        0.58f to Color.Transparent,
-                                                        1f to Color.Black.copy(alpha = 0.18f)
-                                                    )
+                    }
+                } else {
+                    val rankRows = st.ranks.chunked(3)
+                    itemsIndexed(rankRows, key = { idx, _ -> "rankRow$idx" }, contentType = { _, _ -> "rankRow" }) { idx, rowItems ->
+                        Box(
+                            Modifier.padding(
+                                start = 2.dp, end = 2.dp,
+                                bottom = if (idx < rankRows.lastIndex) 12.dp else 0.dp
+                            )
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)
+                            ) {
+                                rowItems.forEachIndexed { k, c ->
+                                    val i = idx * 3 + k
+                                    Box(Modifier.weight(1f)) {
+                                        Column(
+                                            Modifier.homePress {
+                                                onAction("rank", i.toString())
+                                            }
+                                        ) {
+                                            Box(
+                                                Modifier
+                                                    .fillMaxWidth()
+                                                    .aspectRatio(1f)
+                                                    .homeShadow(14f, 8f, 22f, 0.08f, 0.04f)
+                                            ) {
+                                                HomeCover(
+                                                    c.cover, Modifier.fillMaxSize(), 14.dp,
+                                                    pal.surface2
                                                 )
-                                        )
+                                                Box(
+                                                    Modifier
+                                                        .fillMaxSize()
+                                                        .clip(RoundedCornerShape(14.dp))
+                                                        .background(
+                                                            Brush.verticalGradient(
+                                                                0.58f to Color.Transparent,
+                                                                1f to Color.Black.copy(alpha = 0.18f)
+                                                            )
+                                                        )
+                                                )
+                                            }
+                                            Spacer(Modifier.height(8.dp))
+                                            androidx.compose.material3.Text(
+                                                c.name, color = pal.label, fontSize = 12.sp, letterSpacing = (-0.12).sp,
+                                                fontWeight = FontWeight(600), maxLines = 1,
+                                                // 3.86.17:网页 .rank-name 无显式行高、手机字体自然行高约 14.5;
+                                                // 原生原按桌面沙盒 17 写死、每排多约 1dp 越往上累积越高,按双图实测差改 16
+                                                lineHeight = 16.sp,
+                                                overflow = TextOverflow.Ellipsis,
+                                                textAlign = TextAlign.Center,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
                                     }
-                                    Spacer(Modifier.height(8.dp))
-                                    androidx.compose.material3.Text(
-                                        c.name, color = pal.label, fontSize = 12.sp, letterSpacing = (-0.12).sp,
-                                        fontWeight = FontWeight(600), maxLines = 1,
-                                        // 3.86.17:网页 .rank-name 无显式行高、手机字体自然行高约 14.5;
-                                        // 原生原按桌面沙盒 17 写死、每排多约 1dp 越往上累积越高,按双图实测差改 16
-                                        lineHeight = 16.sp,
-                                        overflow = TextOverflow.Ellipsis,
-                                        textAlign = TextAlign.Center,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
                                 }
+                                repeat(3 - rowItems.size) { Box(Modifier.weight(1f)) {} }
                             }
                         }
                     }
-                    // 3.86.11 照源码:.rank-sec padding-bottom 12
-                    Spacer(Modifier.height(12.dp))
                 }
+                // 3.86.11 照源码:.rank-sec padding-bottom 12
+                item(key = "rankGridEnd") { Spacer(Modifier.height(12.dp)) }
             }
         }
     }
