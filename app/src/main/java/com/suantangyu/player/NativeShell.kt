@@ -178,14 +178,11 @@ fun ShellRoot(
  * 页签页槽位：shown 时 zIndex 压过其它页签页；隐藏时 alpha 0 且吞掉
  * 落进本槽的触摸（对齐旧视图 INVISIBLE 保状态的语义）。
  *
- * -534 A/B（结构对比 §2a）：隐藏页不组合——只留当前页在树里，
- * 验隐藏页 alpha-0 过绘省不省稳态均值。止损线：稳态均值省不到约
- * 0.5ms 或 RenderThread 不动就撤回本改动。注意：本改动下切页丢
- * 滚动位置（LazyListState 随组合销毁），仅测试版如此。
+ * -534 A/B 已撤回（2026-12-07 18:26 实测）：隐藏页不组合，稳态均值
+ * 省 0ms（主页约 12.2ms、设置约 10.8ms，与 -533 打平），恢复常驻组合。
  */
 @Composable
 private fun ShellSlot(shown: Boolean, content: @Composable () -> Unit) {
-    if (!shown) return
     Box(
         Modifier
             .fillMaxSize()
