@@ -16,6 +16,7 @@ package com.suantangyu.player
 // 各 store 的 slotShown，本文件只读。
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
@@ -80,20 +81,22 @@ fun ShellRoot(
         Box(Modifier.fillMaxSize().then(if (AqHazeEnabled) Modifier.hazeSource(hazeState) else Modifier)) {
             ShellSlot(shown = NativeHomeStore.slotShown) {
                 // 主页槽位几何照旧视图的 LayoutParams：跟快照 rect 走，
-                // -541：cheng 2026-12-07 令，删安全区白边——高改到窗口底（parentH - rectTopPx），不再跟 rectHeightPx（快照高含 Dock/安全区留白，槽底离屏底边约 95px，白边就露在那）；底边恰贴窗口底、不出屏，3.86.11 的出屏垫视口不触发
+                // -542：-541 仍差约 85px（tileflush3 已装、滑到底实证）——displayMetrics.heightPixels 在这台机上给的是可用高（扣了导航栏约 160px），不是整屏高；改用 BoxWithConstraints 量的父容器实高（外层 fillMaxSize、边到边，含导航栏区），槽底才真贴屏底边；底边恰贴窗口底、不出屏，3.86.11 的出屏垫视口不触发
                 val hst = NativeHomeStore
                 val density = LocalDensity.current
-                val parentH = LocalContext.current.resources.displayMetrics.heightPixels
-                val targetH = (parentH - hst.rectTopPx).coerceAtLeast(0)
-                Box(
-                    Modifier
-                        .offset { IntOffset(hst.rectLeftPx, hst.rectTopPx) }
-                        .size(
-                            with(density) { hst.rectWidthPx.toDp() },
-                            with(density) { targetH.toDp() }
-                        )
-                ) {
-                    NativeHomeRoot(onAction = onHomeAction)
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val parentH = with(density) { maxHeight.toPx() }.toInt()
+                    val targetH = (parentH - hst.rectTopPx).coerceAtLeast(0)
+                    Box(
+                        Modifier
+                            .offset { IntOffset(hst.rectLeftPx, hst.rectTopPx) }
+                            .size(
+                                with(density) { hst.rectWidthPx.toDp() },
+                                with(density) { targetH.toDp() }
+                            )
+                    ) {
+                        NativeHomeRoot(onAction = onHomeAction)
+                    }
                 }
             }
             ShellSlot(shown = NativeSearchStore.slotShown) {
