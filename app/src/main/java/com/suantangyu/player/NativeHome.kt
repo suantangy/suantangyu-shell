@@ -573,7 +573,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
             LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp,
-                    bottom = (-88).dp) // -539：cheng 2026-12-07 令，瓷砖贴屏底边——-538 只清了底留白不够，瓷砖下面还有标签（8dp＋16dp）＋12dp 段尾＋安全区/底垫约 52dp 白，共约 88dp；底垫取负值把整段推到屏外，瓷砖底边贴住屏底边，末行标签被裁掉（他只要瓷砖贴底）
+                    bottom = 0.dp) // -540：撤 -539 的 -88dp 负底垫——负 padding 让 LazyColumn 闪退（-539 害的，先认账）；瓷砖贴底改走正道：末行去标签＋去 12dp 段尾，底垫回 0
             ) {
                 // —— 双卡 ——
                 item(key = "duo") {
@@ -967,6 +967,8 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                 .padding(vertical = 16.dp)
                         )
                     } else {
+                        // -540：末行瓷砖贴屏底边——末行不画标签（8dp＋16dp），标签那段白就没了；只动榜单最后一行，其余行不动
+                        val lastRowStart = (st.ranks.size - 1) / 3 * 3
                         Box(Modifier.padding(horizontal = 2.dp)) {
                             Grid3(st.ranks.size) { i ->
                                 val c = st.ranks[i]
@@ -997,23 +999,24 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                                 )
                                         )
                                     }
-                                    Spacer(Modifier.height(8.dp))
-                                    androidx.compose.material3.Text(
-                                        c.name, color = pal.label, fontSize = 12.sp, letterSpacing = (-0.12).sp,
-                                        fontWeight = FontWeight(600), maxLines = 1,
-                                        // 3.86.17:网页 .rank-name 无显式行高、手机字体自然行高约 14.5;
-                                        // 原生原按桌面沙盒 17 写死、每排多约 1dp 越往上累积越高,按双图实测差改 16
-                                        lineHeight = 16.sp,
-                                        overflow = TextOverflow.Ellipsis,
-                                        textAlign = TextAlign.Center,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
+                                    if (i < lastRowStart) {
+                                        Spacer(Modifier.height(8.dp))
+                                        androidx.compose.material3.Text(
+                                            c.name, color = pal.label, fontSize = 12.sp, letterSpacing = (-0.12).sp,
+                                            fontWeight = FontWeight(600), maxLines = 1,
+                                            // 3.86.17:网页 .rank-name 无显式行高、手机字体自然行高约 14.5;
+                                            // 原生原按桌面沙盒 17 写死、每排多约 1dp 越往上累积越高,按双图实测差改 16
+                                            lineHeight = 16.sp,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
-                    // 3.86.11 照源码:.rank-sec padding-bottom 12
-                    Spacer(Modifier.height(12.dp))
+                    // -540：去 12dp 段尾（3.86.11 的 .rank-sec padding-bottom 12），末行瓷砖才能贴到屏底边；底垫已是 0
                 }
             }
         }
