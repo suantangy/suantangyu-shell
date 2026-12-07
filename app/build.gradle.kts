@@ -7,7 +7,11 @@ plugins {
 
 android {
     namespace = "com.suantangyu.player"
-    compileSdk = 34
+    // 3.108.52：Haze 2.0.1 与 Compose 1.12.1 要求 compileSdk 37（CI 524 的
+    // checkDebugAarMetadata 23 项全是 compileSdk，无 AGP 项）；targetSdk 仍
+    // 保持 34（不引入新运行时行为），buildToolsVersion 照 myMusic 显式定死。
+    compileSdk = 37
+    buildToolsVersion = "37.0.0"
 
     defaultConfig {
         applicationId = "com.suantangyu.player"
