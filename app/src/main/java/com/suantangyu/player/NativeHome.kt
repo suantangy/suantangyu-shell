@@ -436,8 +436,18 @@ private fun Modifier.homeShadow(
     }
 }
 
+// 3.108.49 实验：主页封面改纯色块——只为量封面解码/上纹理在滚动里占多少
+// （myMusic 大卡是纯色块＋字；我方封面统一 inSampleSize=2、不按格子尺寸
+// 精确缩）。为真时 HomeCover 一律不解码、不贴图，只留同尺寸同圆角的
+// bg 底色；布局尺寸不变。实验完即撤。
+private const val EXP_NO_COVER = true
+
 @Composable
 private fun HomeCover(url: String, modifier: Modifier, radius: androidx.compose.ui.unit.Dp, bg: Color) {
+    if (EXP_NO_COVER) {
+        Box(modifier.clip(RoundedCornerShape(radius)).background(bg))
+        return
+    }
     val bmp = CoverBitmap(url)
     Box(modifier.clip(RoundedCornerShape(radius)).background(bg)) {
         if (bmp != null) {
