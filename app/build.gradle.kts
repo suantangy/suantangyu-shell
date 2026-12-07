@@ -12,8 +12,8 @@ android {
         applicationId = "com.suantangyu.player"
         minSdk = 26
         targetSdk = 34
-        versionCode = 400
-        versionName = "3.108.51"
+        versionCode = 401
+        versionName = "3.108.52"
     }
 
     // 固定签名：工作流把 Secrets 里的固定 keystore 还原成 app/debug.keystore 时，debug 构建就用它签，
@@ -66,7 +66,8 @@ dependencies {
     implementation("org.chromium.net:cronet-embedded:119.6045.31")
     // 3.3.0 原生解析：QuickJS 引擎（LX 音源脚本在服务内运行，不依赖 WebView）
     implementation("wang.harlon.quickjs:wrapper-android:3.2.3")
-    // 3.80.0：Compose（原生队列 sheet；BOM 与 Kotlin 2.0.20 对齐）
+    // 3.80.0：Compose（原生队列 sheet；BOM 2024.10.00 保持不动，Kotlin
+    // 2.4.0 的 Compose 编译器插件向后兼容旧版运行时）
     implementation(platform("androidx.compose:compose-bom:2024.10.00"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
@@ -74,9 +75,10 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.runtime:runtime")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
-    // 3.108.51 单树＋Haze（路线一重开）：Dock/操作卡/菜单的毛玻璃改走
-    // 同树采样（hazeSource/hazeChild），逐帧录图整套退役。版本 1.3.1
-    //（.42 同款）：2.0.1 的 Kotlin 元数据是 2.4.0，壳工具链 Kotlin
-    // 2.0.20 读不了（kcheck 与真机构建同此限），故回 1.3.1。
-    implementation("dev.chrisbanes.haze:haze:1.3.1")
+    // 3.108.52 单树＋Haze 2.0.1（路线一最后一轮）：Kotlin 升 2.4.0
+    // 才能读 2.0.1 的元数据（AGP 8.5.2 / Gradle 8.7 均在 Kotlin 官方
+    // 2.4.0 兼容表内，无需升 AGP/Gradle）。2.0.1 的 HazeBlurStyle 有
+    // colorEffects 口子，饱和 1.85 经 ColorMatrix 滤镜恢复。
+    implementation("dev.chrisbanes.haze:haze:2.0.1")
+    implementation("dev.chrisbanes.haze:haze-blur:2.0.1")
 }

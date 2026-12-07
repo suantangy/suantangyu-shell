@@ -30,8 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import dev.chrisbanes.haze.HazeInputScale
-import dev.chrisbanes.haze.hazeChild
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.blur.hazeBlur
 
 /** 3.89.0：全 App 共用歌曲操作卡（播放/喜欢/下载）——搜索（3.88.7 首建）、
  * 主页热门、详情页三处长按共用一张。调用方打开时把三个动作以闭包交进来，
@@ -152,12 +152,10 @@ private fun SongSheetFrost(dark: Boolean, modifier: Modifier) {
     Box(modifier) {
         if (hazeState != null && Build.VERSION.SDK_INT >= 31) {
             Box(
-                Modifier.matchParentSize().hazeChild(
-                    state = hazeState,
-                    style = AqHazeStyle,
-                ) {
-                    inputScale = HazeInputScale.None
-                }
+                Modifier.matchParentSize().hazeBlur(
+                    HazeInput.Sources(hazeState),
+                    style = AqHazeStyle
+                )
             )
             // 网页里遮罩在卡的 backdrop 采样之内（先罩后糊）；糊是
             // 近似线性的，先糊后罩结果等价

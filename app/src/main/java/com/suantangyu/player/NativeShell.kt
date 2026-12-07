@@ -7,6 +7,9 @@ package com.suantangyu.player
 // 够，整树退回 .30。3.108.51 重开：Haze 用 .42 同款 1.3.1（hazeSource/
 // hazeChild；2.0.1 的 Kotlin 元数据是 2.4.0，壳工具链 2.0.20 读不了），
 // 逐帧录图（glassLayer/underLayer/各页 record 块）整套退役；播放页/队列/操作卡/弹窗也进树（.42 仍留旧总盖层）。
+// 3.108.52（路线一最后一轮）：Kotlin 升 2.4.0，Haze 升 2.0.1（hazeSource/
+// hazeBlur），饱和 1.85 经 colorEffects 的 ColorMatrix 滤镜恢复；琉璃光
+// 收展动画期间 Dock 背板改画半透明实底、停稳再恢复采样。
 //
 // 槽位显隐沿用旧独立视图的 INVISIBLE 语义：alpha 0＋吞触摸，组合不销毁，
 // 滚动/输入状态不丢。显隐判定仍由 MainActivity 的 sync* 函数计算后写进

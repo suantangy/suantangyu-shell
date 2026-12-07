@@ -99,11 +99,10 @@ import kotlinx.coroutines.delay
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.random.Random
-import dev.chrisbanes.haze.HazeDefaults
-import dev.chrisbanes.haze.HazeInputScale
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeChild
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.blur.HazeBlurStyle
+import dev.chrisbanes.haze.blur.HazeColorEffect
+import dev.chrisbanes.haze.blur.hazeBlur
 
 // ===== 3.85.0 原生 Dock（三期：迷你条＋底部导航）=====
 // 照网页 1_180 的 #dock 全栈复刻（审计 dock_audit_1_180.md）：三套
@@ -301,41 +300,48 @@ private fun DockHalo(radiusDp: Float, offYDp: Float, blurDp: Float, alpha: Float
 }
 
 /**
- * 真毛玻璃背板（3.108.51 单树＋Haze 1.3.1）：ShellRoot 把四页＋标题行＋
+ * 真毛玻璃背板（3.108.52 单树＋Haze 2.0.1）：ShellRoot 把四页＋标题行＋
  * 详情挂在 hazeSource 下，Dock 在同一棵树里直接采样身后内容做模糊，
- * 不再有「页面逐帧录图→Dock 切片」的录图环节（.42 同款）。采样之上
- * 再压一层与网页玻璃同值的罩（wash）。须放在已被 clip 的容器内当第
- * 一个子元素。
- * 配方差异（已向 cheng 明说）：旧切片是模糊＋饱和 1.85；Haze 1.3.1
- * 无饱和口子，本版只有模糊＋罩，颜色鲜艳度可能略降。blurRadius 24dp
- * 与 inputScale=None 均为实验室版在 cheng 手机上验过的原值。
- * 版本说明：2.0.1（myMusic 同版）的 Kotlin 元数据是 2.4.0，壳工具链
- * Kotlin 2.0.20 读不了（kcheck 与真机构建同此限），故用 .42 的 1.3.1。
+ * 不再有「页面逐帧录图→Dock 切片」的录图环节。采样之上再压一层与
+ * 网页玻璃同值的罩（wash）。须放在已被 clip 的容器内当第一个子元素。
+ * 配方＝旧切片原值：模糊 24dp＋饱和 1.85（2.0.1 的 colorEffects 口子
+ * 经 ColorMatrix 滤镜恢复，1.3.1 没有这个口子）＋罩。
  * hazeState 未发布（首帧）或系统版本低时不画背板，Dock 靠 dockGlass
  * 自身的渐变底＋边框＋阴影撑住（同旧无图层时的回落）。操作卡／菜单
  * 共用此配方。
+ * 3.108.52：收展动画跑着时（solid=true）不采样，只画半透明实底——
+ * .51 实测琉璃光约 31ms：Dock 尺寸逐帧变、Haze 跟着逐帧重糊；停稳
+ * 再恢复采样（网易风不收起，恒为 frosted）。
  */
-internal val AqHazeStyle: HazeStyle =
-    HazeDefaults.style(
-        backgroundColor = Color(0xFFEDEDEF),
-        tint = HazeTint(Color.Transparent),
-        blurRadius = 24.dp,
-        noiseFactor = 0f,
-    )
+internal val AqHazeStyle: HazeBlurStyle =
+    HazeBlurStyle {
+        blurRadius(24.dp)
+        backgroundColor(Color(0xFFEDEDEF))
+        noiseFactor(0f)
+        colorEffects(
+            listOf(
+                HazeColorEffect.colorFilter(
+                    androidx.compose.ui.graphics.ColorFilter.colorMatrix(
+                        androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(1.85f) }
+                    )
+                )
+            )
+        )
+    }
 
 @Composable
-private fun DockBackdropSlice(wash: Brush) {
+private fun DockBackdropSlice(wash: Brush, solid: Boolean = false) {
     val hazeState = NativeDockStore.hazeState
     if (hazeState == null || Build.VERSION.SDK_INT < 31) return
     Box(Modifier.fillMaxSize()) {
-        Box(
-            Modifier.fillMaxSize().hazeChild(
-                state = hazeState,
-                style = AqHazeStyle,
-            ) {
-                inputScale = HazeInputScale.None
-            }
-        )
+        if (!solid) {
+            Box(
+                Modifier.fillMaxSize().hazeBlur(
+                    HazeInput.Sources(hazeState),
+                    style = AqHazeStyle
+                )
+            )
+        }
         Box(Modifier.fillMaxSize().background(wash))
     }
 }
@@ -583,7 +589,7 @@ private fun DockCover(sizeDp: Float, spin: Float, bmp: Bitmap?, dark: Boolean) {
 @Composable
 private fun DockSideBtn(
     home: Boolean, sizeDp: Float, t: Float, on: Boolean, dark: Boolean,
-    accent: Color, onClick: () -> Unit
+    accent: Color, solid: Boolean = false, onClick: () -> Unit
 ) {
     val shape = RoundedCornerShape(percent = 50)
     val col = if (on) accent
@@ -616,7 +622,7 @@ private fun DockSideBtn(
                     .clip(shape).dockPress(0.9f) { onClick() },
                 contentAlignment = Alignment.Center
             ) {
-                DockBackdropSlice(dockWash(false, dark))
+                DockBackdropSlice(dockWash(false, dark), solid = solid)
                 if (home) DockSvg(D_HOME, 24.dp, col) else DockSearchIcon(24.dp, col)
             }
         }
@@ -633,7 +639,8 @@ private fun DockMiniBar(
     frac: Float, spin: Float, bmp: Bitmap?,
     shOff: Float, shBlur: Float, shAlpha: Float, shAlpha2: Float,
     onToggle: () -> Unit, onNext: () -> Unit,
-    onOpenPlayer: () -> Unit, onQueue: () -> Unit
+    onOpenPlayer: () -> Unit, onQueue: () -> Unit,
+    collapseAnimating: Boolean
 ) {
     val st = NativeDockStore
     val btnColor = if (dark) Color.White else Color(0xFF1C1C1E)
@@ -715,7 +722,7 @@ private fun DockMiniBar(
                 ) { onOpenPlayer() }
         ) {
             // 3.108.51：Haze 同树采样——切片自带 hazeState/SDK 门，调用方不再判图层在供
-            DockBackdropSlice(dockWash(true, dark))
+            DockBackdropSlice(dockWash(true, dark), solid = collapseAnimating)
             if (isLiuli && frac > 0f) {
                 // 网页 .mini-fill：固定 --pink #fa2d48（不随主题色），渐变
                 // 26/18/8/2 还要再乘 mask（72% 前全显、88% 处 .45、末端 0），
@@ -857,7 +864,7 @@ private fun DockMiniBar(
 private fun DockTabBar(
     isNetease: Boolean, isHeijiao: Boolean, dark: Boolean, accent: Color,
     page: String, tabH: Float, navInset: Float,
-    onTab: (String) -> Unit
+    onTab: (String) -> Unit, collapseAnimating: Boolean
 ) {
     val offColor = if (dark) Color(235, 235, 245).copy(0.72f)
     else Color(60, 60, 67).copy(0.78f)
@@ -883,7 +890,7 @@ private fun DockTabBar(
             Modifier.fillMaxSize().dockGlass(shape, dark, shown = false, bg = !hasBd)
         }
         Box(inner.clip(shape)) {
-            if (hasBd) DockBackdropSlice(dockWash(false, dark))
+            if (hasBd) DockBackdropSlice(dockWash(false, dark), solid = collapseAnimating)
             if (isNetease) {
                 Box(
                     Modifier.fillMaxWidth().height(0.5.dp).align(Alignment.TopCenter)
@@ -1067,6 +1074,11 @@ private fun DockRootContent(
         else tSideA.snapTo(0f)
     }
     val tSide = tSideA.value
+    // 3.108.52：收展动画进行中——三根 Animatable 任一在跑。DockMiniBar/
+    // DockTabBar/DockSideBtn 的背板此时只画半透明实底，不采样 Haze
+    //（.51 琉璃光约 31ms 的主因）；停稳恢复采样。网易风不收起，三根
+    // 恒静止，恒为 false。
+    val collapseAnimating = tabGrow.isRunning || miniW.isRunning || tSideA.isRunning
     val collapseT = tSide
     val detailT by animateFloatAsState(
         if (st.detail) 1f else 0f, tween(600, easing = DockEase), label = "dkDet"
@@ -1203,7 +1215,7 @@ private fun DockRootContent(
                             nextW, nextAlpha, artistAlpha, artistHFrac, discOff, discSpacerW,
                             detailT, frac, spin, bmp,
                             shOff, shBlur, shAlpha, shAlpha2,
-                            onToggle, onNext, onOpenPlayer, onQueue
+                            onToggle, onNext, onOpenPlayer, onQueue, collapseAnimating
                         )
                         }
                     }
@@ -1212,7 +1224,7 @@ private fun DockRootContent(
                             Modifier.align(Alignment.CenterStart)
                                 .padding(start = 13.dp)
                         ) {
-                            DockSideBtn(true, sideS, tSide, st.page == "home", st.dark, st.accent) {
+                            DockSideBtn(true, sideS, tSide, st.page == "home", st.dark, st.accent, solid = collapseAnimating) {
                                 onTab("home")
                             }
                         }
@@ -1220,7 +1232,7 @@ private fun DockRootContent(
                             Modifier.align(Alignment.CenterEnd)
                                 .padding(end = 13.dp)
                         ) {
-                            DockSideBtn(false, sideS, tSide, st.page == "search", st.dark, st.accent) {
+                            DockSideBtn(false, sideS, tSide, st.page == "search", st.dark, st.accent, solid = collapseAnimating) {
                                 onTab("search")
                             }
                         }
@@ -1232,7 +1244,7 @@ private fun DockRootContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (sideS > 0.5f) {
-                    DockSideBtn(true, sideS, collapseT, st.page == "home", st.dark, st.accent) {
+                    DockSideBtn(true, sideS, collapseT, st.page == "home", st.dark, st.accent, solid = collapseAnimating) {
                         onTab("home")
                     }
                 }
@@ -1259,12 +1271,12 @@ private fun DockRootContent(
                             nextW, nextAlpha, artistAlpha, artistHFrac, discOff, discSpacerW,
                             detailT, frac, spin, bmp,
                             shOff, shBlur, shAlpha, shAlpha2,
-                            onToggle, onNext, onOpenPlayer, onQueue
+                            onToggle, onNext, onOpenPlayer, onQueue, collapseAnimating
                         )
                     }
                 }
                 if (sideS > 0.5f) {
-                    DockSideBtn(false, sideS, collapseT, st.page == "search", st.dark, st.accent) {
+                    DockSideBtn(false, sideS, collapseT, st.page == "search", st.dark, st.accent, solid = collapseAnimating) {
                         onTab("search")
                     }
                 }
@@ -1302,7 +1314,7 @@ private fun DockRootContent(
                     }
                     DockTabBar(
                         isNetease, isHeijiao, st.dark, st.accent,
-                        st.page, tabH, navInset, onTab
+                        st.page, tabH, navInset, onTab, collapseAnimating
                     )
                 }
             }

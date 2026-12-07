@@ -83,8 +83,8 @@ import kotlinx.coroutines.withContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONObject
-import dev.chrisbanes.haze.HazeInputScale
-import dev.chrisbanes.haze.hazeChild
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.blur.hazeBlur
 import kotlin.math.roundToInt
 
 // 3.86.0 原生主页：网页（1_184）把主页六区算好推快照，壳只渲染＋把点击
@@ -1697,12 +1697,10 @@ fun HomePlatMenu(onSelect: (String) -> Unit, onDismiss: () -> Unit) {
             if (menuHaze != null && Build.VERSION.SDK_INT >= 31) {
                 Box(Modifier.matchParentSize()) {
                     Box(
-                        Modifier.matchParentSize().hazeChild(
-                            state = menuHaze,
-                            style = AqHazeStyle,
-                        ) {
-                            inputScale = HazeInputScale.None
-                        }
+                        Modifier.matchParentSize().hazeBlur(
+                            HazeInput.Sources(menuHaze),
+                            style = AqHazeStyle
+                        )
                     )
                     Box(Modifier.matchParentSize().background(menuWash))
                 }
