@@ -405,13 +405,20 @@ private fun Modifier.homePress(scaleTo: Float = 0.97f, onClick: () -> Unit): Mod
         .clickable(interactionSource = src, indication = null, onClick = onClick)
 }
 
+// 3.108.50 实验：主页 homeShadow 关掉——只为量 BlurMaskFilter 软件模糊在
+// 滚动里占多少（主页 4 处在用；.49 已证封面约 0ms）。为真时 homeShadow
+// 直接返回原 Modifier、不画阴影；卡片会暂时显平，实验完即撤。
+private const val EXP_NO_HOME_SHADOW = true
+
 /** 3.86.62: web box-shadow, hand-drawn like the Dock's DockHalo (approved
  * convention): main layer (offY, blur, alpha) + near layer (offY/5, blur/6,
  * alpha2), BlurMaskFilter at blur/2. Must sit BEFORE the element's clip in
  * the modifier chain so the shadow itself is not clipped. */
 private fun Modifier.homeShadow(
     radiusDp: Float, offYDp: Float, blurDp: Float, alpha: Float, alpha2: Float = 0f
-): Modifier = this.drawBehind {
+): Modifier {
+    if (EXP_NO_HOME_SHADOW) return this
+    return this.drawBehind {
     val r = radiusDp.dp.toPx()
     val oy = offYDp.dp.toPx()
     val paint = android.graphics.Paint().apply {
@@ -434,13 +441,14 @@ private fun Modifier.homeShadow(
         }
         drawContext.canvas.nativeCanvas.drawRoundRect(0f, oy / 5f, size.width, size.height + oy / 5f, r, r, p2)
     }
+    }
 }
 
 // 3.108.49 实验：主页封面改纯色块——只为量封面解码/上纹理在滚动里占多少
 // （myMusic 大卡是纯色块＋字；我方封面统一 inSampleSize=2、不按格子尺寸
 // 精确缩）。为真时 HomeCover 一律不解码、不贴图，只留同尺寸同圆角的
 // bg 底色；布局尺寸不变。实验完即撤。
-private const val EXP_NO_COVER = true
+private const val EXP_NO_COVER = false
 
 @Composable
 private fun HomeCover(url: String, modifier: Modifier, radius: androidx.compose.ui.unit.Dp, bg: Color) {
