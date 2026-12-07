@@ -1694,7 +1694,7 @@ fun HomePlatMenu(onSelect: (String) -> Unit, onDismiss: () -> Unit) {
             val menuWash = if (st.dark) Color(44, 44, 46).copy(alpha = 0.72f)
             else Color.White.copy(alpha = 0.72f)
             val menuHaze = NativeDockStore.hazeState
-            if (menuHaze != null && Build.VERSION.SDK_INT >= 31) {
+            if (AqHazeEnabled && menuHaze != null && Build.VERSION.SDK_INT >= 31) {
                 Box(Modifier.matchParentSize()) {
                     Box(
                         Modifier.matchParentSize().hazeBlur(

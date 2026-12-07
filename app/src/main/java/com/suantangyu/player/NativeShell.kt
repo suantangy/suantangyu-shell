@@ -77,7 +77,7 @@ fun ShellRoot(
     }
     Box(Modifier.fillMaxSize()) {
         // 被 Dock/操作卡/菜单采样的内容区：四页签页＋标题行＋详情（Dock 本身不在内）
-        Box(Modifier.fillMaxSize().hazeSource(hazeState)) {
+        Box(Modifier.fillMaxSize().then(if (AqHazeEnabled) Modifier.hazeSource(hazeState) else Modifier)) {
             ShellSlot(shown = NativeHomeStore.slotShown) {
                 // 主页槽位几何照旧视图的 LayoutParams：跟快照 rect 走，
                 // 高截到窗口底（3.86.11：底边出屏会把视口垫到屏外）

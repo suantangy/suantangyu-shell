@@ -313,6 +313,14 @@ private fun DockHalo(radiusDp: Float, offYDp: Float, blurDp: Float, alpha: Float
  * .51 实测琉璃光约 31ms：Dock 尺寸逐帧变、Haze 跟着逐帧重糊；停稳
  * 再恢复采样（网易风不收起，恒为 frosted）。
  */
+/**
+ * 3.108.52-release-noblur（诊断版）：Haze 模糊总开关。false 时三处
+ * hazeBlur 采样全部跳过、只画实底罩，hazeSource 也不挂载——用于量
+ * 剩余帧时间里模糊到底占多少。翻回 true 即恢复毛玻璃。诊断版专用，
+ * 勿合进正式版。
+ */
+internal const val AqHazeEnabled: Boolean = false
+
 internal val AqHazeStyle: HazeBlurStyle =
     HazeBlurStyle {
         blurRadius(24.dp)
@@ -334,7 +342,7 @@ private fun DockBackdropSlice(wash: Brush, solid: Boolean = false) {
     val hazeState = NativeDockStore.hazeState
     if (hazeState == null || Build.VERSION.SDK_INT < 31) return
     Box(Modifier.fillMaxSize()) {
-        if (!solid) {
+        if (AqHazeEnabled && !solid) {
             Box(
                 Modifier.fillMaxSize().hazeBlur(
                     HazeInput.Sources(hazeState),

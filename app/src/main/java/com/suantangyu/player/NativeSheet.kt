@@ -150,7 +150,7 @@ private fun SongSheetFrost(dark: Boolean, modifier: Modifier) {
     val wash = if (dark) Color(44, 44, 46).copy(alpha = 0.94f)
     else Color.White.copy(alpha = 0.94f)
     Box(modifier) {
-        if (hazeState != null && Build.VERSION.SDK_INT >= 31) {
+        if (AqHazeEnabled && hazeState != null && Build.VERSION.SDK_INT >= 31) {
             Box(
                 Modifier.matchParentSize().hazeBlur(
                     HazeInput.Sources(hazeState),
