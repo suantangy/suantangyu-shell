@@ -46,8 +46,12 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
+    // 3.108.52：Kotlin 2.4 起 kotlinOptions.jvmTarget 已删除，改走
+    // compilerOptions DSL（旧写法在 2.4 下是硬错误，CI 首建实锤）
+    kotlin {
+        compilerOptions {
+            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        }
     }
 }
 
