@@ -80,14 +80,11 @@ fun ShellRoot(
         Box(Modifier.fillMaxSize().then(if (AqHazeEnabled) Modifier.hazeSource(hazeState) else Modifier)) {
             ShellSlot(shown = NativeHomeStore.slotShown) {
                 // 主页槽位几何照旧视图的 LayoutParams：跟快照 rect 走，
-                // 高截到窗口底（3.86.11：底边出屏会把视口垫到屏外）
+                // -541：cheng 2026-12-07 令，删安全区白边——高改到窗口底（parentH - rectTopPx），不再跟 rectHeightPx（快照高含 Dock/安全区留白，槽底离屏底边约 95px，白边就露在那）；底边恰贴窗口底、不出屏，3.86.11 的出屏垫视口不触发
                 val hst = NativeHomeStore
                 val density = LocalDensity.current
                 val parentH = LocalContext.current.resources.displayMetrics.heightPixels
-                val targetH = minOf(
-                    hst.rectHeightPx,
-                    (parentH - hst.rectTopPx).coerceAtLeast(0)
-                )
+                val targetH = (parentH - hst.rectTopPx).coerceAtLeast(0)
                 Box(
                     Modifier
                         .offset { IntOffset(hst.rectLeftPx, hst.rectTopPx) }
