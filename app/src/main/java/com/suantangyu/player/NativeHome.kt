@@ -405,6 +405,11 @@ private fun Modifier.homePress(scaleTo: Float = 0.97f, onClick: () -> Unit): Mod
         .clickable(interactionSource = src, indication = null, onClick = onClick)
 }
 
+/** 3.108.52-release-noshadow（诊断版）：主页手绘阴影总开关。false 时
+ * homeShadow 全部不画（主页 6 处调用）。翻回 true 即恢复。诊断版专用，
+ * 勿合进正式版。 */
+internal const val AqHomeShadowEnabled: Boolean = false
+
 /** 3.86.62: web box-shadow, hand-drawn like the Dock's DockHalo (approved
  * convention): main layer (offY, blur, alpha) + near layer (offY/5, blur/6,
  * alpha2), BlurMaskFilter at blur/2. Must sit BEFORE the element's clip in
@@ -412,6 +417,7 @@ private fun Modifier.homePress(scaleTo: Float = 0.97f, onClick: () -> Unit): Mod
 private fun Modifier.homeShadow(
     radiusDp: Float, offYDp: Float, blurDp: Float, alpha: Float, alpha2: Float = 0f
 ): Modifier {
+    if (!AqHomeShadowEnabled) return this
     return this.drawBehind {
     val r = radiusDp.dp.toPx()
     val oy = offYDp.dp.toPx()

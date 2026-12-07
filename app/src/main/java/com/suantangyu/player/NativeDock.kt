@@ -271,6 +271,7 @@ private fun Modifier.dockGlass(shape: RoundedCornerShape, dark: Boolean, shown: 
  * alpha2 是近边第二层（小偏移小模糊），参数照网页各面 box-shadow 实值。 */
 @Composable
 private fun DockHalo(radiusDp: Float, offYDp: Float, blurDp: Float, alpha: Float, alpha2: Float = 0f) {
+    if (!AqDockShadowEnabled) return
     Box(
         Modifier.fillMaxSize().drawBehind {
             val r = radiusDp.dp.toPx()
@@ -318,8 +319,14 @@ private fun DockHalo(radiusDp: Float, offYDp: Float, blurDp: Float, alpha: Float
  * hazeBlur 采样全部跳过、只画实底罩，hazeSource 也不挂载——用于量
  * 剩余帧时间里模糊到底占多少。翻回 true 即恢复毛玻璃。诊断版专用，
  * 勿合进正式版。
+ * 3.108.52-release-noshadow（诊断版）：模糊已翻回 true 恢复；Dock
+ * 手绘阴影另由 AqDockShadowEnabled 门控，false 时 DockHalo 三处
+ * （侧圆钮／迷你条／导航栏）全部不画，只量阴影的帧成本。
  */
-internal const val AqHazeEnabled: Boolean = false
+internal const val AqHazeEnabled: Boolean = true
+
+/** Dock 手绘阴影总开关（DockHalo）：false 时迷你条／导航栏／侧圆钮的阴影全不画。翻回 true 即恢复。诊断版专用，勿合进正式版。 */
+internal const val AqDockShadowEnabled: Boolean = false
 
 internal val AqHazeStyle: HazeBlurStyle =
     HazeBlurStyle {
