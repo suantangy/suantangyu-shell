@@ -569,6 +569,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
         Box(
             Modifier
                 .fillMaxSize()
+                .background(pal.bg) // -543：cheng 2026-12-08 令，以 -535 为基线、主页自己的白底顶到屏底边——恢复 -537 拿掉的 pal.bg（那是乱改，白底不是要去掉，是要顶到底边）；槽已伸到屏底边（-542 BoxWithConstraints），白底跟槽走、贴到底边
         ) {
             LazyColumn(
                 state = listState,
