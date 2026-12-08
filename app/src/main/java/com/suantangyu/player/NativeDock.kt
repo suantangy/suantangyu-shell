@@ -333,8 +333,8 @@ internal const val AqDockShadowEnabled: Boolean = false
 
 internal val AqHazeStyle: HazeBlurStyle =
     HazeBlurStyle {
-        // -554：退回 -545（Haze 常开、饱和度 1.85、罩子 0.78/0.62、去 tint、去 Rectangle），只把模糊从 24dp 改成 16dp。cheng 2026-12-08 令。
-        blurRadius(16.dp)
+        // -556：模糊改成 8dp，够不着瓷砖（瓷砖离 Dock 十几 dp，16dp 还是够得着；8dp 只有真正碰到才糊色）。取样还是 Backdrop、饱和度 1.85、罩子 0.78/0.62、Haze 常开，都不动。cheng 2026-12-08 令「试一下」。
+        blurRadius(8.dp)
         backgroundColor(Color(0xFFEDEDEF))
         noiseFactor(0f)
         colorEffects(
