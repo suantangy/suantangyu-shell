@@ -334,18 +334,14 @@ internal const val AqDockShadowEnabled: Boolean = false
 
 internal val AqHazeStyle: HazeBlurStyle =
     HazeBlurStyle {
-        // -551：模糊 24dp 不动，加 blurredEdgeTreatment(Rectangle)。24dp 仍提前糊色，是因为 Haze 模糊默认往 Dock 外取样、把上面瓷砖的颜色拉进来了；Rectangle 把取样钳在 Dock 边界内，碰到瓷砖才糊上颜色、再往左右散开。饱和度保持 2.2。
+        // -552：跟 mymusic 的 HazeMaterials.regular() 对齐。去掉饱和度 2.2（它让糊色更艳）；改加 tint（底色 0xFFEDEDEF，73% 透明度），把没碰到瓷砖时糊进来的那点颜色冲淡、几乎看不出来，碰到了颜色才透出来。模糊还是 24dp；罩子 0.78/0.62 不动；Haze 常开。
         blurRadius(24.dp)
         blurredEdgeTreatment(BlurredEdgeTreatment.Rectangle)
         backgroundColor(Color(0xFFEDEDEF))
         noiseFactor(0f)
         colorEffects(
             listOf(
-                HazeColorEffect.colorFilter(
-                    androidx.compose.ui.graphics.ColorFilter.colorMatrix(
-                        androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(2.2f) }
-                    )
-                )
+                HazeColorEffect.tint(Color(0xFFEDEDEF).copy(alpha = 0.73f))
             )
         )
     }
