@@ -1847,7 +1847,7 @@ fun NativePlayerRoot(
                                 if (darkUi) Color.White.copy(alpha = 0.55f)
                                 else Color(0xFF1C1C1E).copy(alpha = 0.55f)
                             )
-                            .horizontalScroll(toolScrollState, enabled = !toolArranging)
+                            .horizontalScroll(toolScrollState)
                             .padding(horizontal = 6.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1924,10 +1924,7 @@ fun NativePlayerRoot(
                                             var enteredAt = if (wasArranging) downT else 0L
                                             var maxDx = 0f
                                             var maxDy = 0f
-                                            var lastScrollX = downPos.x
-                                            var lastScrollValue = initScroll
-                                            var fingerDxTotal = 0f
-                                            val scrollTracker = VelocityTracker()
+                                            var firstMoveElapsed: Long? = null
                                             var finished = false
                                             toolPressedId = id
                                             while (!finished) {
@@ -1993,25 +1990,7 @@ fun NativePlayerRoot(
                                                             toolDragTarget = -1
                                                             toolDragOffsetPx = 0f
                                                         }
-                                                        mode == "scroll" -> {
-                                                            // 手动快滑补惯性，和普通状态
-                                                            // horizontalScroll 的甩滑一致
-                                                            val vx = scrollTracker
-                                                                .calculateVelocity().x
-                                                            if (kotlin.math.abs(vx) > 300f) {
-                                                                scope.launch {
-                                                                    toolScrollState.animateScrollBy(
-                                                                        -vx * 0.16f,
-                                                                        tween(
-                                                                            300,
-                                                                            easing = CubicBezierEasing(
-                                                                                0.25f, 0.1f, 0.25f, 1f
-                                                                            )
-                                                                        )
-                                                                    )
-                                                                }
-                                                            }
-                                                        }
+                                                        mode == "scroll" -> { }
                                                         toolArranging -> { }
                                                         SystemClock.uptimeMillis() - downT <= 500 &&
                                                             maxDx <= 10.dp.toPx() &&
@@ -2028,21 +2007,20 @@ fun NativePlayerRoot(
                                                         SystemClock.uptimeMillis() - enteredAt
                                                     val adx = kotlin.math.abs(dx)
                                                     val ady = kotlin.math.abs(dy)
+                                                    if (firstMoveElapsed == null &&
+                                                        (adx > 6.dp.toPx() || ady > 6.dp.toPx())
+                                                    ) {
+                                                        firstMoveElapsed = candElapsed
+                                                    }
                                                     when {
-                                                        candElapsed < 200 &&
-                                                            adx > 12.dp.toPx() &&
+                                                        // 没按压、手指一落就动：不管轻滑快滑
+                                                        // 都是滑工具栏，交给系统滚动
+                                                        firstMoveElapsed != null &&
+                                                            firstMoveElapsed!! < 150 &&
                                                             adx > ady * 1.5f -> {
                                                             mode = "scroll"
-                                                            lastScrollX = ch.position.x
-                                                            fingerDxTotal = dx
-                                                            scrollTracker.resetTracking()
-                                                            scrollTracker.addPosition(
-                                                                ch.uptimeMillis,
-                                                                Offset(downPos.x + dx, downPos.y)
-                                                            )
-                                                            toolScrollState.dispatchRawDelta(-dx)
-                                                            lastScrollValue = toolScrollState.value
                                                         }
+                                                        // 按住不动满 150ms 再动：拖工具
                                                         candElapsed >= 150 &&
                                                             (adx > 6.dp.toPx() ||
                                                                 ady > 6.dp.toPx()) -> {
@@ -2057,27 +2035,7 @@ fun NativePlayerRoot(
                                                     }
                                                 }
                                                 when (mode) {
-                                                    "scroll" -> {
-                                                        ch.consume()
-                                                        // 指针坐标是图标本地坐标：工具栏一滚，
-                                                        // 本地坐标跟着反向移。直接拿它算增量
-                                                        // 会自己打自己、来回抖出重影，
-                                                        // 必须扣掉已滚的量才是手指真位移
-                                                        val fingerDelta =
-                                                            (ch.position.x - lastScrollX) -
-                                                                (toolScrollState.value - lastScrollValue)
-                                                        fingerDxTotal += fingerDelta
-                                                        scrollTracker.addPosition(
-                                                            ch.uptimeMillis,
-                                                            Offset(
-                                                                downPos.x + fingerDxTotal,
-                                                                downPos.y
-                                                            )
-                                                        )
-                                                        toolScrollState.dispatchRawDelta(-fingerDelta)
-                                                        lastScrollX = ch.position.x
-                                                        lastScrollValue = toolScrollState.value
-                                                    }
+                                                    "scroll" -> { }
                                                     "drag" -> {
                                                         ch.consume()
                                                         toolDragLastDxPx = dx
