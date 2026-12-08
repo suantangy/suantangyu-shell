@@ -370,7 +370,8 @@ private fun dockWash(shown: Boolean, dark: Boolean): Brush {
         val c = if (shown) Color(0xC72C2C2E) else Color(0xD11C1C1E)
         Brush.verticalGradient(listOf(c, c))
     } else {
-        Brush.verticalGradient(listOf(Color.White.copy(0.78f), Color.White.copy(0.62f)))
+        // -553：白罩子 0.78/0.62→0.3/0.2。tint（73%）加白罩子两层叠太厚，颜色透不上来；罩子调淡，碰到瓷砖时颜色能透上来，没碰到时还是糊不上。tint 不动，模糊还是 24dp。
+        Brush.verticalGradient(listOf(Color.White.copy(0.3f), Color.White.copy(0.2f)))
     }
 }
 
