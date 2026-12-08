@@ -340,7 +340,8 @@ internal val AqHazeStyle: HazeBlurStyle =
             listOf(
                 HazeColorEffect.colorFilter(
                     androidx.compose.ui.graphics.ColorFilter.colorMatrix(
-                        androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(1.85f) }
+                        // -548：饱和度 1.85→1.0，颜色柔下来、过渡顺了，跟网页版一样（网页罩子 0.78/0.62 已跟原生一致，不动）。
+                        androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(1.0f) }
                     )
                 )
             )
@@ -352,8 +353,8 @@ private fun DockBackdropSlice(wash: Brush, solid: Boolean = false) {
     val hazeState = NativeDockStore.hazeState
     if (hazeState == null || Build.VERSION.SDK_INT < 31) return
     Box(Modifier.fillMaxSize()) {
-        // -547：撤回 -546 的实底罩子（cheng 2026-12-08：收展那一下实底看着别扭）——回 -544 原样：收展动画期间 Haze 关、罩子半透。透明问题暂不治，等他再定。
-        if (AqHazeEnabled && !solid) {
+        // -548：回 -545（Haze 常开）＋饱和度降到 1.0，跟网页版过渡一样。收展动画期间 Haze 也不关。
+        if (AqHazeEnabled) {
             Box(
                 Modifier.fillMaxSize().hazeBlur(
                     HazeInput.Sources(hazeState),
