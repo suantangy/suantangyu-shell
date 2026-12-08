@@ -16,6 +16,7 @@ package com.suantangyu.player
 
 import android.graphics.Bitmap
 import android.os.SystemClock
+import android.widget.Toast
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -33,6 +34,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -85,7 +87,9 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
@@ -95,9 +99,16 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -561,14 +572,37 @@ private fun Modifier.aqClickable(
 @Composable
 private fun ToolItem(
     kind: String, label: String, fg: Color, onColor: Color,
-    on: Boolean, cellW: Dp, onClick: () -> Unit
+    on: Boolean, cellW: Dp,
+    pressed: Boolean = false,
+    rotation: Float = 0f,
+    shiftPx: Float = 0f,
+    shiftAnim: Boolean = false,
+    dragging: Boolean = false,
+    dragBg: Color = Color.Transparent,
+    gesture: Modifier = Modifier
 ) {
     val tint = if (on) onColor else fg
+    // -564 工具编排：让位照网页 transition transform .18s；被拖的那个
+    // 不走动画、直接跟手，底色实底＋阴影（网页 .dragging 同款）
+    val shift by animateFloatAsState(
+        if (shiftAnim) shiftPx else 0f, tween(180), label = "toolShift"
+    )
+    val s by animateFloatAsState(if (pressed) 0.92f else 1f, tween(120), label = "toolS")
+    val a by animateFloatAsState(if (pressed) 0.9f else 1f, tween(120), label = "toolA")
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.width(cellW)
+            .zIndex(if (dragging) 1f else 0f)
+            .offset { IntOffset((if (shiftAnim) shift else shiftPx).roundToInt(), 0) }
+            .graphicsLayer {
+                rotationZ = rotation
+                transformOrigin = TransformOrigin(0.5f, 0.62f)
+                scaleX = s; scaleY = s; alpha = a
+            }
+            .shadow(if (dragging) 10.dp else 0.dp, RoundedCornerShape(12.dp))
             .clip(RoundedCornerShape(12.dp))
-            .aqClickable { onClick() }
+            .background(if (dragging) dragBg else Color.Transparent)
+            .then(gesture)
             .padding(vertical = 5.dp)
     ) {
         if (kind == "sleep") SvgIcon(P_MOON, 24.dp, tint) else ToolIcon(kind, tint)
@@ -1132,6 +1166,89 @@ fun NativePlayerRoot(
         offsetY.animateTo(0f, tween(durationMillis = 450, easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)))
     }
 
+    // -564 工具栏长按编排（cheng 令，照网页版 .np-tools arranging）：
+    // 长按 500ms 进编排，图标悬浮抖动，可左右滑动工具栏、拖工具换位，
+    // 顺序存 aq_tools_order。状态放根部，工具栏外触摸退出要在这里判。
+    val toolContext = LocalContext.current
+    val toolHaptic = LocalHapticFeedback.current
+    val defaultToolOrder = listOf(
+        "speed", "quality", "sleep", "poster", "roam",
+        "danmaku", "eq", "cover", "ktv", "more"
+    )
+    var toolOrder by remember {
+        val saved = (NativeStorage.get("aq_tools_order") ?: "")
+            .split(",").map { it.trim() }.filter { it in defaultToolOrder }
+        mutableStateOf(saved + defaultToolOrder.filter { it !in saved })
+    }
+    var toolArranging by remember { mutableStateOf(false) }
+    var toolPressedId by remember { mutableStateOf<String?>(null) }
+    var toolDraggingId by remember { mutableStateOf<String?>(null) }
+    var toolDragStart by remember { mutableStateOf(-1) }
+    var toolDragTarget by remember { mutableStateOf(-1) }
+    var toolDragOffsetPx by remember { mutableStateOf(0f) }
+    var toolDragLastDxPx by remember { mutableStateOf(0f) }
+    var toolDragInitScroll by remember { mutableStateOf(0) }
+    var toolDragFingerXPx by remember { mutableStateOf(0f) }
+    var toolBarBounds by remember { mutableStateOf(Rect.Zero) }
+    val toolScrollState = rememberScrollState()
+    val toolCellPx = with(density) {
+        ((conf.screenWidthDp.dp - 54.dp) / 5.28f).toPx()
+    }
+    val toolBarLeftPx = with(density) { 18.dp.toPx() }
+    val toolBarRightPx = with(density) { (conf.screenWidthDp.dp - 18.dp).toPx() }
+    fun enterToolArrange() {
+        if (toolArranging) return
+        toolArranging = true
+        try { toolHaptic.performHapticFeedback(HapticFeedbackType.LongPress) } catch (_: Exception) {}
+        try {
+            Toast.makeText(toolContext, "编排模式：拖动排序，点空白处完成", Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {}
+    }
+    fun exitToolArrange() {
+        toolArranging = false
+        toolDraggingId = null
+        toolDragStart = -1
+        toolDragTarget = -1
+        toolDragOffsetPx = 0f
+        toolPressedId = null
+    }
+    fun updateToolDragTarget() {
+        if (toolDragStart < 0 || toolCellPx <= 0f) return
+        toolDragTarget = (toolDragStart + (toolDragOffsetPx / toolCellPx).roundToInt())
+            .coerceIn(0, toolOrder.lastIndex)
+    }
+    // 抖动时钟：网页 aqJiggle .25s alternate，拖动中全停（drag-on）
+    var toolJiggleMs by remember { mutableStateOf(0L) }
+    LaunchedEffect(toolArranging, toolDraggingId) {
+        if (!toolArranging || toolDraggingId != null) return@LaunchedEffect
+        while (true) {
+            withFrameMillis { toolJiggleMs = it }
+        }
+    }
+    // 拖到边缘自动滚（网页 dragLoop：离边 46px 内每帧滚 7px）
+    LaunchedEffect(toolDraggingId) {
+        if (toolDraggingId == null) return@LaunchedEffect
+        val edgePx = with(density) { 46.dp.toPx() }
+        val stepPx = with(density) { 7.dp.toPx() }
+        while (toolDraggingId != null) {
+            withFrameMillis { }
+            val dir = when {
+                toolDragFingerXPx < toolBarLeftPx + edgePx -> -1
+                toolDragFingerXPx > toolBarRightPx - edgePx -> 1
+                else -> 0
+            }
+            if (dir != 0) {
+                val before = toolScrollState.value
+                toolScrollState.scrollBy(dir * stepPx)
+                if (toolScrollState.value != before) {
+                    toolDragOffsetPx = toolDragLastDxPx +
+                        (toolScrollState.value - toolDragInitScroll)
+                    updateToolDragTarget()
+                }
+            }
+        }
+    }
+
     // 染色垫已撤(3.84.30,cheng 判「感觉也没用」):3.84.29 曾在此
     // 给主页盖氛围色垫压顶边闪线,真机无感,整段删除回到 3.84.28 形态
     Box(
@@ -1140,6 +1257,33 @@ fun NativePlayerRoot(
             .offset { IntOffset(0, offsetY.value.roundToInt()) }
             .alpha(pageAlpha.value)
             .background(if (darkUi) Color(0xFFFAFAFC) else Color.Black)
+            // 编排时触摸工具栏外：退出并吞掉这一下（网页 document 捕获同款）
+            .pointerInput(toolArranging) {
+                if (!toolArranging) return@pointerInput
+                awaitPointerEventScope {
+                    var swallowId: androidx.compose.ui.input.pointer.PointerId? = null
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        for (change in event.changes) {
+                            if (swallowId == change.id) {
+                                change.consume()
+                                if (!change.pressed) swallowId = null
+                            } else if (change.pressed && change.previousPressed.not()) {
+                                val b = toolBarBounds
+                                val inBar = b != Rect.Zero &&
+                                    change.position.x >= b.left && change.position.x <= b.right &&
+                                    change.position.y >= b.top - with(density) { 36.dp.toPx() } &&
+                                    change.position.y <= b.bottom
+                                if (!inBar) {
+                                    exitToolArrange()
+                                    swallowId = change.id
+                                    change.consume()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
     ) {
         // 氛围底(3.84.9 按网页 .np-bg 的几何与层序重做):网页背景
         // 是封面 145% 居中 cover 铺放,屏幕只见封面中央窗,位置对
@@ -1659,56 +1803,319 @@ fun NativePlayerRoot(
             } else "${st.rate}x"
             BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
                 val cellW = (maxWidth - 12.dp - 6.dp) / 5.28f
-                Row(
+                Box(
                     Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(
-                            if (darkUi) Color.White.copy(alpha = 0.55f)
-                            else Color(0xFF1C1C1E).copy(alpha = 0.55f)
-                        )
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    ToolItem("speed", rateText, toolFg, accent, false, cellW) {
-                        val steps = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
-                        val cur = steps.minByOrNull { kotlin.math.abs(it - st.rate) } ?: 1f
-                        onRate(steps[(steps.indexOf(cur) + 1) % steps.size])
-                    }
-                    ToolItem("quality", "音质", toolFg, accent, false, cellW) { onTool("quality") }
-                    ToolItem("sleep", st.sleepLabel, toolFg, accent, false, cellW) {
-                        val opts = listOf(
-                            Triple(0, false, "定时"),
-                            Triple(15, false, "15分"),
-                            Triple(30, false, "30分"),
-                            Triple(60, false, "60分"),
-                            Triple(0, true, "本首后")
-                        )
-                        val idx = opts.indexOfFirst { it.third == st.sleepLabel }
-                        val next = opts[(idx + 1) % opts.size]
-                        onSleep(next.first, next.second, next.third)
-                    }
-                    ToolItem("poster", "海报", toolFg, accent, false, cellW) { onTool("poster") }
-                    ToolItem("roam", "漫游", toolFg, accent, false, cellW) { onTool("roam") }
-                    ToolItem("danmaku", "弹幕", toolFg, accent, st.dmOn, cellW) { onTool("danmaku") }
-                    ToolItem("eq", "音效", toolFg, accent, false, cellW) { onTool("eq") }
-                    ToolItem("cover", "封面", toolFg, accent, false, cellW) { onTool("cover") }
-                    ToolItem("ktv", "跟唱", toolFg, accent, st.ktvOn, cellW) { onTool("ktv") }
-                    ToolItem("more", "切源", toolFg, accent, false, cellW) { onTool("more") }
-                    // 壳专属:回网页播放页(网页版工具卡无此项,原生需要这个出口)
-                    // 3.96.0：数据模式下网页播放页不存在，此入口不显示
-                    if (showWebBtn) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.width(cellW)
-                                .clip(RoundedCornerShape(12.dp))
-                                .aqClickable { onOpenWeb() }
-                                .padding(vertical = 5.dp)
-                        ) {
-                            SvgIcon(P_GRID, 24.dp, toolFg)
-                            Spacer(Modifier.height(3.dp))
-                            Text("网页版", color = toolFg, fontSize = 11.sp, maxLines = 1, letterSpacing = (-0.11).sp)
+                        .onGloballyPositioned { c ->
+                            val p = c.positionInRoot()
+                            toolBarBounds = Rect(
+                                p.x, p.y,
+                                p.x + c.size.width, p.y + c.size.height
+                            )
                         }
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(
+                                if (darkUi) Color.White.copy(alpha = 0.55f)
+                                else Color(0xFF1C1C1E).copy(alpha = 0.55f)
+                            )
+                            .horizontalScroll(toolScrollState, enabled = !toolArranging)
+                            // 编排时点工具栏空白处完成、拖空白处滑工具栏（网页同款）
+                            .pointerInput(toolArranging) {
+                                if (!toolArranging) return@pointerInput
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val down = awaitPointerEvent().changes
+                                            .firstOrNull { it.pressed && !it.previousPressed }
+                                            ?: continue
+                                        val downX = down.position.x
+                                        val downT = SystemClock.uptimeMillis()
+                                        val initScroll = toolScrollState.value
+                                        var moved = false
+                                        var up = false
+                                        while (!up) {
+                                            val ev = awaitPointerEvent()
+                                            val ch = ev.changes.firstOrNull { it.id == down.id }
+                                                ?: break
+                                            val dx = ch.position.x - downX
+                                            if (kotlin.math.abs(dx) > 2.dp.toPx()) moved = true
+                                            if (moved) {
+                                                ch.consume()
+                                                scope.launch {
+                                                    toolScrollState.scrollTo(
+                                                        (initScroll - dx).roundToInt()
+                                                    )
+                                                }
+                                            }
+                                            if (!ch.pressed) {
+                                                up = true
+                                                if (!moved &&
+                                                    SystemClock.uptimeMillis() - downT < 400
+                                                ) {
+                                                    exitToolArrange()
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        toolOrder.forEachIndexed { index, id ->
+                            val label: String
+                            val on: Boolean
+                            val action: () -> Unit
+                            when (id) {
+                                "speed" -> {
+                                    label = rateText; on = false
+                                    action = {
+                                        val steps = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+                                        val cur = steps.minByOrNull {
+                                            kotlin.math.abs(it - st.rate)
+                                        } ?: 1f
+                                        onRate(steps[(steps.indexOf(cur) + 1) % steps.size])
+                                    }
+                                }
+                                "sleep" -> {
+                                    label = st.sleepLabel; on = false
+                                    action = {
+                                        val opts = listOf(
+                                            Triple(0, false, "定时"),
+                                            Triple(15, false, "15分"),
+                                            Triple(30, false, "30分"),
+                                            Triple(60, false, "60分"),
+                                            Triple(0, true, "本首后")
+                                        )
+                                        val idx = opts.indexOfFirst { it.third == st.sleepLabel }
+                                        val next = opts[(idx + 1) % opts.size]
+                                        onSleep(next.first, next.second, next.third)
+                                    }
+                                }
+                                "quality" -> { label = "音质"; on = false; action = { onTool("quality") } }
+                                "poster" -> { label = "海报"; on = false; action = { onTool("poster") } }
+                                "roam" -> { label = "漫游"; on = false; action = { onTool("roam") } }
+                                "danmaku" -> { label = "弹幕"; on = st.dmOn; action = { onTool("danmaku") } }
+                                "eq" -> { label = "音效"; on = false; action = { onTool("eq") } }
+                                "cover" -> { label = "封面"; on = false; action = { onTool("cover") } }
+                                "ktv" -> { label = "跟唱"; on = st.ktvOn; action = { onTool("ktv") } }
+                                else -> { label = "切源"; on = false; action = { onTool("more") } }
+                            }
+                            val dragging = toolDraggingId == id
+                            val shiftTarget = when {
+                                toolDraggingId == null || dragging -> 0f
+                                toolDragTarget > toolDragStart &&
+                                    index > toolDragStart && index <= toolDragTarget -> -toolCellPx
+                                toolDragTarget < toolDragStart &&
+                                    index >= toolDragTarget && index < toolDragStart -> toolCellPx
+                                else -> 0f
+                            }
+                            // 抖动：rotate -1.7°→1.7°，.25s alternate，
+                            // nth-child 错相（网页 aqJiggle 原参数）
+                            val rotation = if (toolArranging && toolDraggingId == null) {
+                                val phaseMs = when {
+                                    (index + 1) % 3 == 0 -> 60L
+                                    (index + 1) % 2 == 0 -> 120L
+                                    else -> 0L
+                                }
+                                val t = ((toolJiggleMs + phaseMs) % 500L).toFloat() / 250f
+                                val tri = if (t <= 1f) t else 2f - t
+                                -1.7f + 3.4f * tri
+                            } else 0f
+                            ToolItem(
+                                id, label, toolFg, accent, on, cellW,
+                                pressed = toolPressedId == id && !toolArranging,
+                                rotation = rotation,
+                                shiftPx = if (dragging) toolDragOffsetPx else shiftTarget,
+                                shiftAnim = !dragging && toolDraggingId != null,
+                                dragging = dragging,
+                                dragBg = if (darkUi) Color.White else Color(0xFF1C1C1E),
+                                gesture = Modifier.pointerInput(id, index, label) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            val down = awaitPointerEvent().changes
+                                                .firstOrNull { it.pressed && !it.previousPressed }
+                                                ?: continue
+                                            val wasArranging = toolArranging
+                                            val downPos = down.position
+                                            val downT = SystemClock.uptimeMillis()
+                                            val initScroll = toolScrollState.value
+                                            var mode: String? = null
+                                            var enteredAt = if (wasArranging) downT else 0L
+                                            var maxDx = 0f
+                                            var maxDy = 0f
+                                            var finished = false
+                                            toolPressedId = id
+                                            while (!finished) {
+                                                val elapsed = SystemClock.uptimeMillis() - downT
+                                                val waitMs = when {
+                                                    mode != null -> Long.MAX_VALUE
+                                                    !toolArranging && elapsed < 500 -> 500 - elapsed
+                                                    else -> Long.MAX_VALUE
+                                                }
+                                                val event = if (waitMs == Long.MAX_VALUE) {
+                                                    awaitPointerEvent()
+                                                } else {
+                                                    withTimeoutOrNull(waitMs) {
+                                                        awaitPointerEvent()
+                                                    }
+                                                }
+                                                if (event == null) {
+                                                    // 长按 500ms 到点：进编排，
+                                                    // 同一根手指接着能拖（网页 cand 同款）
+                                                    if (!toolArranging &&
+                                                        maxDx <= 10.dp.toPx() &&
+                                                        maxDy <= 18.dp.toPx() &&
+                                                        kotlin.math.abs(
+                                                            toolScrollState.value - initScroll
+                                                        ) <= 2
+                                                    ) {
+                                                        enterToolArrange()
+                                                        enteredAt = SystemClock.uptimeMillis()
+                                                    }
+                                                    continue
+                                                }
+                                                val ch = event.changes
+                                                    .firstOrNull { it.id == down.id }
+                                                if (ch == null) {
+                                                    finished = true
+                                                    break
+                                                }
+                                                val dx = ch.position.x - downPos.x
+                                                val dy = ch.position.y - downPos.y
+                                                if (kotlin.math.abs(dx) > maxDx) {
+                                                    maxDx = kotlin.math.abs(dx)
+                                                }
+                                                if (kotlin.math.abs(dy) > maxDy) {
+                                                    maxDy = kotlin.math.abs(dy)
+                                                }
+                                                if (!ch.pressed) {
+                                                    when {
+                                                        mode == "drag" -> {
+                                                            if (toolDragTarget >= 0 &&
+                                                                toolDragTarget != toolDragStart
+                                                            ) {
+                                                                val order = toolOrder.toMutableList()
+                                                                val movedId = order.removeAt(toolDragStart)
+                                                                order.add(toolDragTarget, movedId)
+                                                                toolOrder = order
+                                                                NativeStorage.set(
+                                                                    "aq_tools_order",
+                                                                    order.joinToString(",")
+                                                                )
+                                                            }
+                                                            toolDraggingId = null
+                                                            toolDragStart = -1
+                                                            toolDragTarget = -1
+                                                            toolDragOffsetPx = 0f
+                                                        }
+                                                        mode == "scroll" -> { }
+                                                        toolArranging -> { }
+                                                        SystemClock.uptimeMillis() - downT <= 500 &&
+                                                            maxDx <= 10.dp.toPx() &&
+                                                            maxDy <= 18.dp.toPx() &&
+                                                            kotlin.math.abs(
+                                                                toolScrollState.value - initScroll
+                                                            ) <= 2 -> action()
+                                                    }
+                                                    finished = true
+                                                    break
+                                                }
+                                                if (mode == null && toolArranging) {
+                                                    val candElapsed =
+                                                        SystemClock.uptimeMillis() - enteredAt
+                                                    val adx = kotlin.math.abs(dx)
+                                                    val ady = kotlin.math.abs(dy)
+                                                    when {
+                                                        candElapsed < 200 &&
+                                                            adx > 24.dp.toPx() &&
+                                                            adx > ady * 1.5f -> {
+                                                            mode = "scroll"
+                                                        }
+                                                        candElapsed >= 200 &&
+                                                            (adx > 6.dp.toPx() ||
+                                                                ady > 6.dp.toPx()) -> {
+                                                            mode = "drag"
+                                                            toolDraggingId = id
+                                                            toolDragStart = index
+                                                            toolDragTarget = index
+                                                            toolDragInitScroll = toolScrollState.value
+                                                            toolDragLastDxPx = dx
+                                                            toolDragOffsetPx = dx
+                                                        }
+                                                    }
+                                                }
+                                                when (mode) {
+                                                    "scroll" -> {
+                                                        ch.consume()
+                                                        scope.launch {
+                                                            toolScrollState.scrollTo(
+                                                                (initScroll - dx).roundToInt()
+                                                            )
+                                                        }
+                                                    }
+                                                    "drag" -> {
+                                                        ch.consume()
+                                                        toolDragLastDxPx = dx
+                                                        toolDragOffsetPx = dx +
+                                                            (toolScrollState.value - toolDragInitScroll)
+                                                        toolDragFingerXPx = toolBarLeftPx +
+                                                            6.dp.toPx() + index * toolCellPx -
+                                                            initScroll + downPos.x + dx
+                                                        updateToolDragTarget()
+                                                    }
+                                                }
+                                            }
+                                            if (toolPressedId == id) toolPressedId = null
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                        // 壳专属:回网页播放页(网页版工具卡无此项,原生需要这个出口)
+                        // 3.96.0：数据模式下网页播放页不存在，此入口不显示
+                        if (showWebBtn) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.width(cellW)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .aqClickable { if (!toolArranging) onOpenWeb() }
+                                    .padding(vertical = 5.dp)
+                            ) {
+                                SvgIcon(P_GRID, 24.dp, toolFg)
+                                Spacer(Modifier.height(3.dp))
+                                Text("网页版", color = toolFg, fontSize = 11.sp, maxLines = 1, letterSpacing = (-0.11).sp)
+                            }
+                        }
+                    }
+                    // 完成：贴工具栏上方、右缘与工具栏对齐，字色同工具，
+                    // 跟着一起抖（网页 #arrDone 原样）
+                    if (toolArranging) {
+                        val doneRotation = if (toolDraggingId == null) {
+                            val t = (toolJiggleMs % 500L).toFloat() / 250f
+                            val tri = if (t <= 1f) t else 2f - t
+                            -1.7f + 3.4f * tri
+                        } else 0f
+                        Text(
+                            "完成",
+                            color = toolFg,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight(600),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .offset(x = 6.dp, y = (-28).dp)
+                                .graphicsLayer {
+                                    rotationZ = doneRotation
+                                    transformOrigin = TransformOrigin(0.5f, 0.62f)
+                                }
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) { exitToolArrange() }
+                                .padding(6.dp)
+                        )
                     }
                 }
             }
