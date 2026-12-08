@@ -356,12 +356,13 @@ private fun DockBackdropSlice(wash: Brush, solid: Boolean = false) {
     val hazeState = NativeDockStore.hazeState
     if (hazeState == null || Build.VERSION.SDK_INT < 31) return
     Box(Modifier.fillMaxSize()) {
-        // -557：以 -553 为基线，取样回 Sources（-555 的 Backdrop 还是提前糊）。
+        // -559：以 -558 为基线，只关 expandLayerBounds，不让 Dock 捕获边界外约 24dp 的内容；取样 Sources、饱和度 2.2、tint 73%、模糊 24dp、白罩子 0/0 都不动。cheng 2026-12-08 令。
         if (AqHazeEnabled) {
             Box(
                 Modifier.fillMaxSize().hazeBlur(
                     HazeInput.Sources(hazeState),
-                    style = AqHazeStyle
+                    style = AqHazeStyle,
+                    expandLayerBounds = false
                 )
             )
         }
