@@ -34,7 +34,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -61,6 +60,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -574,7 +574,10 @@ private fun ToolItem(
     kind: String, label: String, fg: Color, onColor: Color,
     on: Boolean, cellW: Dp,
     pressed: Boolean = false,
-    rotation: Float = 0f,
+    jiggleState: State<Long>? = null,
+    jiggleIndex: Int = 0,
+    jiggleOn: Boolean = false,
+    dragOffsetState: State<Float>? = null,
     shiftPx: Float = 0f,
     shiftAnim: Boolean = false,
     dragging: Boolean = false,
@@ -591,18 +594,38 @@ private fun ToolItem(
     val a by animateFloatAsState(if (pressed) 0.9f else 1f, tween(120), label = "toolA")
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
+        // 手势必须排在 offset/rotation 之前：排后面时指针坐标跟着
+        // 被拖图标一起移，dx 自我反馈、拖动抖（-565 真机实锤）
         modifier = Modifier.width(cellW)
+            .then(gesture)
             .zIndex(if (dragging) 1f else 0f)
-            .offset { IntOffset((if (shiftAnim) shift else shiftPx).roundToInt(), 0) }
+            .offset {
+                IntOffset(
+                    (when {
+                        dragging -> dragOffsetState?.value ?: shiftPx
+                        shiftAnim -> shift
+                        else -> shiftPx
+                    }).roundToInt(), 0
+                )
+            }
             .graphicsLayer {
-                rotationZ = rotation
+                // 抖动在绘制阶段读时钟，不逐帧重组工具栏
+                rotationZ = if (jiggleOn && jiggleState != null) {
+                    val phaseMs = when {
+                        (jiggleIndex + 1) % 3 == 0 -> 60L
+                        (jiggleIndex + 1) % 2 == 0 -> 120L
+                        else -> 0L
+                    }
+                    val t = ((jiggleState.value + phaseMs) % 500L).toFloat() / 250f
+                    val tri = if (t <= 1f) t else 2f - t
+                    -1.7f + 3.4f * tri
+                } else 0f
                 transformOrigin = TransformOrigin(0.5f, 0.62f)
                 scaleX = s; scaleY = s; alpha = a
             }
             .shadow(if (dragging) 10.dp else 0.dp, RoundedCornerShape(12.dp))
             .clip(RoundedCornerShape(12.dp))
             .background(if (dragging) dragBg else Color.Transparent)
-            .then(gesture)
             .padding(vertical = 5.dp)
     ) {
         if (kind == "sleep") SvgIcon(P_MOON, 24.dp, tint) else ToolIcon(kind, tint)
@@ -1185,7 +1208,8 @@ fun NativePlayerRoot(
     var toolDraggingId by remember { mutableStateOf<String?>(null) }
     var toolDragStart by remember { mutableStateOf(-1) }
     var toolDragTarget by remember { mutableStateOf(-1) }
-    var toolDragOffsetPx by remember { mutableStateOf(0f) }
+    val toolDragOffsetState = remember { mutableStateOf(0f) }
+    var toolDragOffsetPx by toolDragOffsetState
     var toolDragLastDxPx by remember { mutableStateOf(0f) }
     var toolDragInitScroll by remember { mutableStateOf(0) }
     var toolDragFingerXPx by remember { mutableStateOf(0f) }
@@ -1218,7 +1242,8 @@ fun NativePlayerRoot(
             .coerceIn(0, toolOrder.lastIndex)
     }
     // 抖动时钟：网页 aqJiggle .25s alternate，拖动中全停（drag-on）
-    var toolJiggleMs by remember { mutableStateOf(0L) }
+    val toolJiggleState = remember { mutableStateOf(0L) }
+    var toolJiggleMs by toolJiggleState
     LaunchedEffect(toolArranging, toolDraggingId) {
         if (!toolArranging || toolDraggingId != null) return@LaunchedEffect
         while (true) {
@@ -1239,7 +1264,7 @@ fun NativePlayerRoot(
             }
             if (dir != 0) {
                 val before = toolScrollState.value
-                toolScrollState.scrollBy(dir * stepPx)
+                toolScrollState.dispatchRawDelta(dir * stepPx)
                 if (toolScrollState.value != before) {
                     toolDragOffsetPx = toolDragLastDxPx +
                         (toolScrollState.value - toolDragInitScroll)
@@ -1834,6 +1859,7 @@ fun NativePlayerRoot(
                                         val initScroll = toolScrollState.value
                                         var moved = false
                                         var up = false
+                                        var lastX = downX
                                         while (!up) {
                                             val ev = awaitPointerEvent()
                                             val ch = ev.changes.firstOrNull { it.id == down.id }
@@ -1842,12 +1868,12 @@ fun NativePlayerRoot(
                                             if (kotlin.math.abs(dx) > 2.dp.toPx()) moved = true
                                             if (moved) {
                                                 ch.consume()
-                                                scope.launch {
-                                                    toolScrollState.scrollTo(
-                                                        (initScroll - dx).roundToInt()
-                                                    )
-                                                }
+                                                // 同步增量滚动，不逐事件 launch scrollTo 排队
+                                                toolScrollState.dispatchRawDelta(
+                                                    -(ch.position.x - lastX)
+                                                )
                                             }
+                                            lastX = ch.position.x
                                             if (!ch.pressed) {
                                                 up = true
                                                 if (!moved &&
@@ -1911,23 +1937,14 @@ fun NativePlayerRoot(
                                     index >= toolDragTarget && index < toolDragStart -> toolCellPx
                                 else -> 0f
                             }
-                            // 抖动：rotate -1.7°→1.7°，.25s alternate，
-                            // nth-child 错相（网页 aqJiggle 原参数）
-                            val rotation = if (toolArranging && toolDraggingId == null) {
-                                val phaseMs = when {
-                                    (index + 1) % 3 == 0 -> 60L
-                                    (index + 1) % 2 == 0 -> 120L
-                                    else -> 0L
-                                }
-                                val t = ((toolJiggleMs + phaseMs) % 500L).toFloat() / 250f
-                                val tri = if (t <= 1f) t else 2f - t
-                                -1.7f + 3.4f * tri
-                            } else 0f
                             ToolItem(
                                 id, label, toolFg, accent, on, cellW,
                                 pressed = toolPressedId == id && !toolArranging,
-                                rotation = rotation,
-                                shiftPx = if (dragging) toolDragOffsetPx else shiftTarget,
+                                jiggleState = toolJiggleState,
+                                jiggleIndex = index,
+                                jiggleOn = toolArranging && toolDraggingId == null,
+                                dragOffsetState = toolDragOffsetState,
+                                shiftPx = shiftTarget,
                                 shiftAnim = !dragging && toolDraggingId != null,
                                 dragging = dragging,
                                 dragBg = if (darkUi) Color.White else Color(0xFF1C1C1E),
@@ -1945,6 +1962,7 @@ fun NativePlayerRoot(
                                             var enteredAt = if (wasArranging) downT else 0L
                                             var maxDx = 0f
                                             var maxDy = 0f
+                                            var lastScrollX = downPos.x
                                             var finished = false
                                             toolPressedId = id
                                             while (!finished) {
@@ -2032,6 +2050,8 @@ fun NativePlayerRoot(
                                                             adx > 24.dp.toPx() &&
                                                             adx > ady * 1.5f -> {
                                                             mode = "scroll"
+                                                            lastScrollX = ch.position.x
+                                                            toolScrollState.dispatchRawDelta(-dx)
                                                         }
                                                         candElapsed >= 200 &&
                                                             (adx > 6.dp.toPx() ||
@@ -2049,11 +2069,10 @@ fun NativePlayerRoot(
                                                 when (mode) {
                                                     "scroll" -> {
                                                         ch.consume()
-                                                        scope.launch {
-                                                            toolScrollState.scrollTo(
-                                                                (initScroll - dx).roundToInt()
-                                                            )
-                                                        }
+                                                        toolScrollState.dispatchRawDelta(
+                                                            -(ch.position.x - lastScrollX)
+                                                        )
+                                                        lastScrollX = ch.position.x
                                                     }
                                                     "drag" -> {
                                                         ch.consume()
@@ -2092,11 +2111,6 @@ fun NativePlayerRoot(
                     // 完成：贴工具栏上方、右缘与工具栏对齐，字色同工具，
                     // 跟着一起抖（网页 #arrDone 原样）
                     if (toolArranging) {
-                        val doneRotation = if (toolDraggingId == null) {
-                            val t = (toolJiggleMs % 500L).toFloat() / 250f
-                            val tri = if (t <= 1f) t else 2f - t
-                            -1.7f + 3.4f * tri
-                        } else 0f
                         Text(
                             "完成",
                             color = toolFg,
@@ -2106,7 +2120,11 @@ fun NativePlayerRoot(
                                 .align(Alignment.TopEnd)
                                 .offset(x = 6.dp, y = (-28).dp)
                                 .graphicsLayer {
-                                    rotationZ = doneRotation
+                                    rotationZ = if (toolDraggingId == null) {
+                                        val t = (toolJiggleState.value % 500L).toFloat() / 250f
+                                        val tri = if (t <= 1f) t else 2f - t
+                                        -1.7f + 3.4f * tri
+                                    } else 0f
                                     transformOrigin = TransformOrigin(0.5f, 0.62f)
                                 }
                                 .clip(RoundedCornerShape(8.dp))
