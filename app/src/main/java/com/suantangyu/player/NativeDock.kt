@@ -352,7 +352,7 @@ private fun DockBackdropSlice(wash: Brush, solid: Boolean = false) {
     val hazeState = NativeDockStore.hazeState
     if (hazeState == null || Build.VERSION.SDK_INT < 31) return
     Box(Modifier.fillMaxSize()) {
-        // -546：撤回 -545（Haze 常开太贵，琉璃光主页均值冲到 19.2ms）——收展动画期间照旧跳过采样（恢复 !solid 门）。透明改由罩子不透治：solid 时 dockWash 给实底，底下内容透不出来。
+        // -547：撤回 -546 的实底罩子（cheng 2026-12-08：收展那一下实底看着别扭）——回 -544 原样：收展动画期间 Haze 关、罩子半透。透明问题暂不治，等他再定。
         if (AqHazeEnabled && !solid) {
             Box(
                 Modifier.fillMaxSize().hazeBlur(
@@ -365,19 +365,13 @@ private fun DockBackdropSlice(wash: Brush, solid: Boolean = false) {
     }
 }
 
-/** 与 dockGlass 的底色同值：有截取图时改由切片画（图在下、罩在上）。
- * solid=true（收展动画期间，Haze 关着）时给实底不透，底下内容透不出来；平时半透，毛玻璃样。 */
-private fun dockWash(shown: Boolean, dark: Boolean, solid: Boolean = false): Brush {
+/** 与 dockGlass 的底色同值：有截取图时改由切片画（图在下、罩在上） */
+private fun dockWash(shown: Boolean, dark: Boolean): Brush {
     return if (dark) {
-        val c = if (solid) {
-            if (shown) Color(0xFF2C2C2E) else Color(0xFF1C1C1E)
-        } else {
-            if (shown) Color(0xC72C2C2E) else Color(0xD11C1C1E)
-        }
+        val c = if (shown) Color(0xC72C2C2E) else Color(0xD11C1C1E)
         Brush.verticalGradient(listOf(c, c))
     } else {
-        if (solid) Brush.verticalGradient(listOf(Color.White, Color.White))
-        else Brush.verticalGradient(listOf(Color.White.copy(0.78f), Color.White.copy(0.62f)))
+        Brush.verticalGradient(listOf(Color.White.copy(0.78f), Color.White.copy(0.62f)))
     }
 }
 
@@ -656,7 +650,7 @@ private fun DockSideBtn(
                     .clip(shape).dockPress(0.9f) { onClick() },
                 contentAlignment = Alignment.Center
             ) {
-                DockBackdropSlice(dockWash(false, dark, solid = solid), solid = solid)
+                DockBackdropSlice(dockWash(false, dark), solid = solid)
                 if (home) DockSvg(D_HOME, 24.dp, col) else DockSearchIcon(24.dp, col)
             }
         }
@@ -756,7 +750,7 @@ private fun DockMiniBar(
                 ) { onOpenPlayer() }
         ) {
             // 3.108.51：Haze 同树采样——切片自带 hazeState/SDK 门，调用方不再判图层在供
-            DockBackdropSlice(dockWash(true, dark, solid = collapseAnimating), solid = collapseAnimating)
+            DockBackdropSlice(dockWash(true, dark), solid = collapseAnimating)
             // 3.108.52-recomp：进度填充改布局阶段读——frac 为 0 时布局宽即 0、画不出东西，
             // 与旧版 `if (frac > 0f)` 门等效，门本身不再在组合体里读 frac
             if (isLiuli) {
@@ -937,7 +931,7 @@ private fun DockTabBar(
             Modifier.fillMaxSize().dockGlass(shape, dark, shown = false, bg = !hasBd)
         }
         Box(inner.clip(shape)) {
-            if (hasBd) DockBackdropSlice(dockWash(false, dark, solid = collapseAnimating), solid = collapseAnimating)
+            if (hasBd) DockBackdropSlice(dockWash(false, dark), solid = collapseAnimating)
             if (isNetease) {
                 Box(
                     Modifier.fillMaxWidth().height(0.5.dp).align(Alignment.TopCenter)
