@@ -1846,46 +1846,6 @@ fun NativePlayerRoot(
                                 else Color(0xFF1C1C1E).copy(alpha = 0.55f)
                             )
                             .horizontalScroll(toolScrollState, enabled = !toolArranging)
-                            // 编排时点工具栏空白处完成、拖空白处滑工具栏（网页同款）
-                            .pointerInput(toolArranging) {
-                                if (!toolArranging) return@pointerInput
-                                awaitPointerEventScope {
-                                    while (true) {
-                                        val down = awaitPointerEvent().changes
-                                            .firstOrNull { it.pressed && !it.previousPressed }
-                                            ?: continue
-                                        val downX = down.position.x
-                                        val downT = SystemClock.uptimeMillis()
-                                        val initScroll = toolScrollState.value
-                                        var moved = false
-                                        var up = false
-                                        var lastX = downX
-                                        while (!up) {
-                                            val ev = awaitPointerEvent()
-                                            val ch = ev.changes.firstOrNull { it.id == down.id }
-                                                ?: break
-                                            val dx = ch.position.x - downX
-                                            if (kotlin.math.abs(dx) > 2.dp.toPx()) moved = true
-                                            if (moved) {
-                                                ch.consume()
-                                                // 同步增量滚动，不逐事件 launch scrollTo 排队
-                                                toolScrollState.dispatchRawDelta(
-                                                    -(ch.position.x - lastX)
-                                                )
-                                            }
-                                            lastX = ch.position.x
-                                            if (!ch.pressed) {
-                                                up = true
-                                                if (!moved &&
-                                                    SystemClock.uptimeMillis() - downT < 400
-                                                ) {
-                                                    exitToolArrange()
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
                             .padding(horizontal = 6.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1990,7 +1950,7 @@ fun NativePlayerRoot(
                                                         ) <= 2
                                                     ) {
                                                         enterToolArrange()
-                                                        enteredAt = SystemClock.uptimeMillis()
+                                                        enteredAt = SystemClock.uptimeMillis() - 200
                                                     }
                                                     continue
                                                 }
@@ -2047,13 +2007,13 @@ fun NativePlayerRoot(
                                                     val ady = kotlin.math.abs(dy)
                                                     when {
                                                         candElapsed < 200 &&
-                                                            adx > 24.dp.toPx() &&
+                                                            adx > 12.dp.toPx() &&
                                                             adx > ady * 1.5f -> {
                                                             mode = "scroll"
                                                             lastScrollX = ch.position.x
                                                             toolScrollState.dispatchRawDelta(-dx)
                                                         }
-                                                        candElapsed >= 200 &&
+                                                        candElapsed >= 150 &&
                                                             (adx > 6.dp.toPx() ||
                                                                 ady > 6.dp.toPx()) -> {
                                                             mode = "drag"
