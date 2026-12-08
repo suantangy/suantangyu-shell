@@ -330,6 +330,8 @@ object NativeHomeEngine {
                 ro.put("cover", AqData.songCover(s))
                 ro.put("name", s.optString("name", ""))
                 ro.put("sub", s.optString("artist", "").ifEmpty { s.optString("singer", "") }.ifEmpty { "未知" })
+                // -564：新歌首发长按操作卡要知道喜欢状态（cheng 令）
+                ro.put("fav", AqData.favKeys.contains(AqData.keyOf(s)))
                 rows.put(ro)
             }
             if (rows.length() > 0) nsCards.put(rows)
@@ -601,40 +603,6 @@ object NativeHomeEngine {
         }
     }
 
-    private fun playChannel(ch: JSONObject) {
-        io.execute {
-            val kwList = listOf(ch.optString("kw", ""), ch.optString("name", ""))
-                .filter { it.isNotBlank() }.distinct()
-            val songs = ArrayList<JSONObject>()
-            val seenMid = HashSet<String>()
-            fun pushUnique(arr: List<JSONObject>) {
-                for (s in arr) {
-                    val k = AqData.keyOf(s)
-                    if (k.isEmpty() || !seenMid.add(k)) continue
-                    songs.add(s)
-                }
-            }
-            val futs = ArrayList<java.util.concurrent.Future<List<JSONObject>>>()
-            for (kw in kwList) {
-                for (pg in 1..3) {
-                    futs.add(io.submit<List<JSONObject>> {
-                        if (AqData.plat() != "qq") AqData.searchSongs(kw, pg) else AqData.searchQQ(kw, pg)
-                    })
-                }
-            }
-            for (f in futs) {
-                try { pushUnique(f.get(10, java.util.concurrent.TimeUnit.SECONDS)) } catch (_: Exception) { }
-            }
-            if (songs.size < 20) {
-                try { pushUnique(AqData.fetchPool(kwList, 80, seenMid, 2)) } catch (_: Exception) { }
-            }
-            if (songs.isEmpty()) return@execute
-            val trimmed = if (songs.size > 80) songs.subList(0, 80) else songs
-            val startIdx = (Math.random() * trimmed.size).toInt()
-            mainHandler.post { playQueue(trimmed, trimmed[startIdx]) }
-        }
-    }
-
     // ---------------- 装载（网页 loadHome 的移植） ----------------
 
     fun boot(ctx: Context) {
@@ -896,12 +864,26 @@ object NativeHomeEngine {
                 }
                 push()
             }
-            "channel" -> channels.getOrNull(idx)?.let { playChannel(it) }
+            // -564：频道瓷砖也进详情页（cheng 令），不再点下直接随机播
+            "channel" -> channels.getOrNull(idx)?.let { NativeDetailEngine.openChannel(it) }
             "playlist" -> (homePlaylists ?: emptyList()).getOrNull(idx)?.let {
                 // 3.108.4：详情打开归原生引擎（原经网页入口转交，页面已删）
                 NativeDetailEngine.openFromJson(it.toString())
             }
             "ns" -> nsList.getOrNull(idx)?.let { playQueue(nsList, it) }
+            // -564：新歌首发长按操作卡的喜欢/下载（cheng 令），同热门路子
+            "nsLike" -> nsList.getOrNull(idx)?.let {
+                if (NativeFavs.owns()) {
+                    NativeFavs.toggleSong(it)
+                } else {
+                    runJs("window.__aqToggleFavSong&&window.__aqToggleFavSong('" + escJs(it.toString()) + "')")
+                }
+            }
+            "nsDownload" -> nsList.getOrNull(idx)?.let {
+                if (!NativeDownloads.download(it.toString())) {
+                    runJs("window.__aqDownloadSong&&window.__aqDownloadSong('" + escJs(it.toString()) + "')")
+                }
+            }
             "hot" -> hotWin.getOrNull(idx)?.let { playQueue(hotSongs, it) }
             "hotLike" -> hotWin.getOrNull(idx)?.let {
                 if (NativeFavs.owns()) {

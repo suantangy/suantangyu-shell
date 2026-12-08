@@ -143,7 +143,11 @@ fun ShellRoot(
             )
         }
 
-        // 播放页／队列：各带 visible 门，旧总盖层同位（Dock 之上）
+        // 播放页／队列：各带 visible 门，旧总盖层同位（Dock 之上）。
+        // -564：Dock 带 zIndex(4)，盖层没写 zIndex 时排后面也被 Dock
+        // 盖住（播放页底部露出 Dock、操作卡下半截被盖，cheng 截图实锤），
+        // 盖层统一 zIndex(5)，同层内按组合顺序分上下。
+        Box(Modifier.fillMaxSize().zIndex(5f)) {
         NativePlayerRoot(
             onClose = onPlayerClose,
             onToggle = onPlayerToggle,
@@ -166,11 +170,14 @@ fun ShellRoot(
             onLoadMore = onQueueLoadMore,
             onHidden = onQueueHidden,
         )
+        }
 
         // 3.89.0：全 App 共用歌曲操作卡——盖层最末，压住 Dock 与标题行，同网页遮罩语义
         NativeSongSheet()
         // 3.93.0：设置页六弹窗原生层——盖层最末，自带全屏罩压住 Dock 与标题行，设置页不再让位
-        NativeSetPopups(onAction = onSetPopupAction)
+        Box(Modifier.fillMaxSize().zIndex(5f)) {
+            NativeSetPopups(onAction = onSetPopupAction)
+        }
     }
 }
 

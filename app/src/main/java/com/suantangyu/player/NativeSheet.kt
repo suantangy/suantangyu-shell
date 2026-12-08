@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeInput
@@ -83,7 +84,9 @@ fun NativeSongSheet() {
     } else {
         NativeHomeStore.safeBottomDp
     }
-    Box(Modifier.fillMaxSize()) {
+    // -564：卡片压到最上面一层（cheng 令）——Dock 在 ShellRoot 里
+    // 带 zIndex(4)，本卡原先没写 zIndex，排在后面也被 Dock 盖住下半截
+    Box(Modifier.fillMaxSize().zIndex(5f)) {
         AnimatedVisibility(
             visible = open,
             enter = fadeIn(tween(360)),

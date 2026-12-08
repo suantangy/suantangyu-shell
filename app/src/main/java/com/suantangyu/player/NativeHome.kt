@@ -7,6 +7,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -99,7 +100,7 @@ data class HomePlat(val id: String, val name: String, val tail: String, val on: 
 data class HomeDuo(val show: Boolean, val title: String, val sub: String, val cover: String)
 data class HomeCard(val cover: String, val name: String, val sub: String)
 data class HomeChannel(val name: String, val mark: String, val g1: String, val g2: String)
-data class HomeNsRow(val cover: String, val name: String, val sub: String)
+data class HomeNsRow(val cover: String, val name: String, val sub: String, val fav: Boolean)
 data class HomeHot(
     val cover: String, val name: String, val sub: String, val dur: String,
     val src: String, val srcPlat: String, val fav: Boolean
@@ -329,7 +330,7 @@ object NativeHomeStore {
                 val card = nsArr!!.optJSONArray(ci)
                 List(card?.length() ?: 0) { ri ->
                     val c = card!!.optJSONObject(ri) ?: JSONObject()
-                    HomeNsRow(c.optString("cover"), c.optString("name"), c.optString("sub"))
+                    HomeNsRow(c.optString("cover"), c.optString("name"), c.optString("sub"), c.optBoolean("fav"))
                 }
             }
             val hotArr = o.optJSONArray("hot")
@@ -889,12 +890,22 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                             Modifier
                                                 .fillMaxWidth()
                                                 .graphicsLayer { alpha = if (nsPressed) 0.72f else 1f }
-                                                .clickable(
+                                                // -564：新歌首发长按也弹下载卡片（cheng 令），同热门
+                                                .combinedClickable(
                                                     interactionSource = nsSrc,
-                                                    indication = null
-                                                ) {
-                                                    onAction("ns", (myBase + ri).toString())
-                                                }
+                                                    indication = null,
+                                                    onClick = {
+                                                        onAction("ns", (myBase + ri).toString())
+                                                    },
+                                                    onLongClick = {
+                                                        NativeSongSheetStore.show(
+                                                            liked = row.fav,
+                                                            onPlay = { onAction("ns", (myBase + ri).toString()) },
+                                                            onLike = { onAction("nsLike", (myBase + ri).toString()) },
+                                                            onDownload = { onAction("nsDownload", (myBase + ri).toString()) }
+                                                        )
+                                                    }
+                                                )
                                                 .padding(horizontal = 14.dp, vertical = 11.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {

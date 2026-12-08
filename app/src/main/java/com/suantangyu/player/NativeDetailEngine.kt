@@ -225,8 +225,12 @@ object NativeDetailEngine {
             return
         }
         boardObj = obj
-        val kind = if (obj.optString("kind", "") == "toplist") "toplist" else "playlist"
-        if (kind == "toplist") openToplist(obj) else openPlaylist(obj)
+        when (obj.optString("kind", "")) {
+            "toplist" -> openToplist(obj)
+            // -564：主页频道瓷砖也进详情页（cheng 令），不再点下直接随机播
+            "channel" -> openChannel(obj)
+            else -> openPlaylist(obj)
+        }
     }
 
     private fun openToplist(board: JSONObject) {
@@ -398,6 +402,77 @@ object NativeDetailEngine {
                 dTip = if (songs.isNotEmpty()) "已加载全部 " + songs.size + " 首" else "暂无歌曲"
                 cache[cacheKey("playlist", psrc, id)] = Cached(
                     songs, meta, dCover.ifEmpty { cover0 }, titleText, dSub, seedIntro
+                )
+                push()
+            } catch (_: Exception) {
+                if (mySeq == seq) {
+                    dTip = "加载失败"
+                    listEmpty = true
+                    push()
+                }
+            }
+        }
+    }
+
+    /** -564：频道详情——取歌照原 playChannel 的路子（关键词搜 3 页，
+     * 不足 20 首再补池，封顶 80 首），只是不再随机起播，落进详情页
+     * 列表由用户自己点。频道没有封面图，数据回来用第一首歌的封面。 */
+    fun openChannel(ch: JSONObject) {
+        if (!owns()) return
+        boardObj = ch
+        val titleText = ch.optString("name", "").ifEmpty { "频道" }
+        val kw = ch.optString("kw", "").ifEmpty { titleText }
+        val src = AqData.plat()
+        openShell(titleText, "", "频道 · 加载中…", "", "channel", src, "", ch)
+        val mySeq = seq
+        val hit = cache[cacheKey("channel", src, kw)]
+        if (hit != null && hit.songs.isNotEmpty()) {
+            applyCached(hit)
+            return
+        }
+        io.execute {
+            try {
+                val kwList = listOf(kw, titleText).filter { it.isNotBlank() }.distinct()
+                val songs = ArrayList<JSONObject>()
+                val seenMid = HashSet<String>()
+                fun pushUnique(arr: List<JSONObject>) {
+                    for (s in arr) {
+                        val k = AqData.keyOf(s)
+                        if (k.isEmpty() || !seenMid.add(k)) continue
+                        songs.add(s)
+                    }
+                }
+                val futs = ArrayList<java.util.concurrent.Future<List<JSONObject>>>()
+                for (k in kwList) {
+                    for (pg in 1..3) {
+                        futs.add(io.submit<List<JSONObject>> {
+                            if (src != "qq") AqData.searchSongs(k, pg) else AqData.searchQQ(k, pg)
+                        })
+                    }
+                }
+                for (f in futs) {
+                    try { pushUnique(f.get(10, java.util.concurrent.TimeUnit.SECONDS)) } catch (_: Exception) { }
+                }
+                if (songs.size < 20) {
+                    try { pushUnique(AqData.fetchPool(kwList, 80, seenMid, 2)) } catch (_: Exception) { }
+                }
+                if (mySeq != seq) return@execute
+                val trimmed = if (songs.size > 80) ArrayList(songs.subList(0, 80)) else songs
+                dSongs = trimmed
+                if (trimmed.isNotEmpty()) {
+                    for (ci in 0 until minOf(trimmed.size, 8)) {
+                        val sc = AqData.songCover(trimmed[ci])
+                        if (usable(sc)) {
+                            applyCover(sc, force = true)
+                            break
+                        }
+                    }
+                }
+                dSub = "频道 · 共 " + trimmed.size + " 首"
+                listEmpty = trimmed.isEmpty()
+                dTip = if (trimmed.isNotEmpty()) "已加载全部 " + trimmed.size + " 首" else "暂无歌曲"
+                cache[cacheKey("channel", src, kw)] = Cached(
+                    trimmed, JSONObject(), dCover, titleText, dSub, ""
                 )
                 push()
             } catch (_: Exception) {
