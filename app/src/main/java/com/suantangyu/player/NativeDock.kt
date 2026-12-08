@@ -62,7 +62,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -334,19 +333,16 @@ internal const val AqDockShadowEnabled: Boolean = false
 
 internal val AqHazeStyle: HazeBlurStyle =
     HazeBlurStyle {
-        // -558：以 -557 为基线，只加饱和度 2.2（与网页 saturate(220%) 对齐）；模糊 24dp、tint 73%、Rectangle、取样 Sources、白罩子 0/0 都不动。cheng 2026-12-08 令。
         blurRadius(24.dp)
-        blurredEdgeTreatment(BlurredEdgeTreatment.Rectangle)
         backgroundColor(Color(0xFFEDEDEF))
         noiseFactor(0f)
         colorEffects(
             listOf(
                 HazeColorEffect.colorFilter(
-                    ColorFilter.colorMatrix(
-                        ColorMatrix().apply { setToSaturation(2.2f) }
+                    androidx.compose.ui.graphics.ColorFilter.colorMatrix(
+                        androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(1.85f) }
                     )
-                ),
-                HazeColorEffect.tint(Color(0xFFEDEDEF).copy(alpha = 0.73f))
+                )
             )
         )
     }
@@ -356,7 +352,7 @@ private fun DockBackdropSlice(wash: Brush, solid: Boolean = false) {
     val hazeState = NativeDockStore.hazeState
     if (hazeState == null || Build.VERSION.SDK_INT < 31) return
     Box(Modifier.fillMaxSize()) {
-        // -559：以 -558 为基线，只关 expandLayerBounds，不让 Dock 捕获边界外约 24dp 的内容；取样 Sources、饱和度 2.2、tint 73%、模糊 24dp、白罩子 0/0 都不动。cheng 2026-12-08 令。
+        // -560：以 -545 为基线，只关 expandLayerBounds，不让 Dock 捕获边界外约 24dp 的内容；模糊 24dp、饱和度 1.85、无 tint、白罩子 0.78/0.62、取样 Sources、Haze 常开都不动。cheng 2026-12-08 令。
         if (AqHazeEnabled) {
             Box(
                 Modifier.fillMaxSize().hazeBlur(
@@ -376,8 +372,7 @@ private fun dockWash(shown: Boolean, dark: Boolean): Brush {
         val c = if (shown) Color(0xC72C2C2E) else Color(0xD11C1C1E)
         Brush.verticalGradient(listOf(c, c))
     } else {
-        // -557：白罩子 0.3/0.2→0/0（全透）。cheng 2026-12-08 令。
-        Brush.verticalGradient(listOf(Color.White.copy(0f), Color.White.copy(0f)))
+        Brush.verticalGradient(listOf(Color.White.copy(0.78f), Color.White.copy(0.62f)))
     }
 }
 
