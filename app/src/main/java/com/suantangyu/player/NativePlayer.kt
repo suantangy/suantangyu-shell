@@ -1265,9 +1265,11 @@ fun NativePlayerRoot(
             if (dir != 0) {
                 val before = toolScrollState.value
                 toolScrollState.dispatchRawDelta(dir * stepPx)
-                if (toolScrollState.value != before) {
-                    toolDragOffsetPx = toolDragLastDxPx +
-                        (toolScrollState.value - toolDragInitScroll)
+                val scrolled = toolScrollState.value - before
+                if (scrolled != 0) {
+                    // 边缘自动滚时手指不动，图标在内容坐标里要跟着
+                    // 多走滚掉的量，屏幕上才还贴着手指
+                    toolDragOffsetPx += scrolled
                     updateToolDragTarget()
                 }
             }
@@ -1923,6 +1925,9 @@ fun NativePlayerRoot(
                                             var maxDx = 0f
                                             var maxDy = 0f
                                             var lastScrollX = downPos.x
+                                            var lastScrollValue = initScroll
+                                            var fingerDxTotal = 0f
+                                            val scrollTracker = VelocityTracker()
                                             var finished = false
                                             toolPressedId = id
                                             while (!finished) {
@@ -1988,7 +1993,25 @@ fun NativePlayerRoot(
                                                             toolDragTarget = -1
                                                             toolDragOffsetPx = 0f
                                                         }
-                                                        mode == "scroll" -> { }
+                                                        mode == "scroll" -> {
+                                                            // 手动快滑补惯性，和普通状态
+                                                            // horizontalScroll 的甩滑一致
+                                                            val vx = scrollTracker
+                                                                .calculateVelocity().x
+                                                            if (kotlin.math.abs(vx) > 300f) {
+                                                                scope.launch {
+                                                                    toolScrollState.animateScrollBy(
+                                                                        -vx * 0.16f,
+                                                                        tween(
+                                                                            300,
+                                                                            easing = CubicBezierEasing(
+                                                                                0.25f, 0.1f, 0.25f, 1f
+                                                                            )
+                                                                        )
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
                                                         toolArranging -> { }
                                                         SystemClock.uptimeMillis() - downT <= 500 &&
                                                             maxDx <= 10.dp.toPx() &&
@@ -2011,7 +2034,14 @@ fun NativePlayerRoot(
                                                             adx > ady * 1.5f -> {
                                                             mode = "scroll"
                                                             lastScrollX = ch.position.x
+                                                            fingerDxTotal = dx
+                                                            scrollTracker.resetTracking()
+                                                            scrollTracker.addPosition(
+                                                                ch.uptimeMillis,
+                                                                Offset(downPos.x + dx, downPos.y)
+                                                            )
                                                             toolScrollState.dispatchRawDelta(-dx)
+                                                            lastScrollValue = toolScrollState.value
                                                         }
                                                         candElapsed >= 150 &&
                                                             (adx > 6.dp.toPx() ||
@@ -2029,19 +2059,36 @@ fun NativePlayerRoot(
                                                 when (mode) {
                                                     "scroll" -> {
                                                         ch.consume()
-                                                        toolScrollState.dispatchRawDelta(
-                                                            -(ch.position.x - lastScrollX)
+                                                        // 指针坐标是图标本地坐标：工具栏一滚，
+                                                        // 本地坐标跟着反向移。直接拿它算增量
+                                                        // 会自己打自己、来回抖出重影，
+                                                        // 必须扣掉已滚的量才是手指真位移
+                                                        val fingerDelta =
+                                                            (ch.position.x - lastScrollX) -
+                                                                (toolScrollState.value - lastScrollValue)
+                                                        fingerDxTotal += fingerDelta
+                                                        scrollTracker.addPosition(
+                                                            ch.uptimeMillis,
+                                                            Offset(
+                                                                downPos.x + fingerDxTotal,
+                                                                downPos.y
+                                                            )
                                                         )
+                                                        toolScrollState.dispatchRawDelta(-fingerDelta)
                                                         lastScrollX = ch.position.x
+                                                        lastScrollValue = toolScrollState.value
                                                     }
                                                     "drag" -> {
                                                         ch.consume()
                                                         toolDragLastDxPx = dx
-                                                        toolDragOffsetPx = dx +
-                                                            (toolScrollState.value - toolDragInitScroll)
+                                                        // dx 是图标本地坐标，已含工具栏
+                                                        // 滚掉的量，再加一遍滚动量图标
+                                                        // 就会跑到手指前面、不跟手
+                                                        toolDragOffsetPx = dx
                                                         toolDragFingerXPx = toolBarLeftPx +
                                                             6.dp.toPx() + index * toolCellPx -
-                                                            initScroll + downPos.x + dx
+                                                            initScroll + downPos.x + dx -
+                                                            (toolScrollState.value - initScroll)
                                                         updateToolDragTarget()
                                                     }
                                                 }
