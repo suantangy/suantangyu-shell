@@ -2437,14 +2437,18 @@ class KeepAliveService : Service() {
     private val probeVerdictCache =
         java.util.Collections.synchronizedMap(HashMap<String, ProbeVerdict>())
 
-    // 3.108.6（cheng 拍板）：探针等待预算按路分——点播/回链是人正
-    // 等着出声的路，探针最多等 1 秒，没结论就算通过先播；后台路
-    // （预取、停车场探针）保持 3 秒慢慢验，误判代价不一样（停车场
-    // 探针误判会冤枉跳歌）。探针在解析线程内同步调用，ThreadLocal
-    // 正好按路隔离。
+    // 3.108.6（cheng 拍板）：探针等待预算按路分——手动切歌/自动连播/
+    // 回链是人正等着出声的路，探针最多等 1 秒，没结论就算通过先播；
+    // 后台路（预取、停车场探针）保持 3 秒慢慢验，误判代价不一样
+    // （停车场探针误判会冤枉跳歌）。探针在解析线程内同步调用，
+    // ThreadLocal 正好按路隔离。
+    // -563（cheng 2026-12-08 令）：点播路（cause=start）取消预验和
+    // 验档，预算 0 表示探针整趟跳过；预解析仍走默认 3 秒照常验。
     private val probeBudgetTl = ThreadLocal<Long>()
 
     private fun probeBudgetMs(): Long = probeBudgetTl.get() ?: 3000L
+
+    private fun probeSkipped(): Boolean = probeBudgetTl.get() == 0L
 
     private fun probeUrlOnce(url: String): ProbeVerdict {
         probeVerdictCache[url]?.let { return it }
@@ -3080,8 +3084,10 @@ class KeepAliveService : Service() {
         restoreBrainState()
         // 3.52.0：预验＋验档合一探针（实现见 obtainCronetEngine 旁）：一次
         // 请求同时判空 302 与文件头，两钩子同一地址共享一次探测结论。
-        LxResolver.constructDeadCheck = { url -> probeUrlOnce(url).dead }
-        LxResolver.lossyCheck = { url -> probeUrlOnce(url).lossy }
+        // -563：点播路预算为 0 时两钩子直接放行，不探、也不写结论缓存，
+        // 预解析之后探同一地址仍能拿到真结论。
+        LxResolver.constructDeadCheck = { url -> !probeSkipped() && probeUrlOnce(url).dead }
+        LxResolver.lossyCheck = { url -> !probeSkipped() && probeUrlOnce(url).lossy }
 
         // —— 媒体会话：系统级播放器卡片/灵动岛/锁屏/线控都认这个 ——
         mediaSession = MediaSessionCompat(this, "BaoBusSession").apply {
@@ -3844,7 +3850,9 @@ class KeepAliveService : Service() {
         val gen = brainOpGen
         val exec = if (isStart || cause == "next" || cause == "prev") swapExec else resolveExec
         exec.execute {
-            probeBudgetTl.set(1000L)
+            // -563：只取消点播路（start）的预验和验档；手动切歌、自动
+            // 连播仍等 1 秒，预解析仍等 3 秒。
+            probeBudgetTl.set(if (isStart) 0L else 1000L)
             val url = try {
                 LxResolver.resolve(
                     desc, configSources, configQuality, configAutoDown, lxEngine()
