@@ -908,11 +908,29 @@ private fun DockTabBar(
 ) {
     val offColor = if (dark) Color(235, 235, 245).copy(0.72f)
     else Color(60, 60, 67).copy(0.78f)
+    val shape = when {
+        isNetease -> RoundedCornerShape(0.dp)
+        isHeijiao -> RoundedCornerShape(percent = 50)
+        else -> RoundedCornerShape(28.dp)
+    }
     Box(Modifier.fillMaxWidth().height(tabH.dp).clipToBounds()) {
-        // -536：底栏去白底（向搜索页看齐）——导航栏不再画毛玻璃切片、白渐变底与
-        // dockGlass 边框，内容滑到底栏区域直接透到屏底；迷你条、侧钮不动。
-        // （搜索页同款底在白列表上本就看不见；主页彩色卡片上它显成白条。）
-        Box(Modifier.fillMaxSize()) {
+        // 3.108.51：Haze 在供才画切片，否则 dockGlass 渐变底撑住（同旧无图层回落）
+        val hasBd = NativeDockStore.hazeState != null && Build.VERSION.SDK_INT >= 31
+        val inner = if (isNetease) {
+            // 网易风通栏：无整圈边框/阴影，只有顶边线；内容坐在上方 60dp
+            if (hasBd) Modifier.fillMaxSize()
+            else if (dark) Modifier.fillMaxSize().background(Color(0xD11C1C1E), shape)
+            else Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    listOf(Color.White.copy(0.78f), Color.White.copy(0.62f))
+                ),
+                shape
+            )
+        } else {
+            Modifier.fillMaxSize().dockGlass(shape, dark, shown = false, bg = !hasBd)
+        }
+        Box(inner.clip(shape)) {
+            if (hasBd) DockBackdropSlice(dockWash(false, dark), solid = collapseAnimating)
             if (isNetease) {
                 Box(
                     Modifier.fillMaxWidth().height(0.5.dp).align(Alignment.TopCenter)
