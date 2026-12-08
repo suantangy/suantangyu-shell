@@ -352,7 +352,8 @@ private fun DockBackdropSlice(wash: Brush, solid: Boolean = false) {
     val hazeState = NativeDockStore.hazeState
     if (hazeState == null || Build.VERSION.SDK_INT < 31) return
     Box(Modifier.fillMaxSize()) {
-        if (AqHazeEnabled && !solid) {
+        // -545：cheng 2026-12-08 令，琉璃光也一直开 Haze——收展动画期间不再跳过采样（去掉 !solid 门）。代价：收展时 Dock 尺寸逐帧变、Haze 跟着逐帧重糊，.51 实测约 31ms 的慢帧可能回来；若手感变卡就撤回此改。
+        if (AqHazeEnabled) {
             Box(
                 Modifier.fillMaxSize().hazeBlur(
                     HazeInput.Sources(hazeState),
