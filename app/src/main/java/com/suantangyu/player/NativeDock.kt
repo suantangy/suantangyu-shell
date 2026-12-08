@@ -334,13 +334,18 @@ internal const val AqDockShadowEnabled: Boolean = false
 
 internal val AqHazeStyle: HazeBlurStyle =
     HazeBlurStyle {
-        // -557：以 -553 为基线（模糊 24dp、tint 73%、去饱和度、Rectangle、取样 Sources），白罩子从 0.3/0.2 改成 0/0（全透，只剩 tint＋糊）。cheng 2026-12-08 令。
+        // -558：以 -557 为基线，只加饱和度 2.2（与网页 saturate(220%) 对齐）；模糊 24dp、tint 73%、Rectangle、取样 Sources、白罩子 0/0 都不动。cheng 2026-12-08 令。
         blurRadius(24.dp)
         blurredEdgeTreatment(BlurredEdgeTreatment.Rectangle)
         backgroundColor(Color(0xFFEDEDEF))
         noiseFactor(0f)
         colorEffects(
             listOf(
+                HazeColorEffect.colorFilter(
+                    ColorFilter.colorMatrix(
+                        ColorMatrix().apply { setToSaturation(2.2f) }
+                    )
+                ),
                 HazeColorEffect.tint(Color(0xFFEDEDEF).copy(alpha = 0.73f))
             )
         )
