@@ -62,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -333,8 +334,9 @@ internal const val AqDockShadowEnabled: Boolean = false
 
 internal val AqHazeStyle: HazeBlurStyle =
     HazeBlurStyle {
-        // -550：模糊回 24dp（cheng 2026-12-08：应该是 24dp，然后往左右散开）。48dp 取的范围太宽，没碰到瓷砖就糊进来了；32dp 也不对。饱和度保持 2.2。
+        // -551：模糊 24dp 不动，加 blurredEdgeTreatment(Rectangle)。24dp 仍提前糊色，是因为 Haze 模糊默认往 Dock 外取样、把上面瓷砖的颜色拉进来了；Rectangle 把取样钳在 Dock 边界内，碰到瓷砖才糊上颜色、再往左右散开。饱和度保持 2.2。
         blurRadius(24.dp)
+        blurredEdgeTreatment(BlurredEdgeTreatment.Rectangle)
         backgroundColor(Color(0xFFEDEDEF))
         noiseFactor(0f)
         colorEffects(
