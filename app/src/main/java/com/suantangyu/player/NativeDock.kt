@@ -333,14 +333,15 @@ internal const val AqDockShadowEnabled: Boolean = false
 
 internal val AqHazeStyle: HazeBlurStyle =
     HazeBlurStyle {
-        blurRadius(24.dp)
+        // -561：以 -560 为基线，模糊 24dp→48dp、饱和度 1.85→2.2，对齐网页 Dock；无 tint、白罩子 0.78/0.62、取样 Sources、expandLayerBounds 关、Haze 常开都不动。cheng 2026-12-08 令。
+        blurRadius(48.dp)
         backgroundColor(Color(0xFFEDEDEF))
         noiseFactor(0f)
         colorEffects(
             listOf(
                 HazeColorEffect.colorFilter(
                     androidx.compose.ui.graphics.ColorFilter.colorMatrix(
-                        androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(1.85f) }
+                        androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(2.2f) }
                     )
                 )
             )
