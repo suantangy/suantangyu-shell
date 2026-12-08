@@ -333,15 +333,15 @@ internal const val AqDockShadowEnabled: Boolean = false
 
 internal val AqHazeStyle: HazeBlurStyle =
     HazeBlurStyle {
-        blurRadius(24.dp)
+        // -549：跟网页版 Dock 玻璃实值对齐（blur 48px、saturate 220%）：模糊 24dp→48dp、饱和度 1.0→2.2。罩子 0.78/0.62 本来就一致，不动。cheng 2026-12-08 令试一下。
+        blurRadius(48.dp)
         backgroundColor(Color(0xFFEDEDEF))
         noiseFactor(0f)
         colorEffects(
             listOf(
                 HazeColorEffect.colorFilter(
                     androidx.compose.ui.graphics.ColorFilter.colorMatrix(
-                        // -548：饱和度 1.85→1.0，颜色柔下来、过渡顺了，跟网页版一样（网页罩子 0.78/0.62 已跟原生一致，不动）。
-                        androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(1.0f) }
+                        androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(2.2f) }
                     )
                 )
             )
