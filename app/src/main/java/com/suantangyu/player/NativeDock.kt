@@ -62,7 +62,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -334,14 +333,17 @@ internal const val AqDockShadowEnabled: Boolean = false
 
 internal val AqHazeStyle: HazeBlurStyle =
     HazeBlurStyle {
-        // -552：跟 mymusic 的 HazeMaterials.regular() 对齐。去掉饱和度 2.2（它让糊色更艳）；改加 tint（底色 0xFFEDEDEF，73% 透明度），把没碰到瓷砖时糊进来的那点颜色冲淡、几乎看不出来，碰到了颜色才透出来。模糊还是 24dp；罩子 0.78/0.62 不动；Haze 常开。
-        blurRadius(24.dp)
-        blurredEdgeTreatment(BlurredEdgeTreatment.Rectangle)
+        // -554：退回 -545（Haze 常开、饱和度 1.85、罩子 0.78/0.62、去 tint、去 Rectangle），只把模糊从 24dp 改成 16dp。cheng 2026-12-08 令。
+        blurRadius(16.dp)
         backgroundColor(Color(0xFFEDEDEF))
         noiseFactor(0f)
         colorEffects(
             listOf(
-                HazeColorEffect.tint(Color(0xFFEDEDEF).copy(alpha = 0.73f))
+                HazeColorEffect.colorFilter(
+                    androidx.compose.ui.graphics.ColorFilter.colorMatrix(
+                        androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(1.85f) }
+                    )
+                )
             )
         )
     }
@@ -370,8 +372,8 @@ private fun dockWash(shown: Boolean, dark: Boolean): Brush {
         val c = if (shown) Color(0xC72C2C2E) else Color(0xD11C1C1E)
         Brush.verticalGradient(listOf(c, c))
     } else {
-        // -553：白罩子 0.78/0.62→0.3/0.2。tint（73%）加白罩子两层叠太厚，颜色透不上来；罩子调淡，碰到瓷砖时颜色能透上来，没碰到时还是糊不上。tint 不动，模糊还是 24dp。
-        Brush.verticalGradient(listOf(Color.White.copy(0.3f), Color.White.copy(0.2f)))
+        // -554：退回 -545，白罩子回 0.78/0.62。
+        Brush.verticalGradient(listOf(Color.White.copy(0.78f), Color.White.copy(0.62f)))
     }
 }
 
