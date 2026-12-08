@@ -353,11 +353,11 @@ private fun DockBackdropSlice(wash: Brush, solid: Boolean = false) {
     val hazeState = NativeDockStore.hazeState
     if (hazeState == null || Build.VERSION.SDK_INT < 31) return
     Box(Modifier.fillMaxSize()) {
-        // -548：回 -545（Haze 常开）＋饱和度降到 1.0，跟网页版过渡一样。收展动画期间 Haze 也不关。
+        // -555：取样从 HazeInput.Sources 换成 HazeInput.Backdrop（走系统原生窗口背景糊，像 CSS 那样裁到 Dock 边界内，碰到瓷砖才糊色；不支持时自动回落到 Sources）。模糊还是 16dp、饱和度 1.85、罩子 0.78/0.62 都不动。cheng 2026-12-08 令。
         if (AqHazeEnabled) {
             Box(
                 Modifier.fillMaxSize().hazeBlur(
-                    HazeInput.Sources(hazeState),
+                    HazeInput.Backdrop(hazeState),
                     style = AqHazeStyle
                 )
             )
