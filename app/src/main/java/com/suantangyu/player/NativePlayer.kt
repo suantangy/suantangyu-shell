@@ -118,6 +118,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.blur.HazeBlurStyle
+import dev.chrisbanes.haze.blur.HazeColorEffect
+import dev.chrisbanes.haze.blur.hazeBlur
+import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -1219,6 +1225,7 @@ fun NativePlayerRoot(
     var qualityCur by remember {
         mutableStateOf(NativeStorage.get("aq_q") ?: "flac")
     }
+    val qualityHazeState = remember { HazeState() }
     val toolScrollState = rememberScrollState()
     val toolCellPx = with(density) {
         ((conf.screenWidthDp.dp - 54.dp) / 5.28f).toPx()
@@ -1317,6 +1324,13 @@ fun NativePlayerRoot(
                 }
             }
     ) {
+      Box(
+        Modifier.fillMaxSize().then(
+            if (qualityPopOpen && AqHazeEnabled) {
+                Modifier.hazeSource(qualityHazeState)
+            } else Modifier
+        )
+      ) {
         // 氛围底(3.84.9 按网页 .np-bg 的几何与层序重做):网页背景
         // 是封面 145% 居中 cover 铺放,屏幕只见封面中央窗,位置对
         // 位置;层序=底 #FAFAFC → c1/c2 径向染色(原始色 .28/.22)
@@ -2115,6 +2129,7 @@ fun NativePlayerRoot(
             }
             Spacer(Modifier.height(18.dp + safeBot))
         }
+      }
 
         // 音质弹层（照网页 .q-pop：168 宽、圆角 14、选项 14px＋
         // 11px 副标、选中主题色＋✓，定位在音质按钮上方）
@@ -2141,17 +2156,46 @@ fun NativePlayerRoot(
                     .align(Alignment.BottomStart)
                     .offset(
                         x = with(density) { popLeftPx.toDp() },
-                        y = -(18.dp + safeBot + 72.dp)
+                        y = -(18.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 72.dp)
                     )
                     .width(168.dp)
                     .shadow(12.dp, RoundedCornerShape(14.dp))
                     .clip(RoundedCornerShape(14.dp))
-                    .background(
-                        if (darkUi) Color.White.copy(alpha = 0.94f)
-                        else Color(0xFF2C2C2E).copy(alpha = 0.94f)
-                    )
-                    .padding(6.dp)
             ) {
+              Box {
+                // 网页 .q-pop 毛玻璃：backdrop saturate(200%) blur(40px)
+                // ＋白 0.72（深色 44,44,46 的 0.78）罩
+                if (AqHazeEnabled) {
+                    Box(
+                        Modifier.matchParentSize().hazeBlur(
+                            HazeInput.Sources(qualityHazeState),
+                            style = HazeBlurStyle {
+                                blurRadius(40.dp)
+                                backgroundColor(Color(0xFFEDEDEF))
+                                noiseFactor(0f)
+                                colorEffects(
+                                    listOf(
+                                        HazeColorEffect.colorFilter(
+                                            ColorFilter.colorMatrix(
+                                                ColorMatrix().apply {
+                                                    setToSaturation(2.0f)
+                                                }
+                                            )
+                                        )
+                                    )
+                                )
+                            },
+                            expandLayerBounds = false
+                        )
+                    )
+                }
+                Box(
+                    Modifier.matchParentSize().background(
+                        if (darkUi) Color.White.copy(alpha = 0.72f)
+                        else Color(0xFF2C2C2E).copy(alpha = 0.78f)
+                    )
+                )
+                Column(Modifier.padding(6.dp)) {
                 val qOpts = listOf(
                     Triple("128k", "标准", "128k"),
                     Triple("192k", "较高", "192k"),
@@ -2208,6 +2252,8 @@ fun NativePlayerRoot(
                         }
                     }
                 }
+                }
+              }
             }
         }
     }
