@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.media.app.NotificationCompat.MediaStyle
 import androidx.media.session.MediaButtonReceiver
@@ -3022,6 +3023,11 @@ class KeepAliveService : Service() {
         }
         p.setMediaItem(MediaItem.Builder().setUri(url).setMediaId(key.ifEmpty { url }).build())
         p.prepare()
+        if (pendingSeekMs > 2000L && key.isNotEmpty() && key == pendingSeekKey) {
+            try { p.seekTo(pendingSeekMs) } catch (_: Exception) {}
+        }
+        pendingSeekKey = ""
+        pendingSeekMs = 0L
         p.play()
         startWatchdog()
         updateSessionState()
@@ -3463,6 +3469,8 @@ class KeepAliveService : Service() {
                         intent.getStringExtra("key").orEmpty(),
                         intent.getBooleanExtra("force", false)
                     )
+                    "switchsrc" -> manualSwitchSource()
+                    "switchplat" -> manualSwitchPlatform()
                     "eq" -> handleEqCmd(intent.getStringExtra("json").orEmpty())
                 }
             }
@@ -3614,6 +3622,11 @@ class KeepAliveService : Service() {
     // 队列/当前键/模式/已播名单由服务独占（快照 v2 喂入、落盘可恢复）；
     // 切歌（播完接续、通知栏上下首、页面上下首指令）一律脑内计算，
     // 跑道退化为脑内队列的渲染：命中跑道直接接播，未命中现解析。
+    private var lastProvSrcName: String = ""
+    private var lastProvKey: String = ""
+    private var pendingSeekKey: String = ""
+    private var pendingSeekMs: Long = 0L
+    private var manualSwitchBusy: Boolean = false
     private var brainQueue: ArrayList<org.json.JSONObject> = ArrayList()
     private var brainQueueKeys: ArrayList<String> = ArrayList()
     private var brainCurKey: String = ""
@@ -3860,14 +3873,19 @@ class KeepAliveService : Service() {
             // -563：只取消点播路（start）的预验和验档；手动切歌、自动
             // 连播仍等 1 秒，预解析仍等 3 秒。
             probeBudgetTl.set(if (isStart) 0L else 1000L)
-            val url = try {
-                LxResolver.resolve(
+            val prov = try {
+                LxResolver.resolveProv(
                     desc, configSources, configQuality, configAutoDown, lxEngine()
                 ) { m -> engineLog(m) }
             } catch (_: Exception) {
                 null
             } finally {
                 probeBudgetTl.remove()
+            }
+            val url = prov?.url
+            if (prov != null) {
+                lastProvSrcName = prov.srcName
+                lastProvKey = targetKey
             }
             tickHandler.post {
                 if (isStart) brainStartBusy = false else brainAdvanceBusy = false
@@ -4020,6 +4038,187 @@ class KeepAliveService : Service() {
      * 起播的每一跳都必须落到终点（成功 advanced 或 failBrainStart 回执），
      * 不许把点播晾在静默里；被新意图代次作废的跳不推终点，新意图自带终点。
      */
+
+    private fun toastBrain(msg: String) {
+        tickHandler.post {
+            try { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() } catch (_: Exception) {}
+        }
+    }
+
+    /** 切源卡「音源」：排除当前赢的源、按列表顺序找下一个可播源，
+     * 保持进度（照网页 cycleSongSource） */
+    private fun manualSwitchSource() {
+        if (manualSwitchBusy) return
+        val key = brainCurrentKey()
+        val di = brainQueueKeys.indexOf(key)
+        val desc = if (di >= 0) brainQueue[di] else null
+        if (desc == null || key.isEmpty()) {
+            toastBrain("没有在播歌曲")
+            return
+        }
+        if (configSources.isEmpty()) {
+            toastBrain("没有已启用的音源")
+            return
+        }
+        val curSrc = if (lastProvKey == key) lastProvSrcName else ""
+        val chain = if (configSources.size > 1 && curSrc.isNotEmpty()) {
+            configSources.filter { it.name != curSrc }
+        } else configSources
+        val keepMs = try {
+            player?.currentPosition?.coerceAtLeast(0L) ?: 0L
+        } catch (_: Exception) { 0L }
+        val baseUrl = nativeUrl
+        manualSwitchBusy = true
+        toastBrain("正在切换音源…")
+        engineLog("引擎：手动切源 " + desc.optString("name") +
+            (if (curSrc.isNotEmpty()) "（排除 " + curSrc + "）" else ""))
+        swapExec.execute {
+            probeBudgetTl.set(1000L)
+            val prov = try {
+                LxResolver.resolveProv(
+                    desc, chain, configQuality, configAutoDown, lxEngine(),
+                    30000L, if (baseUrl.isNotEmpty()) setOf(baseUrl) else emptySet()
+                ) { m -> engineLog(m) }
+            } catch (_: Exception) {
+                null
+            } finally {
+                probeBudgetTl.remove()
+            }
+            tickHandler.post {
+                manualSwitchBusy = false
+                if (brainCurrentKey() != key) return@post
+                if (prov != null && prov.url.isNotEmpty() && prov.url != baseUrl) {
+                    lastProvSrcName = prov.srcName
+                    lastProvKey = key
+                    pendingSeekKey = key
+                    pendingSeekMs = keepMs
+                    applyAdvance(
+                        ArmedItem(
+                            prov.url, key, desc.optString("name"),
+                            desc.optString("artist"), desc.optString("cover"),
+                            false, true
+                        ), playIt = true
+                    )
+                    toastBrain("已切换：" + prov.srcName.ifEmpty { "音源" })
+                } else {
+                    toastBrain("其它音源暂不可播")
+                }
+            }
+        }
+    }
+
+    /** 切源卡「平台」：按 QQ→网易→酷我→酷狗→咪咕 顺序找下一站
+     * 同名曲，替换队列当前位置并保持进度（照网页 cycleSongPlatform） */
+    private fun manualSwitchPlatform() {
+        if (manualSwitchBusy) return
+        val key = brainCurrentKey()
+        val di = brainQueueKeys.indexOf(key)
+        val desc = if (di >= 0) brainQueue[di] else null
+        if (desc == null || desc.optString("name").isEmpty()) {
+            toastBrain("没有在播歌曲")
+            return
+        }
+        val plats = listOf(
+            "qq" to "QQ", "netease" to "网易", "kuwo" to "酷我",
+            "kugou" to "酷狗", "migu" to "咪咕"
+        )
+        val curPlat = when (desc.optString("source").lowercase()) {
+            "wy", "netease" -> "netease"
+            "kw", "kuwo" -> "kuwo"
+            "kg", "kugou" -> "kugou"
+            "mg", "migu" -> "migu"
+            else -> "qq"
+        }
+        val startIdx = (plats.indexOfFirst { it.first == curPlat } + 1)
+            .coerceAtLeast(0) % plats.size
+        val keepMs = try {
+            player?.currentPosition?.coerceAtLeast(0L) ?: 0L
+        } catch (_: Exception) { 0L }
+        manualSwitchBusy = true
+        toastBrain("正在切换平台…")
+        swapExec.execute {
+            var found: JSONObject? = null
+            var foundPlat = ""
+            var foundName = ""
+            for (n in plats.indices) {
+                val (pid, pname) = plats[(startIdx + n) % plats.size]
+                if (pid == curPlat) continue
+                val kw = (desc.optString("name") + " " +
+                    desc.optString("artist")).trim()
+                var list = try {
+                    when (pid) {
+                        "netease" -> AqData.searchNetease(kw, 1)
+                        "kuwo" -> AqData.searchKuwo(kw, 1)
+                        "kugou" -> AqData.searchKugou(kw, 1)
+                        "migu" -> AqData.searchMigu(kw, 1)
+                        else -> AqData.searchQQ(kw, 1)
+                    }
+                } catch (_: Exception) { emptyList() }
+                if (list.isEmpty() && kw != desc.optString("name")) {
+                    list = try {
+                        when (pid) {
+                            "netease" -> AqData.searchNetease(desc.optString("name"), 1)
+                            "kuwo" -> AqData.searchKuwo(desc.optString("name"), 1)
+                            "kugou" -> AqData.searchKugou(desc.optString("name"), 1)
+                            "migu" -> AqData.searchMigu(desc.optString("name"), 1)
+                            else -> AqData.searchQQ(desc.optString("name"), 1)
+                        }
+                    } catch (_: Exception) { emptyList() }
+                }
+                if (list.isEmpty()) continue
+                var best = try {
+                    AqLyrics.pickBestLyricMatch(list, desc)
+                } catch (_: Exception) { null }
+                if (best == null) {
+                    val name0 = desc.optString("name").lowercase()
+                        .replace(Regex("\\s+"), "")
+                    best = list.firstOrNull {
+                        val nm = it.optString("name").lowercase()
+                            .replace(Regex("\\s+"), "")
+                        nm == name0 || (nm.isNotEmpty() && name0.isNotEmpty() &&
+                            (nm.contains(name0) || name0.contains(nm)))
+                    } ?: list[0]
+                }
+                if (best.optString("songmid").isEmpty() &&
+                    best.optString("id").isEmpty() &&
+                    best.optString("mid").isEmpty()
+                ) continue
+                found = JSONObject(best.toString())
+                foundPlat = pid
+                foundName = pname
+                break
+            }
+            val f = found
+            tickHandler.post {
+                manualSwitchBusy = false
+                if (f == null) {
+                    toastBrain("其它平台暂无此曲")
+                    return@post
+                }
+                if (brainCurrentKey() != key) return@post
+                f.put("source", foundPlat)
+                if (f.optString("songmid").isEmpty()) {
+                    f.put("songmid", f.optString("mid").ifEmpty { f.optString("id") })
+                }
+                val newKey = AqData.keyOf(f)
+                val idx2 = brainQueueKeys.indexOf(key)
+                if (idx2 < 0 || newKey.isEmpty()) {
+                    toastBrain("其它平台暂无此曲")
+                    return@post
+                }
+                brainQueue[idx2] = f
+                brainQueueKeys[idx2] = newKey
+                brainAliases[key] = newKey
+                brainCurKey = newKey
+                pendingSeekKey = newKey
+                pendingSeekMs = keepMs
+                engineLog("引擎：手动切平台 " + f.optString("name") + " → " + foundName)
+                executeBrainAdvance(newKey, "start", 0, true)
+                toastBrain("已切换平台：" + foundName)
+            }
+        }
+    }
+
     private fun brainPlayKey(keyIn: String, force: Boolean = false) {
         if (keyIn.isEmpty()) return
         // 3.47.0：点播优先，之前手动切歌攒的意图作废

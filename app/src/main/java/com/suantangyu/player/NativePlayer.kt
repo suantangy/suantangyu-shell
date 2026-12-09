@@ -1226,6 +1226,7 @@ fun NativePlayerRoot(
         mutableStateOf(NativeStorage.get("aq_q") ?: "flac")
     }
     val qualityHazeState = remember { HazeState() }
+    var morePopOpen by remember { mutableStateOf(false) }
     val toolScrollState = rememberScrollState()
     val toolCellPx = with(density) {
         ((conf.screenWidthDp.dp - 54.dp) / 5.28f).toPx()
@@ -1326,7 +1327,7 @@ fun NativePlayerRoot(
     ) {
       Box(
         Modifier.fillMaxSize().then(
-            if (qualityPopOpen && AqHazeEnabled) {
+            if ((qualityPopOpen || morePopOpen) && AqHazeEnabled) {
                 Modifier.hazeSource(qualityHazeState)
             } else Modifier
         )
@@ -1913,7 +1914,10 @@ fun NativePlayerRoot(
                                 "eq" -> { label = "音效"; on = false; action = { onTool("eq") } }
                                 "cover" -> { label = "封面"; on = false; action = { onTool("cover") } }
                                 "ktv" -> { label = "跟唱"; on = st.ktvOn; action = { onTool("ktv") } }
-                                else -> { label = "切源"; on = false; action = { onTool("more") } }
+                                else -> {
+                                    label = "切源"; on = false
+                                    action = { morePopOpen = true }
+                                }
                             }
                             val dragging = toolDraggingId == id
                             val shiftTarget = when {
@@ -2253,6 +2257,102 @@ fun NativePlayerRoot(
                         }
                     }
                 }
+                }
+              }
+            }
+        }
+
+        // 切源弹层（照网页 .np-more-pop：音源/平台/歌词三行，
+        // 毛玻璃同音质卡，定位在切源按钮上方）
+        if (morePopOpen) {
+            Box(
+                Modifier.fillMaxSize().clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { morePopOpen = false }
+            )
+            val mIdx = toolOrder.indexOf("more").coerceAtLeast(0)
+            val mAnchorPx = toolBarLeftPx + with(density) { 6.dp.toPx() } +
+                mIdx * toolCellPx - toolScrollState.value + toolCellPx / 2f
+            val mPopWPx = with(density) { 108.dp.toPx() }
+            val mScreenWPx = with(density) { conf.screenWidthDp.dp.toPx() }
+            val mLeftPx = (mAnchorPx - mPopWPx / 2f).coerceIn(
+                with(density) { 10.dp.toPx() },
+                (mScreenWPx - mPopWPx - with(density) { 10.dp.toPx() })
+                    .coerceAtLeast(with(density) { 10.dp.toPx() })
+            )
+            val mFg = if (darkUi) Color(0xFF1C1C1E) else Color.White
+            Column(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .offset(
+                        x = with(density) { mLeftPx.toDp() },
+                        y = -(18.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 72.dp)
+                    )
+                    .width(108.dp)
+                    .shadow(12.dp, RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(14.dp))
+            ) {
+              Box {
+                if (AqHazeEnabled) {
+                    Box(
+                        Modifier.matchParentSize().hazeBlur(
+                            HazeInput.Sources(qualityHazeState),
+                            style = HazeBlurStyle {
+                                blurRadius(40.dp)
+                                backgroundColor(Color(0xFFEDEDEF))
+                                noiseFactor(0f)
+                                colorEffects(
+                                    listOf(
+                                        HazeColorEffect.colorFilter(
+                                            ColorFilter.colorMatrix(
+                                                ColorMatrix().apply {
+                                                    setToSaturation(2.0f)
+                                                }
+                                            )
+                                        )
+                                    )
+                                )
+                            },
+                            expandLayerBounds = false
+                        )
+                    )
+                }
+                Box(
+                    Modifier.matchParentSize().background(
+                        if (darkUi) Color.White.copy(alpha = 0.72f)
+                        else Color(0xFF2C2C2E).copy(alpha = 0.78f)
+                    )
+                )
+                Column(Modifier.padding(6.dp)) {
+                    val mOpts = listOf(
+                        Triple("switchsrc", "音源", "M4 7h12M14 4l4 3-4 3M20 17H8M10 14l-4 3 4 3"),
+                        Triple("switchplat", "平台", "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"),
+                        Triple("rematch", "歌词", "M4 5h12M4 10h16M4 15h10M4 20h14")
+                    )
+                    mOpts.forEach { (act, name, path) ->
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    morePopOpen = false
+                                    onTool(act)
+                                }
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            SvgIconStroke(path, 15.dp, accent, 2.dp)
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                name, color = mFg, fontSize = 14.5.sp,
+                                fontWeight = FontWeight(600), maxLines = 1
+                            )
+                        }
+                    }
                 }
               }
             }

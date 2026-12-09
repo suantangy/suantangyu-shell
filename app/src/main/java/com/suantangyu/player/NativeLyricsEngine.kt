@@ -187,6 +187,12 @@ object NativeLyricsEngine {
         }
     }
 
+    /** 切源卡「歌词」：手动跨站重匹配，连点换候选池下一首 */
+    fun rematchNow() {
+        val song = curSong ?: return
+        AqData.io.execute { runRematch(song, gen) }
+    }
+
     fun toggleTrans() {
         if (transOn) {
             transOn = false

@@ -472,7 +472,14 @@ class MainActivity : AppCompatActivity() {
                     runJsOnPage("window.__aqOpenWebPlayer&&window.__aqOpenWebPlayer()")
                 },
                 onPlayerTool = { tool ->
-                    if (tool == "trans" && webDataMode && NativeLyricsEngine.owns()) {
+                    if (tool == "switchsrc" || tool == "switchplat") {
+                        startService(Intent(this, KeepAliveService::class.java).apply {
+                            action = KeepAliveService.ACTION_BRAIN_CMD
+                            putExtra("cmd", tool)
+                        })
+                    } else if (tool == "rematch") {
+                        NativeLyricsEngine.rematchNow()
+                    } else if (tool == "trans" && webDataMode && NativeLyricsEngine.owns()) {
                         // 3.101.0：译文开关归歌词引擎（网页侧已无词可翻）
                         NativeLyricsEngine.toggleTrans()
                     } else if (webDataMode) {
