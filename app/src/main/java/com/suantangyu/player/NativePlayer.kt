@@ -2221,6 +2221,7 @@ fun NativePlayerRoot(
                                 qualityPopOpen = false
                                 NativeStorage.set("aq_q", q)
                                 try { NativeSources.onStorageChanged("aq_q") } catch (_: Exception) {}
+                                try { NativeSetEngine.onStorageChanged("aq_q") } catch (_: Exception) {}
                                 try {
                                     Toast.makeText(
                                         toolContext, "已设为$name",

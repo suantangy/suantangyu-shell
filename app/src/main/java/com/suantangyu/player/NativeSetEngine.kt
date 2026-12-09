@@ -318,7 +318,8 @@ object NativeSetEngine {
     }
 
     fun onStorageChanged(key: String) {
-        if (key == "aq_sources") push()
+        // aq_q：播放页音质卡改档后设置页立刻跟随显示
+        if (key == "aq_sources" || key == "aq_q") push()
     }
 
     // —— AI 配置弹窗（照 __aqAiOps/flows） ——
