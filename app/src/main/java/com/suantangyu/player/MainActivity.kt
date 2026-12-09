@@ -122,6 +122,7 @@ class MainActivity : AppCompatActivity() {
         // 的平台给 NativeHomeStore 播种，省得等主页推送校正
         try {
             NativeStorage.init(this)
+            NativePlayerStore.seekStyle = NativeStorage.get("aq_np_seek") ?: "orbit"
             val savedPlat = NativeStorage.get("aq_plat")
             if (!savedPlat.isNullOrEmpty()) NativeHomeStore.plat = savedPlat
         } catch (_: Exception) {}
@@ -642,7 +643,7 @@ class MainActivity : AppCompatActivity() {
                 NativePlayerStore.quality = ""
                 // 3.101.0：歌词本地化——当前歌变了，引擎自己取词
                 if (webDataMode) {
-                    try { NativeLyricsEngine.onSongChanged(svc.currentSongJson()) } catch (_: Exception) {}
+                    try { NativeLyricsEngine.onSongChanged(svc.songJsonForKey(uiKey)) } catch (_: Exception) {}
                     // 3.105.0：播放器杂项自给（原数据页推送字段）——喜欢/
                     // 进度条样式/故事/评论/弹幕/跟唱标记全从存储与引擎算
                     try {
@@ -848,7 +849,7 @@ class MainActivity : AppCompatActivity() {
                 // 从未触发过。触发点搬到这里（常驻路径，不依赖播放页
                 // 是否打开）。
                 if (webDataMode) {
-                    try { NativeLyricsEngine.onSongChanged(svc.currentSongJson()) } catch (_: Exception) {}
+                    try { NativeLyricsEngine.onSongChanged(svc.songJsonForKey(uiKey)) } catch (_: Exception) {}
                 }
                 requestPlayerPushBurst()
             } else if (uiKey.isNotEmpty() &&

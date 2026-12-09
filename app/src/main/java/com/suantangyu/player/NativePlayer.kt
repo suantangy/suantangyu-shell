@@ -2162,10 +2162,10 @@ fun NativePlayerRoot(
                     .align(Alignment.BottomStart)
                     .offset(
                         x = with(density) { popLeftPx.toDp() },
-                        y = -(18.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 72.dp)
+                        y = -(18.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 65.dp)
                     )
                     .width(168.dp)
-                    .shadow(12.dp, RoundedCornerShape(14.dp))
+                    
                     .clip(RoundedCornerShape(14.dp))
             ) {
               Box {
@@ -2293,7 +2293,7 @@ fun NativePlayerRoot(
                         y = -(18.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 65.dp)
                     )
                     .width(94.dp)
-                    .shadow(4.dp, RoundedCornerShape(14.dp))
+                    
                     .clip(RoundedCornerShape(14.dp))
             ) {
               Box {
