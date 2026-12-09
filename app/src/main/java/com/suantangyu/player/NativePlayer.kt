@@ -478,17 +478,17 @@ private fun SeekVisual(
                 contentAlignment = Alignment.CenterStart
             ) {
                 Box(
-                    Modifier.fillMaxWidth().height(3.5.dp)
+                    Modifier.fillMaxWidth().height(1.6.dp)
                         .clip(RoundedCornerShape(2.dp)).background(fg.copy(alpha = 0.22f))
                 )
                 Box(
-                    Modifier.fillMaxWidth(frac).height(3.5.dp)
+                    Modifier.fillMaxWidth(frac).height(1.6.dp)
                         .clip(RoundedCornerShape(2.dp)).background(npAccent)
                 )
                 Box(Modifier.fillMaxWidth(frac), contentAlignment = Alignment.CenterEnd) {
                     Box(
-                        Modifier.offset { IntOffset(5.dp.roundToPx(), 0) }
-                            .size(11.dp).clip(CircleShape).background(npAccent)
+                        Modifier.offset { IntOffset(4.dp.roundToPx(), 0) }
+                            .size(8.dp).clip(CircleShape).background(npAccent)
                     )
                 }
             }
@@ -531,11 +531,12 @@ private fun SeekVisual(
                 val stroke = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
                 fun yAt(t: Float): Float =
                     mid + sin(t * 18f * 2f * Math.PI.toFloat() + phase) * ampPx
+                val inset = sw / 2f
                 val dimPath = Path()
                 val steps = 140
                 for (i in 0..steps) {
                     val t = i / steps.toFloat()
-                    val x = t * w
+                    val x = inset + t * (w - sw)
                     val y = yAt(t)
                     if (i == 0) dimPath.moveTo(x, y) else dimPath.lineTo(x, y)
                 }
@@ -545,7 +546,7 @@ private fun SeekVisual(
                     val litSteps = maxOf(2, (steps * frac).toInt())
                     for (i in 0..litSteps) {
                         val t = frac * i / litSteps
-                        val x = t * w
+                        val x = inset + t * (w - sw)
                         val y = yAt(t)
                         if (i == 0) litPath.moveTo(x, y) else litPath.lineTo(x, y)
                     }
