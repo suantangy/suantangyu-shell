@@ -3459,7 +3459,10 @@ class KeepAliveService : Service() {
                 when (intent.getStringExtra("cmd")) {
                     "next" -> if (brainActive) brainManualNext() else sendControl("next")
                     "prev" -> if (brainActive) brainManualPrev() else sendControl("prev")
-                    "playkey" -> brainPlayKey(intent.getStringExtra("key").orEmpty())
+                    "playkey" -> brainPlayKey(
+                        intent.getStringExtra("key").orEmpty(),
+                        intent.getBooleanExtra("force", false)
+                    )
                     "eq" -> handleEqCmd(intent.getStringExtra("json").orEmpty())
                 }
             }
@@ -4013,7 +4016,7 @@ class KeepAliveService : Service() {
      * 起播的每一跳都必须落到终点（成功 advanced 或 failBrainStart 回执），
      * 不许把点播晾在静默里；被新意图代次作废的跳不推终点，新意图自带终点。
      */
-    private fun brainPlayKey(keyIn: String) {
+    private fun brainPlayKey(keyIn: String, force: Boolean = false) {
         if (keyIn.isEmpty()) return
         // 3.47.0：点播优先，之前手动切歌攒的意图作废
         brainIntendedKey = ""
@@ -4033,7 +4036,7 @@ class KeepAliveService : Service() {
             }
             return
         }
-        if (key == brainCurrentKey() && nativeActive) {
+        if (!force && key == brainCurrentKey() && nativeActive) {
             // 3.108.27：播放器真装着歌才算「已在播」走同步捷径；进程
             // 重启恢复后播放器是空的，捷径会把起播吞掉——不 return，
             // 落到下面走真起播

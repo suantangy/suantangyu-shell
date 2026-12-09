@@ -1248,6 +1248,8 @@ class MainActivity : AppCompatActivity() {
             action = KeepAliveService.ACTION_BRAIN_CMD
             putExtra("cmd", "playkey")
             putExtra("key", key)
+            // 强制重播：同键已在播捷径会吞掉普通 playkey
+            putExtra("force", true)
         })
     }
 
