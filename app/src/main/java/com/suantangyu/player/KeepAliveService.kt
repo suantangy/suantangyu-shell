@@ -3781,13 +3781,17 @@ class KeepAliveService : Service() {
     }
 
     /** 脑内切歌执行：跑道命中直接接播；未命中用脑内描述符现解析；解析全灭即停，进解析停车场自探恢复（3.38.0，不再顺延跳歌） */
-    private fun executeBrainAdvance(targetKey: String, cause: String, depth: Int) {
+    private fun executeBrainAdvance(
+        targetKey: String, cause: String, depth: Int, force: Boolean = false
+    ) {
         val fromKey = brainCurrentKey()
         engineLog("引擎：脑切歌 " + cause + " → " + brainNameOf(targetKey) + "（" + brainMode + "）" + if (cause == "start") " key=" + targetKey else "")
         cancelPendingAdvance()
         // 「目标即当前」捷径只在原生确实装着这首时成立：冷启动时脑内当前键是被
         // 快照预种的，播放器里什么都没有，走捷径会把点播变成一次假对齐（第 2 步实读抓出）
-        if (targetKey.isNotEmpty() && targetKey == fromKey && nativeActive && nativeKey == targetKey) {
+        // force（切音质重播）不走同曲捷径：捷径只是 seek 回 0 放旧地址，
+        // 没按新档位重新解析，日志里也不会有新一段解析
+        if (!force && targetKey.isNotEmpty() && targetKey == fromKey && nativeActive && nativeKey == targetKey) {
             // 单曲重播 / 队列只剩这首：跳回 0 点重播，照旧发 repeat 同步
             try {
                 player?.seekTo(0)
@@ -3821,7 +3825,7 @@ class KeepAliveService : Service() {
             applyAdvance(item, playIt = true)
             return
         }
-        val ai = armedItems.indexOfFirst { it.key == targetKey }
+        val ai = if (force) -1 else armedItems.indexOfFirst { it.key == targetKey }
         if (ai >= 0) {
             val item = armedItems[ai]
             repeat(ai + 1) { if (armedItems.isNotEmpty()) armedItems.removeAt(0) }
@@ -4055,7 +4059,7 @@ class KeepAliveService : Service() {
         }
         brainOpGen++
         brainStartKey = key
-        executeBrainAdvance(key, "start", 0)
+        executeBrainAdvance(key, "start", 0, force)
     }
 
     /** 起播终点回执：脑子明确办不了，网页收到后走老路自救 */
