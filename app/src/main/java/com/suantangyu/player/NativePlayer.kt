@@ -1868,7 +1868,7 @@ fun NativePlayerRoot(
                                 else Color(0xFF1C1C1E).copy(alpha = 0.55f)
                             )
                             .horizontalScroll(toolScrollState)
-                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                            .padding(horizontal = 6.dp, vertical = 3.5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         toolOrder.forEachIndexed { index, id ->
@@ -2288,7 +2288,7 @@ fun NativePlayerRoot(
                     .align(Alignment.BottomStart)
                     .offset(
                         x = with(density) { mLeftPx.toDp() },
-                        y = -(18.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 78.dp)
+                        y = -(18.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 65.dp)
                     )
                     .width(94.dp)
                     .shadow(4.dp, RoundedCornerShape(14.dp))
@@ -2328,8 +2328,8 @@ fun NativePlayerRoot(
                 Column(Modifier.padding(6.dp)) {
                     val mOpts = listOf(
                         Triple("switchsrc", "音源", "M4 7h12M14 4l4 3-4 3M20 17H8M10 14l-4 3 4 3"),
-                        Triple("switchplat", "平台", "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"),
-                        Triple("rematch", "歌词", "M4 5h12M4 10h16M4 15h10M4 20h14")
+                        Triple("switchplat", "平台", "M4.5 3h4A1.5 1.5 0 0 1 10 4.5v4A1.5 1.5 0 0 1 8.5 10h-4A1.5 1.5 0 0 1 3 8.5v-4A1.5 1.5 0 0 1 4.5 3zM15.5 3h4A1.5 1.5 0 0 1 21 4.5v4A1.5 1.5 0 0 1 19.5 10h-4A1.5 1.5 0 0 1 14 8.5v-4A1.5 1.5 0 0 1 15.5 3zM4.5 14h4A1.5 1.5 0 0 1 10 15.5v4A1.5 1.5 0 0 1 8.5 21h-4A1.5 1.5 0 0 1 3 19.5v-4A1.5 1.5 0 0 1 4.5 14zM15.5 14h4A1.5 1.5 0 0 1 21 15.5v4A1.5 1.5 0 0 1 19.5 21h-4A1.5 1.5 0 0 1 14 19.5v-4A1.5 1.5 0 0 1 15.5 14z"),
+                        Triple("rematch", "歌词", "M4 5h12M4 10h16M4 15h10M4 20h14M19 3.5a1.5 1.5 0 1 0 0.001 0z")
                     )
                     mOpts.forEach { (act, name, path) ->
                         Row(
@@ -2347,7 +2347,7 @@ fun NativePlayerRoot(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
-                            SvgIconStroke(path, 15.dp, accent, 2.dp)
+                            SvgIconStroke(path, 15.dp, accent, 1.25.dp)
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 name, color = mFg,
