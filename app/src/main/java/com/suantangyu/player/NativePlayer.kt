@@ -1848,7 +1848,7 @@ fun NativePlayerRoot(
             val rateText = if (st.rate == st.rate.toLong().toFloat()) {
                 "${st.rate.toLong()}.0x"
             } else "${st.rate}x"
-            BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
                 val cellW = (maxWidth - 12.dp - 6.dp) / 5.28f
                 Box(
                     Modifier.fillMaxWidth()
@@ -2150,9 +2150,9 @@ fun NativePlayerRoot(
             val popWPx = with(density) { 168.dp.toPx() }
             val screenWPx = with(density) { conf.screenWidthDp.dp.toPx() }
             val popLeftPx = (anchorCenterPx - popWPx / 2f).coerceIn(
-                with(density) { 10.dp.toPx() },
-                (screenWPx - popWPx - with(density) { 10.dp.toPx() })
-                    .coerceAtLeast(with(density) { 10.dp.toPx() })
+                with(density) { 24.dp.toPx() },
+                (screenWPx - popWPx - with(density) { 24.dp.toPx() })
+                    .coerceAtLeast(with(density) { 24.dp.toPx() })
             )
             val popFg = if (darkUi) Color(0xFF1C1C1E) else Color.White
             Column(
@@ -2278,9 +2278,9 @@ fun NativePlayerRoot(
             val mScreenWPx = with(density) { conf.screenWidthDp.dp.toPx() }
             // 照网页：卡中心对齐工具中心，左距随工具位置走，只钳边 10
             val mLeftPx = (mAnchorPx - mPopWPx / 2f).coerceIn(
-                with(density) { 10.dp.toPx() },
-                (mScreenWPx - mPopWPx - with(density) { 10.dp.toPx() })
-                    .coerceAtLeast(with(density) { 10.dp.toPx() })
+                with(density) { 24.dp.toPx() },
+                (mScreenWPx - mPopWPx - with(density) { 24.dp.toPx() })
+                    .coerceAtLeast(with(density) { 24.dp.toPx() })
             )
             val mFg = if (darkUi) Color(0xFF1C1C1E) else Color.White
             Column(
