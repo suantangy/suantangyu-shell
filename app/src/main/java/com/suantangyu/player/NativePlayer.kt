@@ -2276,10 +2276,11 @@ fun NativePlayerRoot(
                 mIdx * toolCellPx - toolScrollState.value + toolCellPx / 2f
             val mPopWPx = with(density) { 94.dp.toPx() }
             val mScreenWPx = with(density) { conf.screenWidthDp.dp.toPx() }
+            // 照网页：卡中心对齐工具中心，左距随工具位置走，只钳边 10
             val mLeftPx = (mAnchorPx - mPopWPx / 2f).coerceIn(
-                with(density) { 19.dp.toPx() },
+                with(density) { 10.dp.toPx() },
                 (mScreenWPx - mPopWPx - with(density) { 10.dp.toPx() })
-                    .coerceAtLeast(with(density) { 19.dp.toPx() })
+                    .coerceAtLeast(with(density) { 10.dp.toPx() })
             )
             val mFg = if (darkUi) Color(0xFF1C1C1E) else Color.White
             Column(
