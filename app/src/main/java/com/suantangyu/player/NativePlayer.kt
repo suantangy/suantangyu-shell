@@ -474,7 +474,7 @@ private fun SeekVisual(
         }
         "bar" -> {
             Box(
-                Modifier.fillMaxWidth().height(28.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp).height(28.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
                 Box(
@@ -531,12 +531,12 @@ private fun SeekVisual(
                 val stroke = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
                 fun yAt(t: Float): Float =
                     mid + sin(t * 18f * 2f * Math.PI.toFloat() + phase) * ampPx
-                val inset = sw / 2f
+                val inset = 4.dp.toPx()
                 val dimPath = Path()
                 val steps = 140
                 for (i in 0..steps) {
                     val t = i / steps.toFloat()
-                    val x = inset + t * (w - sw)
+                    val x = inset + t * (w - inset * 2f)
                     val y = yAt(t)
                     if (i == 0) dimPath.moveTo(x, y) else dimPath.lineTo(x, y)
                 }
@@ -546,13 +546,13 @@ private fun SeekVisual(
                     val litSteps = maxOf(2, (steps * frac).toInt())
                     for (i in 0..litSteps) {
                         val t = frac * i / litSteps
-                        val x = inset + t * (w - sw)
+                        val x = inset + t * (w - inset * 2f)
                         val y = yAt(t)
                         if (i == 0) litPath.moveTo(x, y) else litPath.lineTo(x, y)
                     }
                     drawPath(litPath, npAccent, style = stroke)
                 }
-                drawCircle(npAccent, radius = 4.dp.toPx(), center = Offset(frac * w, yAt(frac)))
+                drawCircle(npAccent, radius = 4.dp.toPx(), center = Offset(inset + frac * (w - inset * 2f), yAt(frac)))
             }
         }
     }
