@@ -2274,12 +2274,12 @@ fun NativePlayerRoot(
             val mIdx = toolOrder.indexOf("more").coerceAtLeast(0)
             val mAnchorPx = toolBarLeftPx + with(density) { 6.dp.toPx() } +
                 mIdx * toolCellPx - toolScrollState.value + toolCellPx / 2f
-            val mPopWPx = with(density) { 108.dp.toPx() }
+            val mPopWPx = with(density) { 94.dp.toPx() }
             val mScreenWPx = with(density) { conf.screenWidthDp.dp.toPx() }
             val mLeftPx = (mAnchorPx - mPopWPx / 2f).coerceIn(
-                with(density) { 10.dp.toPx() },
+                with(density) { 19.dp.toPx() },
                 (mScreenWPx - mPopWPx - with(density) { 10.dp.toPx() })
-                    .coerceAtLeast(with(density) { 10.dp.toPx() })
+                    .coerceAtLeast(with(density) { 19.dp.toPx() })
             )
             val mFg = if (darkUi) Color(0xFF1C1C1E) else Color.White
             Column(
@@ -2287,10 +2287,10 @@ fun NativePlayerRoot(
                     .align(Alignment.BottomStart)
                     .offset(
                         x = with(density) { mLeftPx.toDp() },
-                        y = -(18.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 72.dp)
+                        y = -(18.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 78.dp)
                     )
-                    .width(108.dp)
-                    .shadow(12.dp, RoundedCornerShape(14.dp))
+                    .width(94.dp)
+                    .shadow(4.dp, RoundedCornerShape(14.dp))
                     .clip(RoundedCornerShape(14.dp))
             ) {
               Box {
@@ -2341,14 +2341,17 @@ fun NativePlayerRoot(
                                     morePopOpen = false
                                     onTool(act)
                                 }
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                                .height(37.4.dp)
+                                .padding(horizontal = 16.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
                             SvgIconStroke(path, 15.dp, accent, 2.dp)
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                name, color = mFg, fontSize = 14.5.sp,
+                                name, color = mFg,
+                                fontSize = with(density) { 14.5.dp.toSp() },
+                                lineHeight = with(density) { 17.4.dp.toSp() },
                                 fontWeight = FontWeight(600), maxLines = 1
                             )
                         }
