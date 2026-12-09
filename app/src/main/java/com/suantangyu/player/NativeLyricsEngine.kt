@@ -130,7 +130,7 @@ object NativeLyricsEngine {
         }, 2500)
     }
 
-    private fun runRematch(song: JSONObject, myGen: Int) {
+    private fun runRematch(song: JSONObject, myGen: Int, manual: Boolean = false) {
         try {
             val songKey = AqData.keyOf(song)
             if (rematchCacheKey != songKey || rematchPool.isEmpty()) {
@@ -141,7 +141,9 @@ object NativeLyricsEngine {
             if (myGen != gen) return
             val pool = rematchPool
             if (pool.isEmpty()) return
-            var idx = (rematchIdx + 1) % pool.size
+            // 网页首点跳过自己（idx=-1 时从 1 起），不然换了个寂寞
+            var idx = if (rematchIdx < 0) 1 % pool.size
+            else (rematchIdx + 1) % pool.size
             var tried = 0
             while (tried < pool.size) {
                 val cand = pool[idx]
@@ -173,6 +175,15 @@ object NativeLyricsEngine {
                                 List(newLines.size) { "" }
                             }
                             emit()
+                            if (manual) main.post {
+                                try {
+                                    Toast.makeText(
+                                        MainActivity.instance,
+                                        "已切换歌词（" + (idx + 1) + "/" + pool.size + "）",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                } catch (_: Exception) {}
+                            }
                             if (ktvOn && !AqLyrics.isWordedLyricRes(norm)) {
                                 upgradeInBackground(song, norm, myGen)
                             }
@@ -190,7 +201,7 @@ object NativeLyricsEngine {
     /** 切源卡「歌词」：手动跨站重匹配，连点换候选池下一首 */
     fun rematchNow() {
         val song = curSong ?: return
-        AqData.io.execute { runRematch(song, gen) }
+        AqData.io.execute { runRematch(song, gen, manual = true) }
     }
 
     fun toggleTrans() {

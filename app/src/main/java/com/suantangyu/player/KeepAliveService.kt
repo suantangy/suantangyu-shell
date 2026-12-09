@@ -4073,7 +4073,7 @@ class KeepAliveService : Service() {
         engineLog("引擎：手动切源 " + desc.optString("name") +
             (if (curSrc.isNotEmpty()) "（排除 " + curSrc + "）" else ""))
         swapExec.execute {
-            probeBudgetTl.set(1000L)
+            probeBudgetTl.set(0L) // cheng 定：换源不预验不验档
             val prov = try {
                 LxResolver.resolveProv(
                     desc, chain, configQuality, configAutoDown, lxEngine(),
@@ -4090,6 +4090,7 @@ class KeepAliveService : Service() {
                 if (prov != null && prov.url.isNotEmpty() && prov.url != baseUrl) {
                     lastProvSrcName = prov.srcName
                     lastProvKey = key
+                    // cheng 定：换源接着播
                     pendingSeekKey = key
                     pendingSeekMs = keepMs
                     applyAdvance(
@@ -4210,6 +4211,7 @@ class KeepAliveService : Service() {
                 brainQueueKeys[idx2] = newKey
                 brainAliases[key] = newKey
                 brainCurKey = newKey
+                // cheng 定：换平台接着播
                 pendingSeekKey = newKey
                 pendingSeekMs = keepMs
                 engineLog("引擎：手动切平台 " + f.optString("name") + " → " + foundName)
@@ -4255,6 +4257,13 @@ class KeepAliveService : Service() {
                 )
                 return
             }
+        }
+        if (force && key == brainCurrentKey()) {
+            // cheng 定：换音质接着播
+            pendingSeekKey = key
+            pendingSeekMs = try {
+                player?.currentPosition?.coerceAtLeast(0L) ?: 0L
+            } catch (_: Exception) { 0L }
         }
         brainOpGen++
         brainStartKey = key
