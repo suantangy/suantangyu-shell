@@ -465,6 +465,7 @@ class MainActivity : AppCompatActivity() {
                 },
                 onPlayerRate = { r -> nativePlayerRate(r) },
                 onPlayerSleep = { mins, after, label -> nativePlayerSleep(mins, after, label) },
+                onPlayerQuality = { nativePlayerQualityReplay() },
                 onPlayerQueue = { showNativeQueue(playerLastDark, playerLastAccent) },
                 onPlayerOpenWeb = {
                     NativePlayerStore.hideSignal++
@@ -1234,6 +1235,19 @@ class MainActivity : AppCompatActivity() {
             action = KeepAliveService.ACTION_BRAIN_SLEEP
             putExtra("mins", mins)
             putExtra("afterTrack", afterTrack)
+        })
+    }
+
+    // 音质切换后照网页版重播当前歌（新档位立即生效）；
+    // aq_q 已由播放页写入并通知 NativeSources 刷新脑配置
+    private fun nativePlayerQualityReplay() {
+        val snap = KeepAliveService.instance?.queueUiSnapshot() ?: return
+        val key = snap.optString("curKey")
+        if (key.isEmpty()) return
+        startService(Intent(this, KeepAliveService::class.java).apply {
+            action = KeepAliveService.ACTION_BRAIN_CMD
+            putExtra("cmd", "playkey")
+            putExtra("key", key)
         })
     }
 

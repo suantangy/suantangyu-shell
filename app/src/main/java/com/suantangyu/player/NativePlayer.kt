@@ -969,6 +969,7 @@ fun NativePlayerRoot(
     onFav: () -> Unit,
     onRate: (Float) -> Unit,
     onSleep: (Int, Boolean, String) -> Unit,
+    onQuality: (String) -> Unit = {},
     onQueue: () -> Unit,
     onOpenWeb: () -> Unit,
     onTool: (String) -> Unit,
@@ -1214,6 +1215,10 @@ fun NativePlayerRoot(
     var toolDragInitScroll by remember { mutableStateOf(0) }
     var toolDragFingerXPx by remember { mutableStateOf(0f) }
     var toolBarBounds by remember { mutableStateOf(Rect.Zero) }
+    var qualityPopOpen by remember { mutableStateOf(false) }
+    var qualityCur by remember {
+        mutableStateOf(NativeStorage.get("aq_q") ?: "flac")
+    }
     val toolScrollState = rememberScrollState()
     val toolCellPx = with(density) {
         ((conf.screenWidthDp.dp - 54.dp) / 5.28f).toPx()
@@ -1881,7 +1886,13 @@ fun NativePlayerRoot(
                                         onSleep(next.first, next.second, next.third)
                                     }
                                 }
-                                "quality" -> { label = "音质"; on = false; action = { onTool("quality") } }
+                                "quality" -> {
+                                    label = "音质"; on = false
+                                    action = {
+                                        qualityCur = NativeStorage.get("aq_q") ?: "flac"
+                                        qualityPopOpen = true
+                                    }
+                                }
                                 "poster" -> { label = "海报"; on = false; action = { onTool("poster") } }
                                 "roam" -> { label = "漫游"; on = false; action = { onTool("roam") } }
                                 "danmaku" -> { label = "弹幕"; on = st.dmOn; action = { onTool("danmaku") } }
@@ -2103,8 +2114,101 @@ fun NativePlayerRoot(
                 }
             }
             Spacer(Modifier.height(18.dp + safeBot))
+        }
 
-
+        // 音质弹层（照网页 .q-pop：168 宽、圆角 14、选项 14px＋
+        // 11px 副标、选中主题色＋✓，定位在音质按钮上方）
+        if (qualityPopOpen) {
+            Box(
+                Modifier.fillMaxSize().clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { qualityPopOpen = false }
+            )
+            val qIdx = toolOrder.indexOf("quality").coerceAtLeast(0)
+            val anchorCenterPx = toolBarLeftPx + with(density) { 6.dp.toPx() } +
+                qIdx * toolCellPx - toolScrollState.value + toolCellPx / 2f
+            val popWPx = with(density) { 168.dp.toPx() }
+            val screenWPx = with(density) { conf.screenWidthDp.dp.toPx() }
+            val popLeftPx = (anchorCenterPx - popWPx / 2f).coerceIn(
+                with(density) { 10.dp.toPx() },
+                (screenWPx - popWPx - with(density) { 10.dp.toPx() })
+                    .coerceAtLeast(with(density) { 10.dp.toPx() })
+            )
+            val popFg = if (darkUi) Color(0xFF1C1C1E) else Color.White
+            Column(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .offset(
+                        x = with(density) { popLeftPx.toDp() },
+                        y = -(18.dp + safeBot + 72.dp)
+                    )
+                    .width(168.dp)
+                    .shadow(12.dp, RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(
+                        if (darkUi) Color.White.copy(alpha = 0.94f)
+                        else Color(0xFF2C2C2E).copy(alpha = 0.94f)
+                    )
+                    .padding(6.dp)
+            ) {
+                val qOpts = listOf(
+                    Triple("128k", "标准", "128k"),
+                    Triple("192k", "较高", "192k"),
+                    Triple("320k", "高品", "320k MP3"),
+                    Triple("flac", "无损", "FLAC"),
+                    Triple("hires", "Hi-Res", "高解析"),
+                    Triple("master", "母带", "Master")
+                )
+                qOpts.forEach { (q, name, sub) ->
+                    val on = qualityCur == q
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                if (on) accent.copy(alpha = 0.10f)
+                                else Color.Transparent
+                            )
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                qualityCur = q
+                                qualityPopOpen = false
+                                NativeStorage.set("aq_q", q)
+                                try { NativeSources.onStorageChanged("aq_q") } catch (_: Exception) {}
+                                try {
+                                    Toast.makeText(
+                                        toolContext, "已设为$name",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                } catch (_: Exception) {}
+                                onQuality(q)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                name,
+                                color = if (on) accent else popFg,
+                                fontSize = 14.sp,
+                                fontWeight = if (on) FontWeight(600) else FontWeight.Normal,
+                                maxLines = 1
+                            )
+                            Text(
+                                sub,
+                                color = popFg.copy(alpha = 0.45f),
+                                fontSize = 11.sp,
+                                maxLines = 1
+                            )
+                        }
+                        if (on) {
+                            Text("✓", color = accent, fontSize = 14.sp)
+                        }
+                    }
+                }
+            }
         }
     }
 }
