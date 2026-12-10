@@ -555,7 +555,11 @@ private fun CoverArt(style: String, bmp: Bitmap?, title: String, playing: Boolea
                             val (d0, c0) = stops[j]; val (d1, c1) = stops[j + 1]
                             if (deg >= d0 && deg <= d1) {
                                 val t = if (d1 > d0) (deg - d0) / (d1 - d0) else 0f
-                                col = androidx.compose.ui.graphics.lerp(c0, c1, t); break
+                                // CSS 渐变按预乘色插值:透明端不发黑,照此算
+                                val a = c0.alpha + (c1.alpha - c0.alpha) * t
+                                fun ch(x0: Float, x1: Float) = if (a > 0.001f)
+                                    (x0 * c0.alpha + (x1 * c1.alpha - x0 * c0.alpha) * t) / a else 0f
+                                col = Color(ch(c0.red, c1.red), ch(c0.green, c1.green), ch(c0.blue, c1.blue), a); break
                             }
                         }
                         if (col.alpha <= 0.001f) continue
@@ -568,6 +572,11 @@ private fun CoverArt(style: String, bmp: Bitmap?, title: String, playing: Boolea
                             style = Stroke(width = width, cap = StrokeCap.Butt)
                         )
                     }
+                }
+                // .cs-halo-ring 的 box-shadow:盘外12一圈粉色辉光
+                for (i in 0 until 12) {
+                    drawCircle(accent.copy(alpha = 0.16f * (1f - i / 12f) / 3f), radius = r0 + 12.dp.toPx() + i * 2.dp.toPx(), center = c,
+                        style = Stroke(width = 2.dp.toPx()))
                 }
                 val tr = Color.Transparent
                 // ::before inset:-5(相对 ring 的 -12)=盘外17,环宽2.5~3,4s,opacity.88
