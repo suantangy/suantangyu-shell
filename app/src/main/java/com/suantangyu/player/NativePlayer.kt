@@ -639,7 +639,7 @@ private fun CoverArt(style: String, bmp: Bitmap?, title: String, playing: Boolea
                 val tri = if (ph < 0.5f) ph * 2f else (1f - ph) * 2f
                 val ease = tri * tri * (3f - 2f * tri)
                 val scanR = r0 + 4.dp.toPx()
-                val bandY = c.y - scanR + ease * scanR * 2f
+                val bandY = c.y + (0.5f - ease) * scanR * 4.32f // 照网页 background-position -40%->140% 的行程
                 clipPath(androidx.compose.ui.graphics.Path().apply {
                     addOval(androidx.compose.ui.geometry.Rect(c.x - scanR, c.y - scanR, c.x + scanR, c.y + scanR))
                 }) {
