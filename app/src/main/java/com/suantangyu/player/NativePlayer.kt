@@ -590,22 +590,67 @@ private fun CoverArt(style: String, bmp: Bitmap?, title: String, playing: Boolea
                     330f to accent.copy(alpha = 0.45f), 360f to tr))
             }
         }
-        "holo" -> Box(
-            Modifier.size(artSize).clip(CircleShape)
-                .background(Brush.radialGradient(listOf(Color(0xFF14141C), Color(0xFF0A0A10))))
-        ) {
+        "holo" -> Box(Modifier.size(artSize)) {
+            // 盘面(不裁外圈:光圈在盘外18)
+            Box(Modifier.fillMaxSize().clip(CircleShape)
+                .background(Brush.radialGradient(listOf(Color(0xFF14141C), Color(0xFF0A0A10)))))
             Box(
                 Modifier.size(artSize * 0.86f).align(Alignment.Center)
                     .graphicsLayer { rotationZ = angle }
             ) { Art(Modifier.fillMaxSize(), artSize / 2) }
             Canvas(Modifier.fillMaxSize()) {
                 val c = center; val r0 = size.minDimension / 2f
-                val cols = listOf(accent, Color(0xFF78DCFF), Color(0xFFFF78DC), Color(0xFFB48CFF), Color(0xFF50DCC8))
-                cols.forEachIndexed { i, col ->
-                    drawArc(col.copy(alpha = 0.55f), startAngle = angle * (18f / 6f) + i * 72f, sweepAngle = 55f, useCenter = false,
-                        topLeft = Offset(c.x - r0 - 18.dp.toPx(), c.y - r0 - 18.dp.toPx()),
-                        size = androidx.compose.ui.geometry.Size((r0 + 18.dp.toPx()) * 2, (r0 + 18.dp.toPx()) * 2),
-                        style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
+                fun conicArc(radius: Float, width: Float, rot: Float, fromDeg: Float, opacity: Float,
+                             stops: List<Pair<Float, Color>>) {
+                    val steps = 720
+                    for (i in 0 until steps) {
+                        val deg = i * 360f / steps
+                        var col = stops.last().second
+                        for (j in 0 until stops.size - 1) {
+                            val (d0, c0) = stops[j]; val (d1, c1) = stops[j + 1]
+                            if (deg >= d0 && deg <= d1) {
+                                val t = if (d1 > d0) (deg - d0) / (d1 - d0) else 0f
+                                val a = c0.alpha + (c1.alpha - c0.alpha) * t
+                                fun ch(x0: Float, x1: Float) = if (a > 0.001f)
+                                    (x0 * c0.alpha + (x1 * c1.alpha - x0 * c0.alpha) * t) / a else 0f
+                                col = Color(ch(c0.red, c1.red), ch(c0.green, c1.green), ch(c0.blue, c1.blue), a); break
+                            }
+                        }
+                        if (col.alpha <= 0.001f) continue
+                        drawArc(col.copy(alpha = col.alpha * opacity),
+                            startAngle = fromDeg + deg + rot - 90f, sweepAngle = 360f / steps + 0.5f,
+                            useCenter = false,
+                            topLeft = Offset(c.x - radius, c.y - radius),
+                            size = androidx.compose.ui.geometry.Size(radius * 2, radius * 2),
+                            style = Stroke(width = width, cap = StrokeCap.Butt))
+                    }
+                }
+                val tr = Color.Transparent
+                // .cs-holo-ring inset:-18,环宽2~3,6s,opacity.95,色标照网页
+                conicArc(r0 + 18.dp.toPx() - 1.25.dp.toPx(), 2.5.dp.toPx(), angle * 3f, 0f, 0.95f, listOf(
+                    0f to tr, 40f to accent.copy(alpha = 0.55f), 80f to Color(0xFF78DCFF).copy(alpha = 0.5f),
+                    130f to Color(0xFFFF78DC).copy(alpha = 0.45f), 180f to tr,
+                    230f to Color(0xFFB48CFF).copy(alpha = 0.5f), 280f to Color(0xFF50DCC8).copy(alpha = 0.45f), 360f to tr))
+                // ::after inset:6(相对 ring)=盘外12,环宽1~1.5,10s反转,opacity.7,from 180
+                conicArc(r0 + 12.dp.toPx() - 0.6.dp.toPx(), 1.25.dp.toPx(), -angle * 1.8f, 180f, 0.7f, listOf(
+                    0f to tr, 260f to tr, 300f to Color.White.copy(alpha = 0.55f), 340f to tr, 360f to tr))
+                // .cs-holo-scan inset:-4,3.6s ease-in-out 上下扫,色标照网页
+                val ph = ((angle / 360f * 18f / 3.6f) % 1f)
+                val tri = if (ph < 0.5f) ph * 2f else (1f - ph) * 2f
+                val ease = tri * tri * (3f - 2f * tri)
+                val scanR = r0 + 4.dp.toPx()
+                val bandY = c.y - scanR + ease * scanR * 2f
+                clipPath(androidx.compose.ui.graphics.Path().apply {
+                    addOval(androidx.compose.ui.geometry.Rect(c.x - scanR, c.y - scanR, c.x + scanR, c.y + scanR))
+                }) {
+                    drawRect(
+                        Brush.verticalGradient(
+                            0f to tr, 0.46f to Color(0xFF78DCFF).copy(alpha = 0.08f),
+                            0.5f to Color.White.copy(alpha = 0.14f), 0.54f to accent.copy(alpha = 0.10f), 1f to tr,
+                            startY = bandY - scanR * 1.1f, endY = bandY + scanR * 1.1f),
+                        topLeft = Offset(c.x - scanR, c.y - scanR),
+                        size = androidx.compose.ui.geometry.Size(scanR * 2, scanR * 2),
+                        alpha = 0.35f + 0.4f * ease)
                 }
             }
         }
