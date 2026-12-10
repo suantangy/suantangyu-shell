@@ -58,6 +58,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
@@ -520,42 +521,15 @@ private fun SeekVisual(
             }
         }
         "wave" -> {
-            // 波浪:照 myMusic WavySeekBar(Material3 LinearWavyProgressIndicator
-            // 默认值:波长40/波幅3/线宽4/波速每秒一个波长;本壳 material3 1.4
-            // 无此组件,手绘复刻)。播放起浪,暂停拉平
-            Canvas(Modifier.fillMaxWidth().height(32.dp)) {
-                val w = size.width; val mid = size.height / 2f
-                val sw = 4.dp.toPx()
-                val playedW = frac * w
-                // myMusic 结构:波浪—空—灰线—空—圆点,两段空隔各 4dp;
-                // 圆点随剩余灰线缩短慢慢变小,最后消失
-                val gap = 4.dp.toPx()
-                val stopR = 2.dp.toPx()
-                val trackStart = playedW + gap
-                val trackEnd = w - stopR * 2f - gap
-                if (trackEnd > trackStart) {
-                    drawLine(fg.copy(alpha = 0.22f), Offset(trackStart, mid), Offset(trackEnd, mid), strokeWidth = sw, cap = StrokeCap.Round)
-                }
-                val remain = (w - playedW).coerceAtLeast(0f)
-                val dotR = stopR * (remain / 16.dp.toPx()).coerceIn(0f, 1f)
-                if (dotR > 0.2f) {
-                    drawCircle(npAccent, radius = dotR, center = Offset(w - stopR, mid))
-                }
-                if (frac > 0.0008f) {
-                    val ampPx = 3.dp.toPx() * (amp / 2.4f).coerceIn(0f, 1f)
-                    val wavelength = 40.dp.toPx()
-                    val steps = maxOf(2, (playedW / 2.dp.toPx()).toInt())
-                    val path = Path()
-                    for (i in 0..steps) {
-                        val x = playedW * i / steps
-                        // 波头波尾收尖:两头一个波长内波幅渐小(贪吃蛇感)
-                        val envRaw = minOf(x / wavelength, (playedW - x) / wavelength, 1f).coerceIn(0f, 1f)
-                        val env = envRaw * envRaw * (3f - 2f * envRaw)
-                        val y = mid + sin(x / wavelength * 2f * Math.PI.toFloat() - heartTime * 2f * Math.PI.toFloat()) * ampPx * env
-                        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                    }
-                    drawPath(path, npAccent, style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                }
+            // 波浪:material3 1.5 官方组件(同 myMusic),播放起浪暂停拉平
+            Box(Modifier.fillMaxWidth().height(32.dp), contentAlignment = Alignment.Center) {
+                LinearWavyProgressIndicator(
+                    progress = { frac },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = npAccent,
+                    trackColor = fg.copy(alpha = 0.22f),
+                    amplitude = { (amp / 2.4f).coerceIn(0f, 1f) }
+                )
             }
         }
         else -> {

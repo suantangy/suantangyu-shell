@@ -90,7 +90,7 @@ dependencies {
     // material3 1.3.0 混着跑（CI 524 的解析结果）；BOM 一步对齐到
     // 1.12.1 / material3 1.4.0，本地 kcheck 已按这套版本验过 EXIT 0。
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))
-    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material3:material3:1.5.0") // 正式版(2026-11-18),波浪组件
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.foundation:foundation")
