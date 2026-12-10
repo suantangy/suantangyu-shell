@@ -527,12 +527,20 @@ private fun SeekVisual(
                 val w = size.width; val mid = size.height / 2f
                 val sw = 4.dp.toPx()
                 val playedW = frac * w
-                // 未播直轨(与已播段留 4dp 间隔,末端小圆点)
-                val trackStart = (playedW + 4.dp.toPx()).coerceAtMost(w)
-                if (trackStart < w) {
-                    drawLine(fg.copy(alpha = 0.22f), Offset(trackStart, mid), Offset(w, mid), strokeWidth = sw, cap = StrokeCap.Round)
+                // myMusic 结构:波浪—空—灰线—空—圆点,两段空隔各 4dp;
+                // 圆点随剩余灰线缩短慢慢变小,最后消失
+                val gap = 4.dp.toPx()
+                val stopR = 2.dp.toPx()
+                val trackStart = playedW + gap
+                val trackEnd = w - stopR * 2f - gap
+                if (trackEnd > trackStart) {
+                    drawLine(fg.copy(alpha = 0.22f), Offset(trackStart, mid), Offset(trackEnd, mid), strokeWidth = sw, cap = StrokeCap.Round)
                 }
-                drawCircle(npAccent, radius = 2.dp.toPx(), center = Offset(w - 2.dp.toPx(), mid))
+                val remain = (w - playedW).coerceAtLeast(0f)
+                val dotR = stopR * (remain / 16.dp.toPx()).coerceIn(0f, 1f)
+                if (dotR > 0.2f) {
+                    drawCircle(npAccent, radius = dotR, center = Offset(w - stopR, mid))
+                }
                 if (frac > 0.0008f) {
                     val ampPx = 3.dp.toPx() * (amp / 2.4f).coerceIn(0f, 1f)
                     val wavelength = 40.dp.toPx()
@@ -540,7 +548,10 @@ private fun SeekVisual(
                     val path = Path()
                     for (i in 0..steps) {
                         val x = playedW * i / steps
-                        val y = mid + sin(x / wavelength * 2f * Math.PI.toFloat() - heartTime * 2f * Math.PI.toFloat()) * ampPx
+                        // 波头波尾收尖:两头一个波长内波幅渐小(贪吃蛇感)
+                        val envRaw = minOf(x / wavelength, (playedW - x) / wavelength, 1f).coerceIn(0f, 1f)
+                        val env = envRaw * envRaw * (3f - 2f * envRaw)
+                        val y = mid + sin(x / wavelength * 2f * Math.PI.toFloat() - heartTime * 2f * Math.PI.toFloat()) * ampPx * env
                         if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
                     }
                     drawPath(path, npAccent, style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
