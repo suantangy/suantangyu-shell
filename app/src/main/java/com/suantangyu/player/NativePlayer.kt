@@ -434,39 +434,62 @@ private fun PlayerLyricLine(
 }
 
 // 网页版 #npWave 的 42 根预设高度(heart 样式),逐值照搬
-private val WAVE_H = intArrayOf(
-    44, 99, 70, 47, 11, 20, 39, 75, 18, 32, 70, 30, 99, 95, 44, 100, 28, 32,
-    65, 66, 73, 48, 77, 82, 19, 67, 66, 67, 29, 44, 97, 67, 28, 19, 58, 72,
-    15, 76, 43, 19, 33, 40
+// 网页 npWave 48 根:高度% / 左间距 / 是否 gap(小点)
+private val WAVE_BARS = arrayOf(
+    intArrayOf(44,6,0), intArrayOf(99,4,0), intArrayOf(70,4,0), intArrayOf(47,2,0),
+    intArrayOf(11,4,0), intArrayOf(20,4,0), intArrayOf(39,3,0), intArrayOf(75,5,0),
+    intArrayOf(18,3,0), intArrayOf(32,6,0), intArrayOf(70,3,0), intArrayOf(6,9,1),
+    intArrayOf(30,4,0), intArrayOf(99,4,0), intArrayOf(95,5,0), intArrayOf(44,3,0),
+    intArrayOf(100,4,0), intArrayOf(28,5,0), intArrayOf(32,8,0), intArrayOf(6,12,1),
+    intArrayOf(65,4,0), intArrayOf(6,7,1), intArrayOf(66,6,0), intArrayOf(73,3,0),
+    intArrayOf(48,5,0), intArrayOf(77,4,0), intArrayOf(82,2,0), intArrayOf(19,4,0),
+    intArrayOf(67,3,0), intArrayOf(66,5,0), intArrayOf(67,8,0), intArrayOf(29,8,0),
+    intArrayOf(6,11,1), intArrayOf(44,3,0), intArrayOf(97,2,0), intArrayOf(67,3,0),
+    intArrayOf(6,10,1), intArrayOf(28,2,0), intArrayOf(19,5,0), intArrayOf(58,3,0),
+    intArrayOf(6,4,1), intArrayOf(72,3,0), intArrayOf(15,6,0), intArrayOf(76,8,0),
+    intArrayOf(43,5,0), intArrayOf(19,6,0), intArrayOf(33,3,0), intArrayOf(40,8,0)
 )
 
 @Composable
 private fun SeekVisual(
-    style: String, frac: Float, phase: Float, amp: Float,
+    style: String, frac: Float, phase: Float, amp: Float, heartTime: Float = 0f,
     darkUi: Boolean, npAccent: Color, fg: Color
 ) {
     when (style) {
         "heart" -> {
-            val onN = (frac * WAVE_H.size).roundToInt().coerceIn(0, WAVE_H.size)
+            val onN = (frac * WAVE_BARS.size).roundToInt().coerceIn(0, WAVE_BARS.size)
             Row(
-                Modifier.fillMaxWidth().height(44.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                WAVE_H.forEachIndexed { i, h ->
+                WAVE_BARS.forEachIndexed { i, bar ->
+                    val h = bar[0]; val gapBar = bar[2] == 1
                     val played = i < onN
-                    val hp = if (played) h.coerceIn(16, 100) / 100f
+                    val hp = if (gapBar) 0.06f
+                    else if (played) h.coerceIn(16, 100) / 100f
                     else (h * 0.28f).coerceIn(8f, 26f) / 100f
-                    val pulse = if (amp > 0.05f) {
-                        1f + 0.13f * sin(phase * 2f + i * 0.55f) * (amp / 2.4f)
+                    val pulse = if (amp > 0.05f && !gapBar) {
+                        // 照网页 npHeartBeat:0.78-0.92s 五档错相,scaleY 0.5-1.35
+                        val durs = floatArrayOf(0.78f, 0.85f, 0.92f, 0.8f, 0.88f)
+                        val delays = floatArrayOf(0f, 0.12f, 0.28f, 0.4f, 0.55f)
+                        val k = i % 5
+                        val u = ((heartTime + delays[k]) % durs[k]) / durs[k]
+                        val keys = arrayOf(0f to 0.55f, 0.15f to 1.15f, 0.3f to 0.5f, 0.45f to 1.35f, 0.6f to 0.6f, 1f to 0.55f)
+                        var v = 0.55f
+                        for (j in 0 until keys.size - 1) {
+                            val (x0, y0) = keys[j]; val (x1, y1) = keys[j + 1]
+                            if (u in x0..x1) { v = y0 + (y1 - y0) * (u - x0) / (x1 - x0); break }
+                        }
+                        1f + (v - 1f) * (amp / 2.4f)
                     } else 1f
                     Box(
-                        Modifier.width(2.5.dp)
+                        Modifier.padding(start = bar[1].dp).width(if (gapBar) 1.5.dp else 2.5.dp)
                             .fillMaxHeight((hp * pulse).coerceIn(0.05f, 1f))
                             .clip(RoundedCornerShape(999.dp))
                             .background(
-                                if (played) npAccent
-                                else fg.copy(alpha = if (darkUi) 0.30f else 0.42f)
+                                if (gapBar) fg.copy(alpha = if (played) 0.20f else 0.12f)
+                                else if (played) npAccent
+                                else fg.copy(alpha = (if (darkUi) 0.30f else 0.42f) * 0.55f)
                             )
                     )
                 }
@@ -1115,6 +1138,7 @@ fun NativePlayerRoot(
     // 相位 2π/4.5s 推进;暂停收成直线后停帧
     var orbitPhase by remember { mutableStateOf(0f) }
     var orbitAmp by remember { mutableStateOf(0f) }
+    var heartTime by remember { mutableStateOf(0f) }
     LaunchedEffect(st.playing, st.seekStyle) {
         val animated = st.seekStyle == "orbit" || st.seekStyle == "heart"
         var last = 0L
@@ -1132,6 +1156,7 @@ fun NativePlayerRoot(
                     orbitAmp + diff * minOf(1f, dt * 6.5f)
                 } else target
                 if (orbitAmp > 0.05f) {
+                    heartTime += dt
                     orbitPhase += dt * (2f * Math.PI.toFloat() / 4.5f)
                     if (orbitPhase > 2f * Math.PI.toFloat()) {
                         orbitPhase -= 2f * Math.PI.toFloat()
@@ -1776,7 +1801,7 @@ fun NativePlayerRoot(
                 contentAlignment = Alignment.Center
             ) {
                 SeekVisual(
-                    st.seekStyle, seekFrac, orbitPhase, orbitAmp,
+                    st.seekStyle, seekFrac, orbitPhase, orbitAmp, heartTime,
                     darkUi, st.npAccent, wht
                 )
             }
