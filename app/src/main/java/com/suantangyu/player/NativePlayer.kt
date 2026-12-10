@@ -451,6 +451,142 @@ private val WAVE_BARS = arrayOf(
     intArrayOf(43,5,0), intArrayOf(19,6,0), intArrayOf(33,3,0), intArrayOf(40,8,0)
 )
 
+// 封面六款(照网页 .cs-stage CSS 数值):orig/vinyl/polaroid/sleeve/halo/holo
+@Composable
+private fun CoverArt(style: String, bmp: Bitmap?, title: String, playing: Boolean, accent: Color, artSize: androidx.compose.ui.unit.Dp) {
+    var angle by remember { mutableStateOf(0f) }
+    LaunchedEffect(playing, style) {
+        if (!playing) return@LaunchedEffect
+        var last = 0L
+        while (true) {
+            withFrameMillis { ts ->
+                if (last == 0L) last = ts
+                val dt = ((ts - last) / 1000f).coerceIn(0f, 0.05f); last = ts
+                val period = if (style == "holo") 18f else 16f
+                angle = (angle + dt * 360f / period) % 360f
+            }
+        }
+    }
+    @Composable
+    fun Art(mod: Modifier, corner: androidx.compose.ui.unit.Dp = 16.dp) {
+        Box(mod.clip(RoundedCornerShape(corner)).background(Color(0xFF2A2A2E))) {
+            if (bmp != null) Image(bmp.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+    }
+    @Composable
+    fun Grooves(mod: Modifier) {
+        Canvas(mod) {
+            val r = size.minDimension / 2f
+            drawCircle(
+                Brush.radialGradient(
+                    0f to Color.Transparent, 0.32f to Color.Transparent,
+                    0.335f to Color(0xFF09090B).copy(alpha = 0.985f), 1f to Color(0xFF09090B).copy(alpha = 0.985f),
+                    center = center, radius = r
+                ), radius = r, center = center
+            )
+            var rr = r * 0.36f
+            while (rr < r) {
+                drawCircle(Color.White.copy(alpha = 0.07f), radius = rr, center = center, style = Stroke(width = 1.dp.toPx()))
+                rr += 4.dp.toPx()
+            }
+            drawCircle(
+                Brush.radialGradient(
+                    0f to Color.White.copy(alpha = 0.16f), 0.42f to Color.Transparent,
+                    center = Offset(size.width * 0.32f, size.height * 0.28f), radius = r
+                ), radius = r, center = center
+            )
+        }
+    }
+    when (style) {
+        "vinyl" -> Box(Modifier.size(artSize).graphicsLayer { rotationZ = angle }) {
+            Art(Modifier.fillMaxSize(), artSize / 2)
+            Grooves(Modifier.fillMaxSize().clip(CircleShape))
+            Box(
+                Modifier.size(26.dp).align(Alignment.Center).clip(CircleShape)
+                    .background(Color(0xFFF5F5F7))
+                    .drawBehind {
+                        drawCircle(Color(0xFFD9D9DF), radius = size.minDimension / 2f - 2.5.dp.toPx(), style = Stroke(width = 5.dp.toPx()))
+                    }
+            )
+        }
+        "polaroid" -> Box(
+            Modifier.width(artSize).height(artSize * 4.72f / 4f)
+                .graphicsLayer { rotationZ = -2.4f }
+                .clip(RoundedCornerShape(6.dp)).background(Color(0xFFFDFDFA))
+                .padding(start = 13.dp, end = 13.dp, top = 13.dp, bottom = 48.dp)
+        ) {
+            Art(Modifier.fillMaxSize(), 2.dp)
+            Text(
+                title, color = Color(0xFF3A3A3C), fontSize = 15.sp, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                modifier = Modifier.align(Alignment.BottomCenter).offset(y = 37.dp).padding(horizontal = 20.dp)
+            )
+        }
+        "sleeve" -> {
+            val slide by animateFloatAsState(if (playing) 1f else 0f, tween(600), label = "sleeve")
+            Box(Modifier.size(artSize)) {
+                Box(
+                    Modifier.size(artSize * 0.72f)
+                        .offset(x = artSize * (0.14f + 0.22f * slide), y = artSize * (0.14f - 0.01f * slide))
+                        .clip(CircleShape).background(Color(0xFF101012))
+                ) { Grooves(Modifier.fillMaxSize()) }
+                Art(
+                    Modifier.size(artSize * 0.82f)
+                        .offset(x = artSize * 0.09f * (1f - slide), y = artSize * 0.09f),
+                    16.dp
+                )
+            }
+        }
+        "halo" -> Box(Modifier.size(artSize)) {
+            Box(Modifier.fillMaxSize().graphicsLayer { rotationZ = angle }) {
+                Art(Modifier.fillMaxSize(), artSize / 2)
+            }
+            Canvas(Modifier.fillMaxSize()) {
+                val c = center; val r0 = size.minDimension / 2f
+                drawArc(accent.copy(alpha = 0.88f), startAngle = angle * 4f + 250f, sweepAngle = 110f, useCenter = false,
+                    topLeft = Offset(c.x - r0 - 17.dp.toPx(), c.y - r0 - 17.dp.toPx()),
+                    size = androidx.compose.ui.geometry.Size((r0 + 17.dp.toPx()) * 2, (r0 + 17.dp.toPx()) * 2),
+                    style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
+                drawArc(accent.copy(alpha = 0.4f), startAngle = -angle * 2f + 180f + 290f, sweepAngle = 70f, useCenter = false,
+                    topLeft = Offset(c.x - r0 - 28.dp.toPx(), c.y - r0 - 28.dp.toPx()),
+                    size = androidx.compose.ui.geometry.Size((r0 + 28.dp.toPx()) * 2, (r0 + 28.dp.toPx()) * 2),
+                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
+            }
+        }
+        "holo" -> Box(
+            Modifier.size(artSize).clip(CircleShape)
+                .background(Brush.radialGradient(listOf(Color(0xFF14141C), Color(0xFF0A0A10))))
+        ) {
+            Box(
+                Modifier.size(artSize * 0.86f).align(Alignment.Center)
+                    .graphicsLayer { rotationZ = angle }
+            ) { Art(Modifier.fillMaxSize(), artSize / 2) }
+            Canvas(Modifier.fillMaxSize()) {
+                val c = center; val r0 = size.minDimension / 2f
+                val cols = listOf(accent, Color(0xFF78DCFF), Color(0xFFFF78DC), Color(0xFFB48CFF), Color(0xFF50DCC8))
+                cols.forEachIndexed { i, col ->
+                    drawArc(col.copy(alpha = 0.55f), startAngle = angle * (18f / 6f) + i * 72f, sweepAngle = 55f, useCenter = false,
+                        topLeft = Offset(c.x - r0 - 18.dp.toPx(), c.y - r0 - 18.dp.toPx()),
+                        size = androidx.compose.ui.geometry.Size((r0 + 18.dp.toPx()) * 2, (r0 + 18.dp.toPx()) * 2),
+                        style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
+                }
+            }
+        }
+        else -> Box(Modifier.size(artSize)) {
+            Box(
+                Modifier.fillMaxSize().drawBehind {
+                    val paint = android.graphics.Paint().apply {
+                        color = android.graphics.Color.argb(54, 0, 0, 0)
+                        maskFilter = android.graphics.BlurMaskFilter(24.dp.toPx(), android.graphics.BlurMaskFilter.Blur.NORMAL)
+                    }
+                    drawContext.canvas.nativeCanvas.drawRoundRect(0f, 6.dp.toPx(), size.width, size.height + 6.dp.toPx(), 16.dp.toPx(), 16.dp.toPx(), paint)
+                }
+            )
+            Art(Modifier.fillMaxSize(), 16.dp)
+        }
+    }
+}
+
 @Composable
 private fun SeekVisual(
     style: String, frac: Float, phase: Float, amp: Float, heartTime: Float = 0f,
@@ -1245,6 +1381,14 @@ fun NativePlayerRoot(
     }
     val qualityHazeState = remember { HazeState() }
     var morePopOpen by remember { mutableStateOf(false) }
+    var coverPopOpen by remember { mutableStateOf(false) }
+    var coverStyle by remember {
+        mutableStateOf(
+            (NativeStorage.get("aq_cover_style") ?: "orig").let {
+                if (it in listOf("orig","vinyl","polaroid","sleeve","halo","holo")) it else "orig"
+            }
+        )
+    }
     val toolScrollState = rememberScrollState()
     val toolCellPx = with(density) {
         ((conf.screenWidthDp.dp - 54.dp) / 5.28f).toPx()
@@ -1345,7 +1489,7 @@ fun NativePlayerRoot(
     ) {
       Box(
         Modifier.fillMaxSize().then(
-            if ((qualityPopOpen || morePopOpen) && AqHazeEnabled) {
+            if ((qualityPopOpen || morePopOpen || coverPopOpen) && AqHazeEnabled) {
                 Modifier.hazeSource(qualityHazeState)
             } else Modifier
         )
@@ -1526,42 +1670,7 @@ fun NativePlayerRoot(
                 contentAlignment = Alignment.Center
             ) {
                 val bmp = CoverBitmap(shownCover)
-                Box(Modifier.size(artSize)) {
-                    // 手绘柔影代替系统 elevation 阴影(3.84.23):系统阴影
-                    // 在整页淡入的离屏层里渲染更深、淡完层一撤就变浅,
-                    // 开页约 0.36s 时封面下方那块阴影一步跳变(cheng 指
-                    // 认「封面下面歌词上面那块」;逐帧实测:跳变只落在
-                    // 封面正下方的阴影 footprint 内、左右纯背景纹丝不
-                    // 动)。BlurMaskFilter 是普通绘制,层内外一个样
-                    Box(
-                        Modifier.fillMaxSize().drawBehind {
-                            val paint = android.graphics.Paint().apply {
-                                color = android.graphics.Color.argb(54, 0, 0, 0)
-                                maskFilter = android.graphics.BlurMaskFilter(
-                                    24.dp.toPx(),
-                                    android.graphics.BlurMaskFilter.Blur.NORMAL
-                                )
-                            }
-                            val dy = 6.dp.toPx()
-                            val r = 16.dp.toPx()
-                            drawContext.canvas.nativeCanvas.drawRoundRect(
-                                0f, dy, size.width, size.height + dy, r, r, paint
-                            )
-                        }
-                    )
-                    Box(
-                        Modifier.fillMaxSize()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Color(0xFF2A2A2E))
-                    ) {
-                        if (bmp != null) {
-                            Image(
-                                bmp.asImageBitmap(), null,
-                                Modifier.fillMaxSize(), contentScale = ContentScale.Crop
-                            )
-                        }
-                    }
-                }
+                CoverArt(coverStyle, bmp, st.title, st.playing, accent, artSize)
             }
             Spacer(Modifier.height(4.dp))
             // 歌词(整行;点行 seek;自动跟当前行,手动滚动后 3 秒内不抢)
@@ -1930,7 +2039,7 @@ fun NativePlayerRoot(
                                 "roam" -> { label = "漫游"; on = false; action = { onTool("roam") } }
                                 "danmaku" -> { label = "弹幕"; on = st.dmOn; action = { onTool("danmaku") } }
                                 "eq" -> { label = "音效"; on = false; action = { onTool("eq") } }
-                                "cover" -> { label = "封面"; on = false; action = { onTool("cover") } }
+                                "cover" -> { label = "封面"; on = coverStyle != "orig"; action = { coverPopOpen = true } }
                                 "ktv" -> { label = "跟唱"; on = st.ktvOn; action = { onTool("ktv") } }
                                 else -> {
                                     label = "切源"; on = false
@@ -2373,6 +2482,91 @@ fun NativePlayerRoot(
                                 lineHeight = with(density) { 17.4.dp.toSp() },
                                 fontWeight = FontWeight(600), maxLines = 1
                             )
+                        }
+                    }
+                }
+              }
+            }
+        }
+        // 封面弹层(照网页 openCoverPop:180宽、标题「封面」、六项、
+        // 点选不关卡逐项看变化,定位封面按钮上方)
+        if (coverPopOpen) {
+            Box(
+                Modifier.fillMaxSize().clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { coverPopOpen = false }
+            )
+            val cIdx = toolOrder.indexOf("cover").coerceAtLeast(0)
+            val cAnchorPx = toolBarLeftPx + with(density) { 6.dp.toPx() } +
+                cIdx * toolCellPx - toolScrollState.value + toolCellPx / 2f
+            val cPopWPx = with(density) { 180.dp.toPx() }
+            val cScreenWPx = with(density) { conf.screenWidthDp.dp.toPx() }
+            val cLeftPx = (cAnchorPx - cPopWPx / 2f).coerceIn(
+                with(density) { 24.dp.toPx() },
+                (cScreenWPx - cPopWPx - with(density) { 24.dp.toPx() })
+                    .coerceAtLeast(with(density) { 24.dp.toPx() })
+            )
+            val cFg = if (darkUi) Color(0xFF1C1C1E) else Color.White
+            Column(
+                Modifier.align(Alignment.BottomStart)
+                    .offset(
+                        x = with(density) { cLeftPx.toDp() },
+                        y = -(18.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 65.dp)
+                    )
+                    .width(180.dp).clip(RoundedCornerShape(14.dp))
+            ) {
+              Box {
+                if (AqHazeEnabled) {
+                    Box(
+                        Modifier.matchParentSize().hazeBlur(
+                            HazeInput.Sources(qualityHazeState),
+                            style = HazeBlurStyle {
+                                blurRadius(40.dp)
+                                backgroundColor(Color(0xFFEDEDEF))
+                                noiseFactor(0f)
+                                colorEffects(listOf(HazeColorEffect.colorFilter(
+                                    ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(2.0f) })
+                                )))
+                            },
+                            expandLayerBounds = false
+                        )
+                    )
+                }
+                Box(Modifier.matchParentSize().background(
+                    if (darkUi) Color.White.copy(alpha = 0.72f) else Color(0xFF2C2C2E).copy(alpha = 0.78f)
+                ))
+                Column(Modifier.padding(6.dp)) {
+                    Text(
+                        "封面", color = cFg.copy(alpha = 0.45f), fontSize = 12.sp,
+                        fontWeight = FontWeight(600),
+                        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 4.dp)
+                    )
+                    val cOpts = listOf(
+                        "orig" to "原封面", "vinyl" to "黑胶唱片", "polaroid" to "拍立得",
+                        "sleeve" to "唱片封套", "halo" to "光环", "holo" to "全息"
+                    )
+                    cOpts.forEach { (key, name) ->
+                        val on = coverStyle == key
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                .background(if (on) accent.copy(alpha = 0.10f) else Color.Transparent)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    coverStyle = key
+                                    NativeStorage.set("aq_cover_style", key)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                name, color = if (on) accent else cFg, fontSize = 14.sp,
+                                fontWeight = if (on) FontWeight(600) else FontWeight.Normal,
+                                maxLines = 1, modifier = Modifier.weight(1f)
+                            )
+                            if (on) Text("✓", color = accent, fontSize = 14.sp)
                         }
                     }
                 }
