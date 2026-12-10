@@ -458,8 +458,10 @@ private fun SeekVisual(
     when (style) {
         "heart" -> {
             val onN = (frac * WAVE_BARS.size).roundToInt().coerceIn(0, WAVE_BARS.size)
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val marginScale = ((maxWidth - 114.dp) / 233.dp).coerceAtLeast(0f)
             Row(
-                Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 2.dp),
+                Modifier.fillMaxWidth().height(36.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 WAVE_BARS.forEachIndexed { i, bar ->
@@ -483,7 +485,7 @@ private fun SeekVisual(
                         1f + (v - 1f) * (amp / 2.4f)
                     } else 1f
                     Box(
-                        Modifier.padding(start = bar[1].dp).width(if (gapBar) 1.5.dp else 2.5.dp)
+                        Modifier.padding(start = if (i == 0) 0.dp else bar[1].dp * marginScale).width(if (gapBar) 1.5.dp else 2.5.dp)
                             .fillMaxHeight((hp * pulse).coerceIn(0.05f, 1f))
                             .clip(RoundedCornerShape(999.dp))
                             .background(
@@ -493,6 +495,7 @@ private fun SeekVisual(
                             )
                     )
                 }
+            }
             }
         }
         "bar" -> {
