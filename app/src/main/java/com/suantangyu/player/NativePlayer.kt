@@ -1362,7 +1362,7 @@ fun NativePlayerRoot(
                 val target = if (st.playing && animated) 2.4f else 0f
                 val diff = target - orbitAmp
                 orbitAmp = if (kotlin.math.abs(diff) > 0.01f) {
-                    orbitAmp + diff * minOf(1f, dt * 6.5f)
+                    orbitAmp + diff * minOf(1f, dt * 20f)
                 } else target
                 if (orbitAmp > 0.05f) {
                     heartTime += dt
