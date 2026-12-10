@@ -543,16 +543,25 @@ private fun CoverArt(style: String, bmp: Bitmap?, title: String, playing: Boolea
             }
             Canvas(Modifier.fillMaxSize()) {
                 val c = center; val r0 = size.minDimension / 2f
-                // 照网页 conic-gradient:弧两头渐隐、最亮处带白,不是整段实色
-                fun gradArc(radius: Float, base: Float, sweep: Float, width: Float, maxA: Float) {
-                    val steps = 90
+                // 逐点照网页 .cs-halo-ring::before/::after 的 conic-gradient 色标
+                // 网页 conic 0deg 在正上方顺时针;Compose drawArc 0deg 在正右,故 -90
+                fun conicArc(radius: Float, width: Float, rot: Float, fromDeg: Float, opacity: Float,
+                             stops: List<Pair<Float, Color>>) {
+                    val steps = 180
                     for (i in 0 until steps) {
-                        val t = i / steps.toFloat()
-                        val a = kotlin.math.sin(t * Math.PI.toFloat())
-                        val col = if (t > 0.72f && t < 0.86f) Color.White else accent
+                        val deg = i * 360f / steps
+                        var col = stops.last().second
+                        for (j in 0 until stops.size - 1) {
+                            val (d0, c0) = stops[j]; val (d1, c1) = stops[j + 1]
+                            if (deg >= d0 && deg <= d1) {
+                                val t = if (d1 > d0) (deg - d0) / (d1 - d0) else 0f
+                                col = androidx.compose.ui.graphics.lerp(c0, c1, t); break
+                            }
+                        }
+                        if (col.alpha <= 0.001f) continue
                         drawArc(
-                            col.copy(alpha = maxA * a * a),
-                            startAngle = base + sweep * t, sweepAngle = sweep / steps + 0.6f,
+                            col.copy(alpha = col.alpha * opacity),
+                            startAngle = fromDeg + deg + rot - 90f, sweepAngle = 360f / steps + 0.5f,
                             useCenter = false,
                             topLeft = Offset(c.x - radius, c.y - radius),
                             size = androidx.compose.ui.geometry.Size(radius * 2, radius * 2),
@@ -560,9 +569,15 @@ private fun CoverArt(style: String, bmp: Bitmap?, title: String, playing: Boolea
                         )
                     }
                 }
-                // 内圈:盘外17、3宽、4s一圈;外圈:盘外28、2宽、8s反转、淡
-                gradArc(r0 + 17.dp.toPx(), angle * 4f + 250f, 110f, 3.dp.toPx(), 0.88f)
-                gradArc(r0 + 28.dp.toPx(), -angle * 2f + 180f + 290f, 70f, 2.dp.toPx(), 0.18f)
+                val tr = Color.Transparent
+                // ::before inset:-5(相对 ring 的 -12)=盘外17,环宽2.5~3,4s,opacity.88
+                conicArc(r0 + 17.dp.toPx() - 1.4.dp.toPx(), 2.75.dp.toPx(), angle * 4f, 0f, 0.88f, listOf(
+                    0f to tr, 250f to tr, 270f to accent.copy(alpha = 0.20f), 305f to accent,
+                    328f to Color.White.copy(alpha = 0.7f), 348f to accent, 360f to tr))
+                // ::after inset:-16=盘外28,环宽1.5~2,8s反转,opacity.4,from 180deg
+                conicArc(r0 + 28.dp.toPx() - 0.9.dp.toPx(), 1.75.dp.toPx(), -angle * 2f, 180f, 0.4f, listOf(
+                    0f to tr, 290f to tr, 310f to accent.copy(alpha = 0.28f),
+                    330f to accent.copy(alpha = 0.45f), 360f to tr))
             }
         }
         "holo" -> Box(
