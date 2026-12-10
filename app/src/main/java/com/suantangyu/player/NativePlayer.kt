@@ -543,14 +543,26 @@ private fun CoverArt(style: String, bmp: Bitmap?, title: String, playing: Boolea
             }
             Canvas(Modifier.fillMaxSize()) {
                 val c = center; val r0 = size.minDimension / 2f
-                drawArc(accent.copy(alpha = 0.88f), startAngle = angle * 4f + 250f, sweepAngle = 110f, useCenter = false,
-                    topLeft = Offset(c.x - r0 - 17.dp.toPx(), c.y - r0 - 17.dp.toPx()),
-                    size = androidx.compose.ui.geometry.Size((r0 + 17.dp.toPx()) * 2, (r0 + 17.dp.toPx()) * 2),
-                    style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
-                drawArc(accent.copy(alpha = 0.4f), startAngle = -angle * 2f + 180f + 290f, sweepAngle = 70f, useCenter = false,
-                    topLeft = Offset(c.x - r0 - 28.dp.toPx(), c.y - r0 - 28.dp.toPx()),
-                    size = androidx.compose.ui.geometry.Size((r0 + 28.dp.toPx()) * 2, (r0 + 28.dp.toPx()) * 2),
-                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
+                // 照网页 conic-gradient:弧两头渐隐、最亮处带白,不是整段实色
+                fun gradArc(radius: Float, base: Float, sweep: Float, width: Float, maxA: Float) {
+                    val steps = 90
+                    for (i in 0 until steps) {
+                        val t = i / steps.toFloat()
+                        val a = kotlin.math.sin(t * Math.PI.toFloat())
+                        val col = if (t > 0.72f && t < 0.86f) Color.White else accent
+                        drawArc(
+                            col.copy(alpha = maxA * a * a),
+                            startAngle = base + sweep * t, sweepAngle = sweep / steps + 0.6f,
+                            useCenter = false,
+                            topLeft = Offset(c.x - radius, c.y - radius),
+                            size = androidx.compose.ui.geometry.Size(radius * 2, radius * 2),
+                            style = Stroke(width = width, cap = StrokeCap.Butt)
+                        )
+                    }
+                }
+                // 内圈:盘外17、3宽、4s一圈;外圈:盘外28、2宽、8s反转、淡
+                gradArc(r0 + 17.dp.toPx(), angle * 4f + 250f, 110f, 3.dp.toPx(), 0.88f)
+                gradArc(r0 + 28.dp.toPx(), -angle * 2f + 180f + 290f, 70f, 2.dp.toPx(), 0.18f)
             }
         }
         "holo" -> Box(
