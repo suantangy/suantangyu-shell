@@ -485,12 +485,12 @@ private fun SeekVisual(
                     Modifier.fillMaxWidth(frac).height(1.6.dp)
                         .clip(RoundedCornerShape(2.dp)).background(npAccent)
                 )
-                Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) { Box(Modifier.fillMaxWidth(frac), contentAlignment = Alignment.CenterEnd) {
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
                     Box(
-                        Modifier.offset { IntOffset(4.dp.roundToPx(), 0) }
+                        Modifier.offset(x = (maxWidth - 8.dp) * frac)
                             .size(8.dp).clip(CircleShape).background(npAccent)
                     )
-                } }
+                }
             }
         }
         "glow" -> {
