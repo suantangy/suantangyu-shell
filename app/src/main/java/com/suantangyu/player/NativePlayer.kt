@@ -547,7 +547,7 @@ private fun CoverArt(style: String, bmp: Bitmap?, title: String, playing: Boolea
                 // 网页 conic 0deg 在正上方顺时针;Compose drawArc 0deg 在正右,故 -90
                 fun conicArc(radius: Float, width: Float, rot: Float, fromDeg: Float, opacity: Float,
                              stops: List<Pair<Float, Color>>) {
-                    val steps = 180
+                    val steps = 720
                     for (i in 0 until steps) {
                         val deg = i * 360f / steps
                         var col = stops.last().second
