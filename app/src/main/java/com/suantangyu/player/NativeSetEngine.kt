@@ -104,8 +104,8 @@ object NativeSetEngine {
             listOf("liuli" to "琉璃光", "netease" to "网易风", "heijiao" to "黑胶盘")),
         SegDef("segNpStyle", "播放页样式", "经典卡片 / 沉浸海报（取色融合）",
             listOf("classic" to "经典", "immersive" to "沉浸")),
-        SegDef("segNpSeek", "进度条样式", "普通 / 心率 / 星轨 / 光轨",
-            listOf("bar" to "普通", "heart" to "心率", "orbit" to "星轨", "glow" to "光轨")),
+        SegDef("segNpSeek", "进度条样式", "普通 / 心率 / 星轨 / 波浪",
+            listOf("bar" to "普通", "heart" to "心率", "orbit" to "星轨", "wave" to "波浪")),
         SegDef("segLikeFx", "红心动效", "点亮喜欢时播放的小动画",
             listOf("off" to "普通", "fish" to "金鱼", "duck" to "笨鸟", "blobs" to "彩团", "frog2" to "青蛙")),
         SegDef("segHomeFull", "首页全屏", "FongMi 融合模式：隐藏原生顶/底栏，用安全区避让（仅 edge/immersive）",
@@ -123,7 +123,7 @@ object NativeSetEngine {
                 "segThemeColor" -> NativeStorage.get("aq_theme_color") ?: "red"
                 "segDockStyle" -> NativeStorage.get("aq_dock_style") ?: "netease"
                 "segNpStyle" -> NativeStorage.get("aq_np_style") ?: "classic"
-                "segNpSeek" -> NativeStorage.get("aq_np_seek") ?: "orbit"
+                "segNpSeek" -> (NativeStorage.get("aq_np_seek") ?: "orbit").let { if (it == "glow") "wave" else it }
                 "segLikeFx" -> {
                     val fx = NativeStorage.get("aq_like_fx") ?: "fish"
                     if (fx in listOf("off", "fish", "duck", "blobs", "frog2")) fx else "fish"
@@ -709,10 +709,10 @@ object NativeSetEngine {
                 toast(if (s == "immersive") "播放页：沉浸模式" else "播放页：经典模式")
             }
             "segNpSeek" -> {
-                val s = if (v in listOf("bar", "heart", "orbit", "glow")) v else "orbit"
+                val s = if (v in listOf("bar", "heart", "orbit", "wave")) v else "orbit"
                 NativeStorage.set("aq_np_seek", s)
                 NativePlayerStore.seekStyle = s
-                val lab = mapOf("bar" to "普通", "heart" to "心率", "orbit" to "星轨", "glow" to "光轨")
+                val lab = mapOf("bar" to "普通", "heart" to "心率", "orbit" to "星轨", "wave" to "波浪")
                 toast("进度条：" + (lab[s] ?: s))
             }
             "segLikeFx" -> {

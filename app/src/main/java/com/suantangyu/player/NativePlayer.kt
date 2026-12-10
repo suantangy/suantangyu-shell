@@ -519,28 +519,31 @@ private fun SeekVisual(
                 }
             }
         }
-        "glow" -> {
-            Box(
-                Modifier.fillMaxWidth().height(44.dp),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                Box(
-                    Modifier.fillMaxWidth().height(4.dp)
-                        .clip(RoundedCornerShape(2.dp)).background(fg.copy(alpha = 0.18f))
-                )
-                Box(
-                    Modifier.fillMaxWidth(frac).height(10.dp)
-                        .clip(RoundedCornerShape(5.dp)).background(npAccent.copy(alpha = 0.30f))
-                )
-                Box(
-                    Modifier.fillMaxWidth(frac).height(4.dp)
-                        .clip(RoundedCornerShape(2.dp)).background(npAccent)
-                )
-                Box(Modifier.fillMaxWidth(frac), contentAlignment = Alignment.CenterEnd) {
-                    Box(
-                        Modifier.offset { IntOffset(5.dp.roundToPx(), 0) }
-                            .size(10.dp).clip(CircleShape).background(npAccent)
-                    )
+        "wave" -> {
+            // 波浪:照 myMusic WavySeekBar(Material3 LinearWavyProgressIndicator
+            // 默认值:波长40/波幅3/线宽4/波速每秒一个波长;本壳 material3 1.4
+            // 无此组件,手绘复刻)。播放起浪,暂停拉平
+            Canvas(Modifier.fillMaxWidth().height(32.dp)) {
+                val w = size.width; val mid = size.height / 2f
+                val sw = 4.dp.toPx()
+                val playedW = frac * w
+                // 未播直轨(与已播段留 4dp 间隔,末端小圆点)
+                val trackStart = (playedW + 4.dp.toPx()).coerceAtMost(w)
+                if (trackStart < w) {
+                    drawLine(fg.copy(alpha = 0.22f), Offset(trackStart, mid), Offset(w, mid), strokeWidth = sw, cap = StrokeCap.Round)
+                }
+                drawCircle(npAccent, radius = 2.dp.toPx(), center = Offset(w - 2.dp.toPx(), mid))
+                if (frac > 0.0008f) {
+                    val ampPx = 3.dp.toPx() * (amp / 2.4f).coerceIn(0f, 1f)
+                    val wavelength = 40.dp.toPx()
+                    val steps = maxOf(2, (playedW / 2.dp.toPx()).toInt())
+                    val path = Path()
+                    for (i in 0..steps) {
+                        val x = playedW * i / steps
+                        val y = mid + sin(x / wavelength * 2f * Math.PI.toFloat() - heartTime * 2f * Math.PI.toFloat()) * ampPx
+                        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    }
+                    drawPath(path, npAccent, style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
                 }
             }
         }
@@ -1143,7 +1146,7 @@ fun NativePlayerRoot(
     var orbitAmp by remember { mutableStateOf(0f) }
     var heartTime by remember { mutableStateOf(0f) }
     LaunchedEffect(st.playing, st.seekStyle) {
-        val animated = st.seekStyle == "orbit" || st.seekStyle == "heart"
+        val animated = st.seekStyle == "orbit" || st.seekStyle == "heart" || st.seekStyle == "wave"
         var last = 0L
         while (true) {
             var settled = false
@@ -1781,7 +1784,7 @@ fun NativePlayerRoot(
             val seekH = when (st.seekStyle) {
                 "orbit" -> 36.dp
                 "heart" -> 44.dp
-                "glow" -> 44.dp
+                "wave" -> 32.dp
                 else -> 28.dp
             }
             Spacer(Modifier.height(6.dp))

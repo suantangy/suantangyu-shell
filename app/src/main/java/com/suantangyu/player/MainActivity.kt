@@ -122,7 +122,7 @@ class MainActivity : AppCompatActivity() {
         // 的平台给 NativeHomeStore 播种，省得等主页推送校正
         try {
             NativeStorage.init(this)
-            NativePlayerStore.seekStyle = NativeStorage.get("aq_np_seek") ?: "orbit"
+            NativePlayerStore.seekStyle = (NativeStorage.get("aq_np_seek") ?: "orbit").let { if (it == "glow") "wave" else it }
             val savedPlat = NativeStorage.get("aq_plat")
             if (!savedPlat.isNullOrEmpty()) NativeHomeStore.plat = savedPlat
         } catch (_: Exception) {}
@@ -650,7 +650,7 @@ class MainActivity : AppCompatActivity() {
                         val sj = svc.currentSongJson()
                         NativePlayerStore.fav = sj != null &&
                             AqData.favKeys.contains(AqData.keyOf(sj))
-                        NativePlayerStore.seekStyle = NativeStorage.get("aq_np_seek") ?: "orbit"
+                        NativePlayerStore.seekStyle = (NativeStorage.get("aq_np_seek") ?: "orbit").let { if (it == "glow") "wave" else it }
                         NativePlayerStore.storyOn = NativeAi.storyOn()
                         val srcp = (sj?.optString("source") ?: "").lowercase()
                         NativePlayerStore.commentOn = srcp == "qq" || srcp == "tx" ||
