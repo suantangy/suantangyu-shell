@@ -537,12 +537,12 @@ private fun CoverArt(style: String, bmp: Bitmap?, title: String, playing: Boolea
                 )
             }
         }
-        // 光环:盘面缩小56,加上光圈总直径=artSize,不顶歌手文字
+        // 光环:盘面缩小20,加上光圈总直径=artSize+36(约332)
         "halo" -> Box(Modifier.size(artSize), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(artSize - 56.dp).graphicsLayer { rotationZ = angle }) {
+            Box(Modifier.size(artSize - 20.dp).graphicsLayer { rotationZ = angle }) {
                 Art(Modifier.fillMaxSize(), artSize / 2)
             }
-            Canvas(Modifier.size(artSize - 56.dp)) {
+            Canvas(Modifier.size(artSize - 20.dp)) {
                 val c = center; val r0 = size.minDimension / 2f
                 // 逐点照网页 .cs-halo-ring::before/::after 的 conic-gradient 色标
                 // 网页 conic 0deg 在正上方顺时针;Compose drawArc 0deg 在正右,故 -90
