@@ -646,7 +646,7 @@ private fun CoverArt(style: String, bmp: Bitmap?, title: String, playing: Boolea
                     drawRect(
                         Brush.verticalGradient(
                             0f to tr, 0.46f to Color(0xFF78DCFF).copy(alpha = 0.04f),
-                            0.5f to Color.White.copy(alpha = 0.14f), 0.54f to accent.copy(alpha = 0.05f), 1f to tr,
+                            0.5f to Color.White.copy(alpha = 0.07f), 0.54f to accent.copy(alpha = 0.05f), 1f to tr,
                             startY = bandY - scanR * 2.2f, endY = bandY + scanR * 2.2f),
                         topLeft = Offset(c.x - scanR, c.y - scanR),
                         size = androidx.compose.ui.geometry.Size(scanR * 2, scanR * 2),
