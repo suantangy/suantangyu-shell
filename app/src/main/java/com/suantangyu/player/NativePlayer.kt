@@ -63,6 +63,8 @@ import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -699,10 +701,209 @@ private fun CoverArt(style: String, bmp: Bitmap?, title: String, playing: Boolea
     }
 }
 
+// -611:歌词区自己读进度 State,当前行只在歌词区内算、只刷歌词区。
+// 根部只传 State 对象,不读值。
 @Composable
+private fun LyricsListContent(
+    posState: State<Long>,
+    lines: List<PlayerLine>,
+    lyOn: Color, base: Color, darkUi: Boolean, accent: Color,
+    transOn: Boolean, ktvOn: Boolean,
+    ktvPos: State<Long>, emptyFg: Color, dimFg: Color,
+    onSeek: (Long) -> Unit, onTool: (String) -> Unit
+) {
+    val curIdx = remember(posState.value, lines) {
+        var idx = -1
+        for (i in lines.indices) {
+            if (lines[i].t <= posState.value) idx = i else break
+        }
+        idx
+    }
+            if (lines.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("暂无歌词", color = emptyFg, fontSize = 14.sp, letterSpacing = (-0.14).sp)
+                }
+            } else {
+                Column(Modifier.fillMaxSize()) {
+                val listState = rememberLazyListState()
+                var holdUntil by remember { mutableStateOf(0L) }
+                val lyCenterShiftPx = with(LocalDensity.current) { 6.dp.roundToPx() }
+                // 手动滚动后 3 秒不抢(3.84.35):旧版盯 isScrollInProgress,
+                // 但程序自己的居中滚动也算 scrolling——一滚动就把
+                // holdUntil 顶到 +3 秒,歌词换行间隔短于 3 秒时下一行
+                // 的居中被自己堵死,当前行停在 +1 槽位不归位(cheng
+                // 录屏实锤:《向山河》约 2 秒一行,「只知道还要向前」
+                // 停在 66.1% 而非中心 63%)。改盯 interactionSource
+                // 的 DragInteraction:只有用户真的拖动才 hold,拖完
+                // (Stop/Cancel)再续 3 秒
+                LaunchedEffect(listState) {
+                    listState.interactionSource.interactions.collect { interaction ->
+                        if (interaction is DragInteraction.Start ||
+                            interaction is DragInteraction.Stop ||
+                            interaction is DragInteraction.Cancel
+                        ) {
+                            holdUntil = SystemClock.elapsedRealtime() + 3000
+                        }
+                    }
+                }
+                LaunchedEffect(curIdx) {
+                    if (curIdx >= 0 && SystemClock.elapsedRealtime() > holdUntil) {
+                        try {
+                            // 对齐网页版(3.84.32):网页 syncLyrics 把当前行
+                            // 滚到歌词框正中(行中心对框中心、smooth 滚动)。
+                            // 旧公式 -0.42*vh+150 实测落在歌词区约 1/4 处,
+                            // 当前行比网页高约 6% 屏高(上方只露 1 行、网页
+                            // 露 2 行)。改按 layoutInfo 实测偏差居中:目标行
+                            // 在视口内就 animateScrollBy 一次滑到正中(300ms
+                            // 缓动);不在视口内(远跳/点行跳播)先 scrollToItem
+                            // 拉进视口再居中。行槽已固定高,途中行高不变,
+                            // 不再有落定后的反向小跳
+                            val vh = listState.layoutInfo.viewportSize.height
+                            if (vh > 0) {
+                                var item = listState.layoutInfo.visibleItemsInfo
+                                    .firstOrNull { it.index == curIdx }
+                                if (item == null) {
+                                    listState.scrollToItem(curIdx)
+                                    item = withTimeoutOrNull(300) {
+                                        snapshotFlow {
+                                            listState.layoutInfo.visibleItemsInfo
+                                                .firstOrNull { it.index == curIdx }
+                                        }.first { it != null }
+                                    }
+                                }
+                                if (item != null) {
+                                    // 锚点下移 6dp(3.84.36):双截图实测
+                                    // App 当前行停 62.45%、网页 63.09%,
+                                    // 整体高约 0.64% 屏高≈6dp(cheng 指认
+                                    // 「歌词整体位置偏上」),锚点补差
+                                    val delta = (item.offset + item.size / 2) - vh / 2 -
+                                        lyCenterShiftPx
+                                    if (kotlin.math.abs(delta) > 2) {
+                                        listState.animateScrollBy(
+                                            delta.toFloat(),
+                                            tween(
+                                                300,
+                                                easing = CubicBezierEasing(0.22f, 0.61f, 0.36f, 1f)
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
+                // 译(与网页版同位:歌词区上方、右对齐;开时用主题色)
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    Text(
+                        "译",
+                        color = if (transOn) accent else dimFg,
+                        fontSize = 13.sp, lineHeight = 18.sp,
+                        fontWeight = if (transOn) FontWeight.SemiBold else FontWeight.Normal,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                            .aqClickable { onTool("trans") }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxWidth().weight(1f)
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    0f to Color.Transparent, 0.10f to Color.Black,
+                                    0.90f to Color.Black, 1f to Color.Transparent
+                                ),
+                                blendMode = BlendMode.DstIn
+                            )
+                        }
+                ) {
+                    itemsIndexed(lines, key = { i, l -> "$i|${l.t}" }) { i, line ->
+                        PlayerLyricLine(
+                            line = line,
+                            tier = when {
+                                i == curIdx -> 2
+                                kotlin.math.abs(i - curIdx) == 1 -> 1
+                                else -> 0
+                            },
+                            lyOn = lyOn, base = base, darkUi = darkUi, showTr = transOn,
+                            onClick = { onSeek(line.t) },
+                            ktvOn = ktvOn,
+                            ktvPos = ktvPos,
+                            nextT = lines.getOrNull(i + 1)?.t ?: (line.t + 2500)
+                        )
+                    }
+                }
+                }
+            }
+}
+
+// -611:进度条自己读进度 State 算 frac,200ms 只刷进度条;拖动写 seeking/seekPos State。
+@Composable
+private fun ProgressSeek(
+    posState: State<Long>,
+    durMs: Long, style: String, playing: Boolean,
+    darkUi: Boolean, npAccent: Color, fg: Color,
+    seekingState: MutableState<Boolean>, seekPosState: MutableState<Long>,
+    onSeek: (Long) -> Unit
+) {
+    val dur = maxOf(durMs, 1L)
+    // 3.84.39:durMs=0(切歌先行展示期、真时长未到)时进度必须为空——旧写法把 dur
+    // 兜底成 1ms,进度只要涨过 1ms 就拉满整条(点下一首画面跳过去了、进度条却是满的)。
+    val seekFrac = if (durMs > 0) {
+        (posState.value.toFloat() / dur).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    // 盒高对齐网页 .np-seek(3.84.24):orbit 36、heart/glow 44;
+    // 此前 orbit 48 把时间/控制行整体顶低约 14dp。
+    val seekH = when (style) {
+        "orbit" -> 36.dp
+        "heart" -> 44.dp
+        "wave" -> 32.dp
+        else -> 28.dp
+    }
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = 24.dp).height(seekH)
+            .pointerInput(dur) {
+                fun fracOf(x: Float) = (x / size.width).coerceIn(0f, 1f)
+                detectDragGestures(
+                    onDragStart = { o ->
+                        seekingState.value = true
+                        seekPosState.value = (dur * fracOf(o.x)).toLong()
+                    },
+                    onDrag = { change, _ ->
+                        seekPosState.value = (dur * fracOf(change.position.x)).toLong()
+                    },
+                    onDragEnd = { onSeek(seekPosState.value); seekingState.value = false },
+                    onDragCancel = { seekingState.value = false }
+                )
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        AnimatedSeekVisual(
+            style, seekFrac, playing,
+            darkUi, npAccent, fg
+        )
+    }
+}
+
+// -611:开始时间自己读进度 State;myMusic 同款 derivedStateOf,只在秒数变时重画。
+@Composable
+private fun ElapsedTimeText(posState: State<Long>, color: Color) {
+    val seconds by remember(posState) { derivedStateOf { posState.value / 1000L } }
+    Text(fmtTime(seconds * 1000L), color = color, fontSize = 11.sp, letterSpacing = (-0.11).sp)
+}
+
 // 波形逐帧动画收进自己体内:orbitAmp/orbitPhase/heartTime 只 SeekVisual 用,
 // 放播放页根作用域时每帧带着整页(含工具栏)重组,工具栏滑动就掉帧(-610)。
 // 暂停立刻收波幅(-604 规矩不变:target==0 直接归零)。
+@Composable
 private fun AnimatedSeekVisual(
     style: String, frac: Float, playing: Boolean,
     darkUi: Boolean, npAccent: Color, fg: Color
@@ -1392,13 +1593,21 @@ fun NativePlayerRoot(
     }
 
     // 显示进度(200ms 一跳;拖动时以拖动值为准)
-    var dispPos by remember { mutableStateOf(st.livePosMs()) }
-    var seeking by remember { mutableStateOf(false) }
-    var seekPos by remember { mutableStateOf(0L) }
+    // -611:进度以 State 对象往下传,只在读它的三个小组件体内读 .value,
+    // 根部不再读值,200ms 一跳只刷那三处,不再带着整页重组(myMusic 同款)。
+    val dispPosState = remember { mutableStateOf(st.livePosMs()) }
+    val seekingState = remember { mutableStateOf(false) }
+    val seekPosState = remember { mutableStateOf(0L) }
     LaunchedEffect(Unit) {
         while (true) {
-            if (!seeking) dispPos = st.livePosMs()
+            if (!seekingState.value) dispPosState.value = st.livePosMs()
             delay(200)
+        }
+    }
+    // 拖动时以拖动值为准,其余时间跟播放进度;只组装 State,不读值
+    val shownPosState = remember {
+        derivedStateOf {
+            if (seekingState.value) seekPosState.value else dispPosState.value
         }
     }
     // 3.95.0 跟唱逐字驱动：开跟唱时逐帧刷新位置；State 只喂
@@ -1415,7 +1624,6 @@ fun NativePlayerRoot(
             }
         }
     }
-    val shownPos = if (seeking) seekPos else dispPos
     val accent = st.accent
     // 切歌氛围黏性(3.84.24):网页版新封面没就绪前一直用上一首的氛围,
     // 齐了才整体换。原生此前新歌数据一到就切,而取色/合成还没好,
@@ -1801,14 +2009,6 @@ fun NativePlayerRoot(
             }
             Spacer(Modifier.height(4.dp))
             // 歌词(整行;点行 seek;自动跟当前行,手动滚动后 3 秒内不抢)
-            val lines = st.lyrics
-            val curIdx = remember(shownPos, lines) {
-                var idx = -1
-                for (i in lines.indices) {
-                    if (lines[i].t <= shownPos) idx = i else break
-                }
-                idx
-            }
             // 歌词区(3.84.33 照网页版结构):网页歌词框 flex:1 直抵
             // 进度区顶,故事/喜欢/评论行(.np-extra-links)是
             // position:absolute;bottom:100% 浮在进度区上方、叠在
@@ -1818,128 +2018,11 @@ fun NativePlayerRoot(
             // 只各露一行)。改同构:外 Box 占满弹性区(空态同理,
             // 3.84.26),故事行改浮层贴框底,列表直抵进度区间距
             Box(Modifier.fillMaxWidth().weight(1f)) {
-            if (lines.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("暂无歌词", color = w50, fontSize = 14.sp, letterSpacing = (-0.14).sp)
-                }
-            } else {
-                Column(Modifier.fillMaxSize()) {
-                val listState = rememberLazyListState()
-                var holdUntil by remember { mutableStateOf(0L) }
-                val lyCenterShiftPx = with(LocalDensity.current) { 6.dp.roundToPx() }
-                // 手动滚动后 3 秒不抢(3.84.35):旧版盯 isScrollInProgress,
-                // 但程序自己的居中滚动也算 scrolling——一滚动就把
-                // holdUntil 顶到 +3 秒,歌词换行间隔短于 3 秒时下一行
-                // 的居中被自己堵死,当前行停在 +1 槽位不归位(cheng
-                // 录屏实锤:《向山河》约 2 秒一行,「只知道还要向前」
-                // 停在 66.1% 而非中心 63%)。改盯 interactionSource
-                // 的 DragInteraction:只有用户真的拖动才 hold,拖完
-                // (Stop/Cancel)再续 3 秒
-                LaunchedEffect(listState) {
-                    listState.interactionSource.interactions.collect { interaction ->
-                        if (interaction is DragInteraction.Start ||
-                            interaction is DragInteraction.Stop ||
-                            interaction is DragInteraction.Cancel
-                        ) {
-                            holdUntil = SystemClock.elapsedRealtime() + 3000
-                        }
-                    }
-                }
-                LaunchedEffect(curIdx) {
-                    if (curIdx >= 0 && SystemClock.elapsedRealtime() > holdUntil) {
-                        try {
-                            // 对齐网页版(3.84.32):网页 syncLyrics 把当前行
-                            // 滚到歌词框正中(行中心对框中心、smooth 滚动)。
-                            // 旧公式 -0.42*vh+150 实测落在歌词区约 1/4 处,
-                            // 当前行比网页高约 6% 屏高(上方只露 1 行、网页
-                            // 露 2 行)。改按 layoutInfo 实测偏差居中:目标行
-                            // 在视口内就 animateScrollBy 一次滑到正中(300ms
-                            // 缓动);不在视口内(远跳/点行跳播)先 scrollToItem
-                            // 拉进视口再居中。行槽已固定高,途中行高不变,
-                            // 不再有落定后的反向小跳
-                            val vh = listState.layoutInfo.viewportSize.height
-                            if (vh > 0) {
-                                var item = listState.layoutInfo.visibleItemsInfo
-                                    .firstOrNull { it.index == curIdx }
-                                if (item == null) {
-                                    listState.scrollToItem(curIdx)
-                                    item = withTimeoutOrNull(300) {
-                                        snapshotFlow {
-                                            listState.layoutInfo.visibleItemsInfo
-                                                .firstOrNull { it.index == curIdx }
-                                        }.first { it != null }
-                                    }
-                                }
-                                if (item != null) {
-                                    // 锚点下移 6dp(3.84.36):双截图实测
-                                    // App 当前行停 62.45%、网页 63.09%,
-                                    // 整体高约 0.64% 屏高≈6dp(cheng 指认
-                                    // 「歌词整体位置偏上」),锚点补差
-                                    val delta = (item.offset + item.size / 2) - vh / 2 -
-                                        lyCenterShiftPx
-                                    if (kotlin.math.abs(delta) > 2) {
-                                        listState.animateScrollBy(
-                                            delta.toFloat(),
-                                            tween(
-                                                300,
-                                                easing = CubicBezierEasing(0.22f, 0.61f, 0.36f, 1f)
-                                            )
-                                        )
-                                    }
-                                }
-                            }
-                        } catch (_: Exception) {
-                        }
-                    }
-                }
-                // 译(与网页版同位:歌词区上方、右对齐;开时用主题色)
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    Text(
-                        "译",
-                        color = if (st.transOn) accent else w70,
-                        fontSize = 13.sp, lineHeight = 18.sp,
-                        fontWeight = if (st.transOn) FontWeight.SemiBold else FontWeight.Normal,
-                        modifier = Modifier.clip(RoundedCornerShape(8.dp))
-                            .aqClickable { onTool("trans") }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxWidth().weight(1f)
-                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                        .drawWithContent {
-                            drawContent()
-                            drawRect(
-                                brush = Brush.verticalGradient(
-                                    0f to Color.Transparent, 0.10f to Color.Black,
-                                    0.90f to Color.Black, 1f to Color.Transparent
-                                ),
-                                blendMode = BlendMode.DstIn
-                            )
-                        }
-                ) {
-                    itemsIndexed(lines, key = { i, l -> "$i|${l.t}" }) { i, line ->
-                        PlayerLyricLine(
-                            line = line,
-                            tier = when {
-                                i == curIdx -> 2
-                                kotlin.math.abs(i - curIdx) == 1 -> 1
-                                else -> 0
-                            },
-                            lyOn = lyOn, base = wht, darkUi = darkUi, showTr = st.transOn,
-                            onClick = { onSeek(line.t) },
-                            ktvOn = st.ktvOn,
-                            ktvPos = ktvPosState,
-                            nextT = lines.getOrNull(i + 1)?.t ?: (line.t + 2500)
-                        )
-                    }
-                }
-                }
-            }
+            // -611:当前行在 LyricsListContent 体内读进度 State,200ms 只刷歌词区
+            LyricsListContent(
+                shownPosState, st.lyrics, lyOn, wht, darkUi, accent,
+                st.transOn, st.ktvOn, ktvPosState, w50, w70, onSeek, onTool
+            )
             // 故事(左)/喜欢+评论(右)浮层:贴歌词框底部(网页
             // .np-extra-links 浮在歌词框底同理,歌词从其下滚过)。
             // 3.84.34 喜欢/评论照网页 .np-extra-ic:钮 30x28、图标
@@ -1989,49 +2072,10 @@ fun NativePlayerRoot(
             Spacer(Modifier.height(6.dp))
             // 进度(四种样式与网页版一致:orbit 星轨/heart 心跳波/
             // bar 线条/glow 流光,跟随网页设置 aq_np_seek)
-            val dur = maxOf(st.durMs, 1L)
-            // 3.84.39：durMs=0（切歌先行展示期、真时长未到）时进度
-            // 必须为空——旧写法把 dur 兜底成 1ms，shownPos 只要涨
-            // 过 1ms 就拉满整条（cheng 实锤：点下一首画面跳过去
-            // 了、进度条却是满的，到真时长落地才从头开始）
-            val seekFrac = if (st.durMs > 0) {
-                (shownPos.toFloat() / dur).coerceIn(0f, 1f)
-            } else {
-                0f
-            }
-            // 盒高对齐网页 .np-seek(3.84.24):orbit 36、heart/glow 44;
-            // 此前 orbit 48 把时间/控制行整体顶低约 14dp(cheng 实测
-            // 网页进度条偏上)
-            val seekH = when (st.seekStyle) {
-                "orbit" -> 36.dp
-                "heart" -> 44.dp
-                "wave" -> 32.dp
-                else -> 28.dp
-            }
-            Spacer(Modifier.height(6.dp))
-            Box(
-                Modifier.fillMaxWidth().padding(horizontal = 24.dp).height(seekH)
-                    .pointerInput(dur) {
-                        fun fracOf(x: Float) = (x / size.width).coerceIn(0f, 1f)
-                        detectDragGestures(
-                            onDragStart = { o ->
-                                seeking = true
-                                seekPos = (dur * fracOf(o.x)).toLong()
-                            },
-                            onDrag = { change, _ ->
-                                seekPos = (dur * fracOf(change.position.x)).toLong()
-                            },
-                            onDragEnd = { onSeek(seekPos); seeking = false },
-                            onDragCancel = { seeking = false }
-                        )
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                AnimatedSeekVisual(
-                    st.seekStyle, seekFrac, st.playing,
-                    darkUi, st.npAccent, wht
-                )
-            }
+            ProgressSeek(
+                shownPosState, st.durMs, st.seekStyle, st.playing,
+                darkUi, st.npAccent, wht, seekingState, seekPosState, onSeek
+            )
             // 时间行留白对齐网页 .np-time(padding 4/24/8,3.84.25):
             // 此前原生是光秃一行字、比网页少 12dp——这才是进度条
             // 位置偏低的主因;3.84.24 把星轨盒高 48 改 36 只动了
@@ -2040,7 +2084,7 @@ fun NativePlayerRoot(
                 Modifier.fillMaxWidth()
                     .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 8.dp)
             ) {
-                Text(fmtTime(shownPos), color = w55, fontSize = 11.sp, letterSpacing = (-0.11).sp)
+                ElapsedTimeText(shownPosState, w55)
                 Spacer(Modifier.weight(1f))
                 Text(fmtTime(st.durMs), color = w55, fontSize = 11.sp, letterSpacing = (-0.11).sp)
             }
