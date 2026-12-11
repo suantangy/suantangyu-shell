@@ -2760,11 +2760,11 @@ fun NativePlayerRoot(
                         Triple("folk", "民谣", 4)
                     )
                     val eCurves = mapOf(
-                        "pop" to listOf(500, 300, 200, 400, 600),
-                        "rock" to listOf(800, 400, -100, 500, 800),
-                        "classical" to listOf(300, 100, -100, 200, 400),
-                        "dance" to listOf(1000, 600, 0, 200, 500),
-                        "folk" to listOf(-200, 200, 500, 400, 100)
+                        "pop" to listOf(750, 450, 300, 600, 900),
+                        "rock" to listOf(1200, 600, -150, 750, 1200),
+                        "classical" to listOf(450, 150, -150, 300, 600),
+                        "dance" to listOf(1500, 900, 0, 300, 750),
+                        "folk" to listOf(-300, 300, 750, 600, 150)
                     )
                     val eToks = mapOf("pop" to "pop", "rock" to "rock", "classical" to "class", "dance" to "danc", "folk" to "folk")
                     eOpts.forEach { (key, name, std) ->
