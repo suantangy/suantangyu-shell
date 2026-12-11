@@ -3481,6 +3481,11 @@ class KeepAliveService : Service() {
                     )
                     "switchsrc" -> manualSwitchSource()
                     "switchplat" -> manualSwitchPlatform()
+                    "roam_play" -> manualRoamPlay(
+                        intent.getStringExtra("song").orEmpty(),
+                        intent.getStringExtra("plat").orEmpty(),
+                        intent.getStringExtra("platLabel").orEmpty()
+                    )
                     "eq" -> handleEqCmd(intent.getStringExtra("json").orEmpty())
                 }
             }
@@ -4229,6 +4234,38 @@ class KeepAliveService : Service() {
                 toastBrain("已切换平台：" + foundName)
             }
         }
+    }
+
+    /** 漫游点行:把该版本换进队列当前位置并从头播(照网页 roamPlay)。
+     * 与切平台不同:换的是另一个版本,从头播,不接进度。 */
+    private fun manualRoamPlay(songJson: String, plat: String, platLabel: String) {
+        val f = try {
+            JSONObject(songJson)
+        } catch (_: Exception) {
+            return
+        }
+        val key = brainCurrentKey()
+        val di = brainQueueKeys.indexOf(key)
+        if (di < 0) {
+            toastBrain("没有在播歌曲")
+            return
+        }
+        f.put("source", plat)
+        if (f.optString("songmid").isEmpty()) {
+            f.put("songmid", f.optString("mid").ifEmpty { f.optString("id") })
+        }
+        val newKey = AqData.keyOf(f)
+        if (newKey.isEmpty()) {
+            toastBrain("切换失败")
+            return
+        }
+        brainQueue[di] = f
+        brainQueueKeys[di] = newKey
+        brainAliases[key] = newKey
+        brainCurKey = newKey
+        engineLog("引擎：手动漫游 " + f.optString("name") + " → " + platLabel)
+        executeBrainAdvance(newKey, "start", 0, true)
+        toastBrain("已切到 " + platLabel + " · " + f.optString("artist") + " 版")
     }
 
     private fun brainPlayKey(keyIn: String, force: Boolean = false) {

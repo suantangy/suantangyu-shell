@@ -2207,7 +2207,11 @@ fun NativePlayerRoot(
                                     }
                                 }
                                 "poster" -> { label = "海报"; on = false; action = { onTool("poster") } }
-                                "roam" -> { label = "漫游"; on = false; action = { onTool("roam") } }
+                                "roam" -> { label = "漫游"; on = false; action = {
+                                        if (st.title.isEmpty()) {
+                                            try { Toast.makeText(toolContext, "先播放一首歌吧", Toast.LENGTH_SHORT).show() } catch (_: Exception) {}
+                                        } else NativeRoamStore.open(st.title, st.artist)
+                                    } }
                                 "danmaku" -> { label = "弹幕"; on = st.dmOn; action = { onTool("danmaku") } }
                                 "eq" -> { label = "音效"; on = eqSel != "normal"; action = {
                                         val st = eqReadState(toolContext)
@@ -2863,5 +2867,6 @@ fun NativePlayerRoot(
             }
         }
 
+        RoamSheet(darkUi, accent)
     }
 }
