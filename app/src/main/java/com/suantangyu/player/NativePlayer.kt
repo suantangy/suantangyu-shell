@@ -2782,23 +2782,15 @@ fun NativePlayerRoot(
                                         eqSend(toolContext, "{\"enabled\":false}")
                                     } else {
                                         eqSend(toolContext, "{\"enabled\":true}")
-                                        val presets = mutableListOf<String>()
-                                        val pa = eqState.optJSONArray("presets")
-                                        if (pa != null) for (i in 0 until pa.length()) presets.add(pa.optString(i))
-                                        val idx = eqPresetIdx(presets, eToks[key] ?: key, std)
-                                        if (idx >= 0) {
-                                            eqSend(toolContext, "{\"preset\":$idx}")
-                                        } else {
-                                            val curve = eCurves[key] ?: emptyList()
-                                            val ba = eqState.optJSONArray("bands")
-                                            for (bi in curve.indices) {
-                                                var lvl = curve[bi]
-                                                val band = ba?.optJSONObject(bi)
-                                                if (band != null) {
-                                                    lvl = lvl.coerceIn(band.optInt("min", -1500), band.optInt("max", 1500))
-                                                }
-                                                eqSend(toolContext, "{\"band\":$bi,\"level\":$lvl}")
+                                        val curve = eCurves[key] ?: emptyList()
+                                        val ba = eqState.optJSONArray("bands")
+                                        for (bi in curve.indices) {
+                                            var lvl = curve[bi]
+                                            val band = ba?.optJSONObject(bi)
+                                            if (band != null) {
+                                                lvl = lvl.coerceIn(band.optInt("min", -1500), band.optInt("max", 1500))
                                             }
+                                            eqSend(toolContext, "{\"band\":$bi,\"level\":$lvl}")
                                         }
                                     }
                                 }
