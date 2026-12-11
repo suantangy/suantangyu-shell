@@ -14,6 +14,7 @@
 // 1_173/1_174 那条结案影响);顶部区可下拉关闭,松手弹簧吸附。
 package com.suantangyu.player
 
+import android.content.Intent
 import android.graphics.Bitmap
 import android.os.SystemClock
 import android.widget.Toast
@@ -128,6 +129,7 @@ import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
@@ -450,6 +452,28 @@ private val WAVE_BARS = arrayOf(
     intArrayOf(6,4,1), intArrayOf(72,3,0), intArrayOf(15,6,0), intArrayOf(76,8,0),
     intArrayOf(43,5,0), intArrayOf(19,6,0), intArrayOf(33,3,0), intArrayOf(40,8,0)
 )
+
+// 音效原生面板(照网页 openEqPop:六预设 默认/流行/摇滚/古典/舞曲/民谣,
+// 默认=关均衡器回原声;其余先开均衡器再按设备预设或自调曲线落段)
+private fun eqReadState(ctx: android.content.Context): JSONObject {
+    return try {
+        val f = java.io.File(ctx.filesDir, "eq_state.json")
+        if (!f.exists()) JSONObject("{\"available\":false}") else JSONObject(f.readText(Charsets.UTF_8))
+    } catch (_: Exception) { JSONObject("{\"available\":false}") }
+}
+private fun eqSend(ctx: android.content.Context, json: String) {
+    try {
+        ctx.startService(Intent(ctx, KeepAliveService::class.java).apply {
+            action = KeepAliveService.ACTION_BRAIN_CMD
+            putExtra("cmd", "eq"); putExtra("json", json)
+        })
+    } catch (_: Exception) {}
+}
+private fun eqPresetIdx(presets: List<String>, tok: String, std: Int): Int {
+    val keys = presets.map { it.lowercase().replace(Regex("[^a-z]+"), " ").trim().replace(Regex("\\s+"), " ") }
+    for (i in keys.indices) if (keys[i].contains(tok)) return i
+    return if (std < keys.size) std else -1
+}
 
 // 封面六款(照网页 .cs-stage CSS 数值):orig/vinyl/polaroid/sleeve/halo/holo
 @Composable
@@ -1470,6 +1494,12 @@ fun NativePlayerRoot(
     val qualityHazeState = remember { HazeState() }
     var morePopOpen by remember { mutableStateOf(false) }
     var coverPopOpen by remember { mutableStateOf(false) }
+    var eqPopOpen by remember { mutableStateOf(false) }
+    var eqSel by remember {
+        mutableStateOf((NativeStorage.get("aq_eq_sel") ?: "normal").let {
+            if (it in listOf("normal","pop","rock","classical","dance","folk")) it else "normal"
+        })
+    }
     var coverStyle by remember {
         mutableStateOf(
             (NativeStorage.get("aq_cover_style") ?: "orig").let {
@@ -1577,7 +1607,7 @@ fun NativePlayerRoot(
     ) {
       Box(
         Modifier.fillMaxSize().then(
-            if ((qualityPopOpen || morePopOpen || coverPopOpen) && AqHazeEnabled) {
+            if ((qualityPopOpen || morePopOpen || coverPopOpen || eqPopOpen) && AqHazeEnabled) {
                 Modifier.hazeSource(qualityHazeState)
             } else Modifier
         )
@@ -2126,7 +2156,12 @@ fun NativePlayerRoot(
                                 "poster" -> { label = "海报"; on = false; action = { onTool("poster") } }
                                 "roam" -> { label = "漫游"; on = false; action = { onTool("roam") } }
                                 "danmaku" -> { label = "弹幕"; on = st.dmOn; action = { onTool("danmaku") } }
-                                "eq" -> { label = "音效"; on = false; action = { onTool("eq") } }
+                                "eq" -> { label = "音效"; on = eqSel != "normal"; action = {
+                                        val st = eqReadState(toolContext)
+                                        if (!st.optBoolean("available", false)) {
+                                            try { Toast.makeText(toolContext, "当前设备不支持音效", Toast.LENGTH_SHORT).show() } catch (_: Exception) {}
+                                        } else eqPopOpen = true
+                                    } }
                                 "cover" -> { label = "封面"; on = coverStyle != "orig"; action = { coverPopOpen = true } }
                                 "ktv" -> { label = "跟唱"; on = st.ktvOn; action = { onTool("ktv") } }
                                 else -> {
@@ -2661,5 +2696,127 @@ fun NativePlayerRoot(
               }
             }
         }
+        // 音效弹层(照网页 openEqPop:180宽、标题「音效」、六预设、
+        // 点选不关卡逐项试听,定位音效按钮上方)
+        if (eqPopOpen) {
+            Box(
+                Modifier.fillMaxSize().clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { eqPopOpen = false }
+            )
+            val eIdx = toolOrder.indexOf("eq").coerceAtLeast(0)
+            val eAnchorPx = toolBarLeftPx + with(density) { 6.dp.toPx() } +
+                eIdx * toolCellPx - toolScrollState.value + toolCellPx / 2f
+            val ePopWPx = with(density) { 180.dp.toPx() }
+            val eScreenWPx = with(density) { conf.screenWidthDp.dp.toPx() }
+            val eLeftPx = (eAnchorPx - ePopWPx / 2f).coerceIn(
+                with(density) { 24.dp.toPx() },
+                (eScreenWPx - ePopWPx - with(density) { 24.dp.toPx() })
+                    .coerceAtLeast(with(density) { 24.dp.toPx() })
+            )
+            val eFg = if (darkUi) Color(0xFF1C1C1E) else Color.White
+            val eqState = remember(eqPopOpen) { eqReadState(toolContext) }
+            Column(
+                Modifier.align(Alignment.BottomStart)
+                    .offset(
+                        x = with(density) { eLeftPx.toDp() },
+                        y = -(18.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 65.dp)
+                    )
+                    .width(180.dp).clip(RoundedCornerShape(14.dp))
+            ) {
+              Box {
+                if (AqHazeEnabled) {
+                    Box(
+                        Modifier.matchParentSize().hazeBlur(
+                            HazeInput.Sources(qualityHazeState),
+                            style = HazeBlurStyle {
+                                blurRadius(40.dp)
+                                backgroundColor(Color(0xFFEDEDEF))
+                                noiseFactor(0f)
+                                colorEffects(listOf(HazeColorEffect.colorFilter(
+                                    ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(2.0f) })
+                                )))
+                            },
+                            expandLayerBounds = false
+                        )
+                    )
+                }
+                Box(Modifier.matchParentSize().background(
+                    if (darkUi) Color.White.copy(alpha = 0.72f) else Color(0xFF2C2C2E).copy(alpha = 0.78f)
+                ))
+                Column(Modifier.padding(6.dp)) {
+                    Text(
+                        "音效", color = eFg.copy(alpha = 0.45f), fontSize = 12.sp,
+                        fontWeight = FontWeight(600),
+                        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 4.dp)
+                    )
+                    val eOpts = listOf(
+                        Triple("normal", "默认", 0),
+                        Triple("pop", "流行", 8),
+                        Triple("rock", "摇滚", 9),
+                        Triple("classical", "古典", 1),
+                        Triple("dance", "舞曲", 2),
+                        Triple("folk", "民谣", 4)
+                    )
+                    val eCurves = mapOf(
+                        "pop" to listOf(500, 300, 200, 400, 600),
+                        "rock" to listOf(800, 400, -100, 500, 800),
+                        "classical" to listOf(300, 100, -100, 200, 400),
+                        "dance" to listOf(1000, 600, 0, 200, 500),
+                        "folk" to listOf(-200, 200, 500, 400, 100)
+                    )
+                    val eToks = mapOf("pop" to "pop", "rock" to "rock", "classical" to "class", "dance" to "danc", "folk" to "folk")
+                    eOpts.forEach { (key, name, std) ->
+                        val on = eqSel == key
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                .background(if (on) accent.copy(alpha = 0.10f) else Color.Transparent)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    eqSel = key
+                                    NativeStorage.set("aq_eq_sel", key)
+                                    if (key == "normal") {
+                                        eqSend(toolContext, "{\"enabled\":false}")
+                                    } else {
+                                        eqSend(toolContext, "{\"enabled\":true}")
+                                        val presets = mutableListOf<String>()
+                                        val pa = eqState.optJSONArray("presets")
+                                        if (pa != null) for (i in 0 until pa.length()) presets.add(pa.optString(i))
+                                        val idx = eqPresetIdx(presets, eToks[key] ?: key, std)
+                                        if (idx >= 0) {
+                                            eqSend(toolContext, "{\"preset\":$idx}")
+                                        } else {
+                                            val curve = eCurves[key] ?: emptyList()
+                                            val ba = eqState.optJSONArray("bands")
+                                            for (bi in curve.indices) {
+                                                var lvl = curve[bi]
+                                                val band = ba?.optJSONObject(bi)
+                                                if (band != null) {
+                                                    lvl = lvl.coerceIn(band.optInt("min", -1500), band.optInt("max", 1500))
+                                                }
+                                                eqSend(toolContext, "{\"band\":$bi,\"level\":$lvl}")
+                                            }
+                                        }
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                name, color = if (on) accent else eFg, fontSize = 14.sp,
+                                fontWeight = if (on) FontWeight(600) else FontWeight.Normal,
+                                maxLines = 1, modifier = Modifier.weight(1f)
+                            )
+                            if (on) Text("✓", color = accent, fontSize = 14.sp)
+                        }
+                    }
+                }
+              }
+            }
+        }
+
     }
 }
