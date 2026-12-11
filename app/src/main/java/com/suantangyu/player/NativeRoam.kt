@@ -74,6 +74,7 @@ var loading by mutableStateOf(false)
 var empty by mutableStateOf(false)
 var rows by mutableStateOf<List<RoamRow>>(emptyList())
 var gen by mutableStateOf(0)
+var hideSignal by mutableStateOf(0)
 var curName by mutableStateOf("")
 var curArtist by mutableStateOf("")
 
@@ -321,6 +322,10 @@ store.open = false
 closing = false
 }
 }
+
+// 返回键:Activity 返回链先收漫游(同队列 hideSignal 规矩),走滑出动画
+val openSignal = remember { store.hideSignal }
+LaunchedEffect(store.hideSignal) { if (store.hideSignal > openSignal) dismiss() }
 
 LaunchedEffect(Unit) {
 val ratio = slideRatio()

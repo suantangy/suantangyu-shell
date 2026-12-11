@@ -211,6 +211,8 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this) {
             if (NativeQueueStore.visible) {
                 NativeQueueStore.hideSignal++
+            } else if (NativeRoamStore.open) {
+                NativeRoamStore.hideSignal++
             } else if (NativePlayerStore.visible) {
                 NativePlayerStore.hideSignal++
             } else if (NativeSongSheetStore.visible) {

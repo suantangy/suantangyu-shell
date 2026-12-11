@@ -2867,6 +2867,6 @@ fun NativePlayerRoot(
             }
         }
 
-        RoamSheet(darkUi, accent)
+        RoamSheet(st.pageDark, accent)
     }
 }
