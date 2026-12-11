@@ -700,6 +700,49 @@ private fun CoverArt(style: String, bmp: Bitmap?, title: String, playing: Boolea
 }
 
 @Composable
+// 波形逐帧动画收进自己体内:orbitAmp/orbitPhase/heartTime 只 SeekVisual 用,
+// 放播放页根作用域时每帧带着整页(含工具栏)重组,工具栏滑动就掉帧(-610)。
+// 暂停立刻收波幅(-604 规矩不变:target==0 直接归零)。
+private fun AnimatedSeekVisual(
+    style: String, frac: Float, playing: Boolean,
+    darkUi: Boolean, npAccent: Color, fg: Color
+) {
+    var orbitPhase by remember { mutableStateOf(0f) }
+    var orbitAmp by remember { mutableStateOf(0f) }
+    var heartTime by remember { mutableStateOf(0f) }
+    val animated = style == "orbit" || style == "heart" || style == "wave"
+    LaunchedEffect(playing, style) {
+        var last = 0L
+        while (true) {
+            var settled = false
+            withFrameMillis { ts ->
+                if (last == 0L) last = ts
+                var dt = (ts - last) / 1000f
+                last = ts
+                if (dt < 0f) dt = 0f
+                if (dt > 0.05f) dt = 0.05f
+                val target = if (playing && animated) 2.4f else 0f
+                val diff = target - orbitAmp
+                orbitAmp = if (target == 0f) 0f else if (kotlin.math.abs(diff) > 0.01f) {
+                    orbitAmp + diff * minOf(1f, dt * 6.5f)
+                } else target
+                if (orbitAmp > 0.05f) {
+                    heartTime += dt
+                    orbitPhase += dt * (2f * Math.PI.toFloat() / 4.5f)
+                    if (orbitPhase > 2f * Math.PI.toFloat()) {
+                        orbitPhase -= 2f * Math.PI.toFloat()
+                    }
+                }
+                settled = !playing && orbitAmp <= 0.05f
+                if (settled) orbitAmp = 0f
+            }
+            if (settled) break
+        }
+    }
+    SeekVisual(style, frac, orbitPhase, orbitAmp, heartTime, darkUi, npAccent, fg)
+}
+
+@Composable
 private fun SeekVisual(
     style: String, frac: Float, phase: Float, amp: Float, heartTime: Float = 0f,
     darkUi: Boolean, npAccent: Color, fg: Color
@@ -1373,40 +1416,6 @@ fun NativePlayerRoot(
         }
     }
     val shownPos = if (seeking) seekPos else dispPos
-    // 星轨/心跳波动画(网页同参数):播放起浪——波幅以 6.5/s 平滑趋 2.4,
-    // 相位 2π/4.5s 推进;暂停收成直线后停帧
-    var orbitPhase by remember { mutableStateOf(0f) }
-    var orbitAmp by remember { mutableStateOf(0f) }
-    var heartTime by remember { mutableStateOf(0f) }
-    LaunchedEffect(st.playing, st.seekStyle) {
-        val animated = st.seekStyle == "orbit" || st.seekStyle == "heart" || st.seekStyle == "wave"
-        var last = 0L
-        while (true) {
-            var settled = false
-            withFrameMillis { ts ->
-                if (last == 0L) last = ts
-                var dt = (ts - last) / 1000f
-                last = ts
-                if (dt < 0f) dt = 0f
-                if (dt > 0.05f) dt = 0.05f
-                val target = if (st.playing && animated) 2.4f else 0f
-                val diff = target - orbitAmp
-                orbitAmp = if (target == 0f) 0f else if (kotlin.math.abs(diff) > 0.01f) {
-                    orbitAmp + diff * minOf(1f, dt * 6.5f)
-                } else target
-                if (orbitAmp > 0.05f) {
-                    heartTime += dt
-                    orbitPhase += dt * (2f * Math.PI.toFloat() / 4.5f)
-                    if (orbitPhase > 2f * Math.PI.toFloat()) {
-                        orbitPhase -= 2f * Math.PI.toFloat()
-                    }
-                }
-                settled = !st.playing && orbitAmp <= 0.05f
-                if (settled) orbitAmp = 0f
-            }
-            if (settled) break
-        }
-    }
     val accent = st.accent
     // 切歌氛围黏性(3.84.24):网页版新封面没就绪前一直用上一首的氛围,
     // 齐了才整体换。原生此前新歌数据一到就切,而取色/合成还没好,
@@ -2018,8 +2027,8 @@ fun NativePlayerRoot(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                SeekVisual(
-                    st.seekStyle, seekFrac, orbitPhase, orbitAmp, heartTime,
+                AnimatedSeekVisual(
+                    st.seekStyle, seekFrac, st.playing,
                     darkUi, st.npAccent, wht
                 )
             }
