@@ -68,6 +68,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import kotlinx.coroutines.flow.first
@@ -306,16 +307,9 @@ fun RoamSheet(dark: Boolean, accent: Color) {
     val sheetHPx = remember { mutableStateOf(0) }
     var closing by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
-    // 列表高 6 首半:播放列表整屏高 54%(7 首半)按 6.5/7.5 缩;
-    // 整屏高取 maximumWindowMetrics 全屏 bounds(窗口高扣系统栏,-615 踩过)
-    val listMaxH = remember {
-        val wm = ctx.getSystemService(android.view.WindowManager::class.java)
-        val fullPx = if (android.os.Build.VERSION.SDK_INT >= 30) {
-            wm.maximumWindowMetrics.bounds.height()
-        } else {
-            wm.currentWindowMetrics.bounds.height()
-        }
-        with(density) { fullPx.toDp() * 0.54f * 6.5f / 7.5f }
+    // 列表高 6 首半:播放列表整屏高 54%(7 首半)按 6.5/7.5 缩
+    val listMaxH = with(density) {
+        LocalWindowInfo.current.containerSize.height.toDp() * 0.54f * 6.5f / 7.5f
     }
 
     fun slideRatio(): Float {

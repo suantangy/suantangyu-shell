@@ -58,7 +58,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -657,18 +657,10 @@ fun NativeQueueRoot(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 28.dp)
                 )
             } else {
-                // 列表高按整屏高 54%(照网页 54vh);整屏高取 maximumWindowMetrics
-                // 全屏 bounds——窗口高/screenHeightDp 都扣系统栏,基数小一截
-                // (-615 用 containerSize 踩过,列表没真拉回来)
-                val listCtx = LocalContext.current
-                val listMaxH = remember {
-                    val wm = listCtx.getSystemService(android.view.WindowManager::class.java)
-                    val fullPx = if (android.os.Build.VERSION.SDK_INT >= 30) {
-                        wm.maximumWindowMetrics.bounds.height()
-                    } else {
-                        wm.currentWindowMetrics.bounds.height()
-                    }
-                    with(density) { fullPx.toDp() * 0.54f }
+                // 列表高按整屏高 54%(照网页 54vh);screenHeightDp 扣状态栏,
+                // 基数小一截,列表会短约 22dp、卡片总高对不上网页
+                val listMaxH = with(density) {
+                    LocalWindowInfo.current.containerSize.height.toDp() * 0.54f
                 }
                 var lastMoreAt by remember { mutableStateOf(0L) }
                 LaunchedEffect(listState, items.size) {
