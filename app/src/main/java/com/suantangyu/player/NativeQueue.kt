@@ -18,6 +18,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -53,9 +55,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -333,8 +332,8 @@ private fun PlayingWave(accent: Color, playing: Boolean) {
 /** 3.84.16 自绘队列弹层(代 ModalBottomSheet):开/关/回位全走定长
  * 补间,与播放页同规格(cheng 定:两个面、打开关闭都滑、都一样)。
  * M3 sheet 的弹簧在本工程无法换规格,故自绘:遮罩淡入 + 面板平移,
- * 拖动关闭两路——标题行拖拽 + 列表到顶后继续下拉(嵌套滚动接管),
- * 与 M3 时的行为保持一致。 */
+ * 拖动关闭走标题行拖拽;列表滑动不牵动面板(照网页版),
+ * 滑到顶不关。 */
 @Composable
 fun NativeQueueRoot(
     onPlay: (String) -> Unit,
@@ -467,62 +466,6 @@ fun NativeQueueRoot(
     val openSignal = remember { store.hideSignal }
     LaunchedEffect(store.hideSignal) { if (store.hideSignal > openSignal) dismiss() }
 
-    // 列表嵌套滚动接管:面板被拖下一截时,上拖先把面板推回去;列表
-    // 到顶还继续下拉,未消费的量转成面板下移;松手按速度/位移定去留
-    val sheetNested = object : NestedScrollConnection {
-        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-            if (available.y < 0f && offsetY.value > 0f) {
-                val newOff = (offsetY.value + available.y).coerceAtLeast(0f)
-                val consumedY = newOff - offsetY.value
-                scope.launch {
-                    offsetY.snapTo(newOff)
-                    val h = sheetHState.value
-                    if (h > 0) {
-                        maskAlpha.snapTo(0.45f * (1f - (newOff / h).coerceIn(0f, 1f)))
-                        panelAlpha.snapTo(1f - (newOff / h).coerceIn(0f, 1f))
-                    }
-                }
-                return Offset(0f, consumedY)
-            }
-            return Offset.Zero
-        }
-
-        override fun onPostScroll(
-            consumed: Offset, available: Offset, source: NestedScrollSource
-        ): Offset {
-            val atTop = listState.firstVisibleItemIndex == 0 &&
-                listState.firstVisibleItemScrollOffset == 0
-            if (available.y > 0f && atTop) {
-                val h = sheetHState.value
-                val newOff = (offsetY.value + available.y)
-                    .coerceIn(0f, if (h > 0) h.toFloat() else Float.MAX_VALUE)
-                val consumedY = newOff - offsetY.value
-                scope.launch {
-                    offsetY.snapTo(newOff)
-                    if (h > 0) {
-                        maskAlpha.snapTo(0.45f * (1f - (newOff / h).coerceIn(0f, 1f)))
-                        panelAlpha.snapTo(1f - (newOff / h).coerceIn(0f, 1f))
-                    }
-                }
-                return Offset(0f, consumedY)
-            }
-            return Offset.Zero
-        }
-
-        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-            if (offsetY.value > 0f) {
-                val h = sheetHState.value
-                when {
-                    available.y < -900f -> rebound()
-                    available.y > 900f || offsetY.value > h * 0.35f -> dismiss()
-                    else -> rebound()
-                }
-                return available
-            }
-            return Velocity.Zero
-        }
-    }
-
     Box(Modifier.fillMaxSize()) {
         // 遮罩:独立补间淡入淡出(参数见上),点击关闭
         Box(
@@ -543,10 +486,11 @@ fun NativeQueueRoot(
                 .offset { IntOffset(0, offsetY.value.roundToInt()) }
                 .alpha(panelAlpha.value)
                 .onSizeChanged { sheetHState.value = it.height }
-                .shadow(12.dp, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
-                .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
-                .background(surface)
                 .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(start = 12.dp, end = 12.dp, bottom = 16.dp)
+                .shadow(16.dp, RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(18.dp))
+                .background(surface)
                 .padding(bottom = 8.dp)
         ) {
             // 标题行：播放列表 · N 首（居中）＋编辑/完成（右）；整行可拖关
@@ -588,7 +532,7 @@ fun NativeQueueRoot(
                             onDragCancel = { rebound() }
                         )
                     }
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                    .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 12.dp)
             ) {
                 Text(
                     text = "播放列表 · ${items.size} 首",
@@ -604,6 +548,7 @@ fun NativeQueueRoot(
                         color = titleColor,
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
+                            .offset(x = 8.dp)
                             .clickable { store.editMode = !store.editMode }
                             .padding(8.dp)
                     )
@@ -632,18 +577,19 @@ fun NativeQueueRoot(
                     val ci = items.indexOfFirst { it.key == store.curKey }
                     if (ci > 2) listState.scrollToItem(ci - 1)
                 }
-                val stridePx = with(density) { 68.dp.toPx() }
+                val stridePx = with(density) { 66.dp.toPx() }
                 var dragIdx by remember { mutableStateOf<Int?>(null) }
                 var dragFrom by remember { mutableStateOf(0) }
                 var dragDy by remember { mutableStateOf(0f) }
                 LazyColumn(
                     state = listState,
                     userScrollEnabled = dragIdx == null,
+                    contentPadding = PaddingValues(top = 2.dp, bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = (screenH * 0.54f).dp)
                         .padding(horizontal = 10.dp)
-                        .nestedScroll(sheetNested)
                 ) {
                     itemsIndexed(items, key = { idx, it -> "$idx|${it.key}" }) { i, item ->
                         val on = item.key == store.curKey
@@ -677,7 +623,6 @@ fun NativeQueueRoot(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 2.dp)
                                 .zIndex(if (isDragged) 6f else 0f)
                                 .offset {
                                     if (isDragged) IntOffset(0, dragDy.roundToInt()) else shiftAnim
