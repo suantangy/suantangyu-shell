@@ -53,6 +53,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -643,8 +644,8 @@ private fun CoverArt(style: String, bmp: Bitmap?, title: String, playing: Boolea
                         330f to accent.copy(alpha = 0.45f), 360f to tr))
                 }
             }
-            Image(beforeBmp, null, Modifier.size(ringD).graphicsLayer { rotationZ = angle * 4f })
-            Image(afterBmp, null, Modifier.size(ringD).graphicsLayer { rotationZ = -angle * 2f })
+            Image(beforeBmp, null, Modifier.requiredSize(ringD).graphicsLayer { rotationZ = angle * 4f })
+            Image(afterBmp, null, Modifier.requiredSize(ringD).graphicsLayer { rotationZ = -angle * 2f })
         }
         "holo" -> Box(Modifier.size(artSize)) {
             // 盘面(不裁外圈:光圈在盘外18)
@@ -676,9 +677,9 @@ private fun CoverArt(style: String, bmp: Bitmap?, title: String, playing: Boolea
                         0f to tr, 260f to tr, 300f to Color.White.copy(alpha = 0.55f), 340f to tr, 360f to tr))
                 }
             }
-            Image(ringBmp, null, Modifier.size(ringD).align(Alignment.Center)
+            Image(ringBmp, null, Modifier.requiredSize(ringD).align(Alignment.Center)
                 .graphicsLayer { rotationZ = angle * 3f })
-            Image(innerBmp, null, Modifier.size(ringD).align(Alignment.Center)
+            Image(innerBmp, null, Modifier.requiredSize(ringD).align(Alignment.Center)
                 .graphicsLayer { rotationZ = -angle * 1.8f })
             Canvas(Modifier.fillMaxSize()) {
                 val c = center; val r0 = size.minDimension / 2f
