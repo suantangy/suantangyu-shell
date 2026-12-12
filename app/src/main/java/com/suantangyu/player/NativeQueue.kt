@@ -73,6 +73,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
@@ -98,7 +101,7 @@ object NativeQueueStore {
 }
 
 object CoverCache {
-    private val cache = LruCache<String, Bitmap>(48)
+    private val cache = LruCache<String, Bitmap>(100)
 
     fun get(url: String): Bitmap? = cache.get(url)
 
@@ -577,6 +580,17 @@ fun NativeQueueRoot(
                 ) { dismiss() }
         )
         val items = store.items
+        // 预取封面:打开卡片就后台预下前 100 张(6 路并行),滑动时直接贴图,
+        // 不边滑边下载解码(cheng 2026-12-12 定;约 2-4MB 流量)
+        LaunchedEffect(items) {
+            val urls = items.take(100).map { it.cover }
+                .filter { it.isNotEmpty() && CoverCache.get(it) == null }
+            urls.chunked(6).forEach { chunk ->
+                coroutineScope {
+                    chunk.map { url -> async { CoverCache.load(url) } }.awaitAll()
+                }
+            }
+        }
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -714,11 +728,16 @@ fun NativeQueueRoot(
                                 }
                             }
                         }
-                        val shiftAnim by animateIntOffsetAsState(
-                            targetValue = IntOffset(0, shiftTarget),
-                            animationSpec = tween(180),
-                            label = "qshift$i"
-                        )
+                        // 让位动画只在编辑模式挂(拖动排序才用得上);平时每行
+                        // 不建动画,快速滑动时新行进场少一道手续
+                        val shiftAnim = if (store.editMode) {
+                            val a by animateIntOffsetAsState(
+                                targetValue = IntOffset(0, shiftTarget),
+                                animationSpec = tween(180),
+                                label = "qshift$i"
+                            )
+                            a
+                        } else IntOffset.Zero
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
