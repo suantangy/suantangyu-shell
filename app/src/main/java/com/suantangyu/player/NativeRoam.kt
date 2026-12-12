@@ -37,7 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
@@ -53,6 +52,28 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.roundToInt
 import org.json.JSONObject
 
 // -612:版本漫游原生化(照网页版 roamOpen/roamPlay,2026-11-08):
@@ -262,197 +283,361 @@ if (sec <= 0) return ""
 return "${sec / 60}:${(sec % 60).toString().padStart(2, '0')}"
 }
 
-// ---------- 同款 sheet(照网页.sheet.story-sheet + 队列弹层动画规格) ----------
+// ---------- 漫游卡片:与播放列表卡片同风格同参数(-617 cheng 定),
+// 只有列表高度不同:播放列表 7 首半(整屏高 54%),漫游 6 首半 ----------
 @Composable
 fun RoamSheet(dark: Boolean, accent: Color) {
-val store = NativeRoamStore
-if (!store.open) return
-val ctx = LocalContext.current
-val density = LocalDensity.current
-val conf = LocalConfiguration.current
-val screenHPx = with(density) { conf.screenHeightDp.dp.toPx()}
-val surface = if (dark) Color(0xFF1C1C1E) else Color.White
-val surface2 = if (dark) Color(0xFF2C2C2E) else Color(0xFFEEEEEF)
-val nameColor = if (dark) Color(0xFFF5F5F7) else Color(0xFF1C1C1E)
-val subColor = if (dark) Color(0x73EBEBF5) else Color(0x8C3C3C43)
-val titleColor = if (dark) Color(0xADEBEBF5) else Color(0xB83C3C43)
-val curBg = accent.copy(alpha = if (dark) 0.18f else 0.10f)
+    val store = NativeRoamStore
+    if (!store.open) return
+    val ctx = LocalContext.current
+    val density = LocalDensity.current
+    val conf = LocalConfiguration.current
+    val screenHPx = with(density) { conf.screenHeightDp.dp.toPx() }
+    val surface = if (dark) Color(0xFF1C1C1E) else Color.White
+    val surface2 = if (dark) Color(0xFF2C2C2E) else Color(0xFFEEEEEF)
+    val nameColor = if (dark) Color(0xFFF5F5F7) else Color(0xFF1C1C1E)
+    val subColor = if (dark) Color(0x73EBEBF5) else Color(0x8C3C3C43)
+    val titleColor = if (dark) Color(0xADEBEBF5) else Color(0xB83C3C43)
+    val curBg = accent.copy(alpha = if (dark) 0.18f else 0.10f)
 
-val scope = rememberCoroutineScope()
-val maskAlpha = remember { Animatable(0f)}
-val panelAlpha = remember { Animatable(0f)}
-val offsetY = remember { Animatable(screenHPx)}
-val sheetHPx = remember { mutableStateOf(0)}
-var closing by remember { mutableStateOf(false)}
+    val scope = rememberCoroutineScope()
+    val maskAlpha = remember { Animatable(0f) }
+    val panelAlpha = remember { Animatable(0f) }
+    val offsetY = remember { Animatable(10000f) }
+    val sheetHPx = remember { mutableStateOf(0) }
+    var closing by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    // 列表高 6 首半:播放列表整屏高 54%(7 首半)按 6.5/7.5 缩
+    val listMaxH = with(density) {
+        LocalWindowInfo.current.containerSize.height.toDp() * 0.54f * 6.5f / 7.5f
+    }
 
-fun slideRatio(): Float {
-val h = sheetHPx.value
-return if (h > 0 && screenHPx > 0f) (h / screenHPx).coerceIn(0.3f, 1f) else 1f
-}
+    fun slideRatio(): Float {
+        val h = sheetHPx.value
+        return if (h > 0 && screenHPx > 0f) (h / screenHPx).coerceIn(0.3f, 1f) else 1f
+    }
 
-fun dismiss() {
-if (closing) return
-closing = true
-scope.launch {
-val h = sheetHPx.value
-val remaining = if (h > 0) ((h - offsetY.value) / h).coerceIn(0f, 1f) else 1f
-val ratio = slideRatio()
-val fadeDur = (360 * ratio * remaining).toInt().coerceIn(60, 360)
-val dur = (450 * ratio * remaining).toInt().coerceIn(80, 450)
-launch {
-maskAlpha.animateTo(
-0f,
-tween(durationMillis = fadeDur, easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f))
-)
-}
-launch {
-panelAlpha.animateTo(
-0f,
-tween(durationMillis = fadeDur, easing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f))
-)
-}
-try {
-offsetY.animateTo(
-h.toFloat(),
-tween(durationMillis = dur, easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f))
-)
-} catch (_: Exception) {
-}
-store.open = false
-closing = false
-}
-}
+    fun rebound() {
+        scope.launch {
+            val h = sheetHPx.value
+            val frac = if (h > 0) (offsetY.value / h).coerceIn(0f, 1f) else 0f
+            val ratio = slideRatio()
+            val dur = (450 * ratio * frac).toInt().coerceIn(80, 450)
+            val fadeDur = (360 * ratio * frac).toInt().coerceIn(60, 360)
+            launch {
+                maskAlpha.animateTo(
+                    0.45f,
+                    tween(durationMillis = fadeDur, easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f))
+                )
+            }
+            launch {
+                panelAlpha.animateTo(
+                    1f,
+                    tween(durationMillis = fadeDur, easing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f))
+                )
+            }
+            try {
+                offsetY.animateTo(
+                    0f, tween(durationMillis = dur, easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f))
+                )
+            } catch (_: Exception) {
+            }
+        }
+    }
 
-// 返回键:Activity 返回链先收漫游(同队列 hideSignal 规矩),走滑出动画
-val openSignal = remember { store.hideSignal }
-LaunchedEffect(store.hideSignal) { if (store.hideSignal > openSignal) dismiss() }
+    fun dismiss() {
+        if (closing) return
+        closing = true
+        scope.launch {
+            val h = sheetHPx.value
+            val remaining = if (h > 0) ((h - offsetY.value) / h).coerceIn(0f, 1f) else 1f
+            val ratio = slideRatio()
+            val fadeDur = (360 * ratio * remaining).toInt().coerceIn(60, 360)
+            launch {
+                maskAlpha.animateTo(
+                    0f,
+                    tween(durationMillis = fadeDur, easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f))
+                )
+            }
+            launch {
+                panelAlpha.animateTo(
+                    0f,
+                    tween(durationMillis = fadeDur, easing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f))
+                )
+            }
+            try {
+                val dur = (450 * ratio * remaining).toInt().coerceIn(80, 450)
+                offsetY.animateTo(
+                    if (h > 0) h.toFloat() else 10000f,
+                    tween(durationMillis = dur, easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f))
+                )
+            } catch (_: Exception) {
+            }
+            store.open = false
+            closing = false
+        }
+    }
 
-LaunchedEffect(Unit) {
-val ratio = slideRatio()
-launch {
-maskAlpha.animateTo(
-0.45f,
-tween(durationMillis = (360 * ratio).toInt().coerceIn(60, 360), easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f))
-)
-}
-launch {
-panelAlpha.animateTo(
-1f,
-tween(durationMillis = (360 * ratio).toInt().coerceIn(60, 360), easing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f))
-)
-}
-try {
-offsetY.animateTo(
-0f,
-tween(durationMillis = (450 * ratio).toInt().coerceIn(80, 450), easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f))
-)
-} catch (_: Exception) {
-}
-}
+    // 返回键:Activity 返回链先收漫游(同队列 hideSignal 规矩),走滑出动画
+    val openSignal = remember { store.hideSignal }
+    LaunchedEffect(store.hideSignal) { if (store.hideSignal > openSignal) dismiss() }
 
-// 打开即搜;gen 守卫防旧结果覆盖新一轮
-val gen = store.gen
-LaunchedEffect(gen) {
-if (!store.open) return@LaunchedEffect
-val g = gen
-val name = store.curName
-val artist = store.curArtist
-val curKey = NativeQueueStore.curKey
-val found = try {
-withContext(Dispatchers.IO) { roamSearch(name, artist, curKey)}
-} catch (_: Exception) {
-emptyList()
-}
-if (g!= store.gen ||!store.open) return@LaunchedEffect
-store.rows = found
-store.loading = false
-store.empty = found.isEmpty()
-}
+    // 打开:等量到面板高再滑入(同播放列表卡片)
+    LaunchedEffect(Unit) {
+        val h = withTimeoutOrNull(300) {
+            snapshotFlow { sheetHPx.value }.first { it > 0 }
+        }
+        val ratio = slideRatio()
+        val fadeDur = (360 * ratio).toInt().coerceIn(120, 360)
+        launch {
+            maskAlpha.animateTo(
+                0.45f,
+                tween(durationMillis = fadeDur, easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f))
+            )
+        }
+        launch {
+            panelAlpha.animateTo(
+                1f,
+                tween(durationMillis = fadeDur, easing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f))
+            )
+        }
+        offsetY.snapTo((h ?: screenHPx.toInt()).toFloat())
+        offsetY.animateTo(
+            0f,
+            tween(
+                durationMillis = (450 * ratio).toInt().coerceIn(120, 450),
+                easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
+            )
+        )
+    }
 
-Box(Modifier.fillMaxSize()) {
-Box(
-Modifier.fillMaxSize()
-.background(Color.Black.copy(alpha = maskAlpha.value))
-.clickable(
-interactionSource = remember { MutableInteractionSource()},
-indication = null
-) { dismiss()}
-)
-Box(
-Modifier.fillMaxSize(),
-contentAlignment = Alignment.BottomCenter
-) {
-Box(
-Modifier
-.fillMaxWidth()
-.heightIn(max = with(density) { (conf.screenHeightDp * 0.7f).dp})
-.graphicsLayer {
-translationY = offsetY.value
-alpha = panelAlpha.value
-}
-.background(surface, RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-.onSizeChanged { sheetHPx.value = it.height }
-.padding(top = 6.dp)
-) {
-Column(Modifier.fillMaxWidth()) {
-Text(
-store.title,
-color = titleColor, fontSize = 13.sp,
-fontWeight = FontWeight(600), letterSpacing = 0.02.sp,
-textAlign = TextAlign.Center,
-modifier = Modifier.fillMaxWidth()
-.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp)
-)
-if (store.loading) {
-Box(
-Modifier.fillMaxWidth().padding(vertical = 32.dp),
-contentAlignment = Alignment.Center
-) {
-Text("正在找其它版本…", color = subColor, fontSize = 14.sp)
-}
-} else if (store.empty) {
-Box(
-Modifier.fillMaxWidth().padding(vertical = 32.dp),
-contentAlignment = Alignment.Center
-) {
-Text("没找到其它版本", color = subColor, fontSize = 14.sp)
-}
-} else {
-LazyColumn(
-Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 8.dp)
-) {
-items(store.rows, key = { AqData.keyOf(it.song) + "|" + it.plat}) { row ->
-RoamRowItem(
-row, nameColor, subColor, surface2, curBg, accent,
-onClick = {
-val songJson = row.song.toString()
-dismiss()
-try {
-ctx.startService(
-Intent(ctx, KeepAliveService::class.java).apply {
-action = KeepAliveService.ACTION_BRAIN_CMD
-putExtra("cmd", "roam_play")
-putExtra("song", songJson)
-putExtra("plat", row.plat)
-putExtra("platLabel", row.platLabel)
-}
-)
-} catch (_: Exception) {
-try {
-Toast.makeText(ctx, "切换失败", Toast.LENGTH_SHORT).show()
-} catch (_: Exception) {
-}
-}
-}
-)
-}
-}
-}
-}
-// 占位量高:面板根 Box 的实际高
-}
-}
-}
+    // 打开即搜;gen 守卫防旧结果覆盖新一轮
+    val gen = store.gen
+    LaunchedEffect(gen) {
+        if (!store.open) return@LaunchedEffect
+        val g = gen
+        val name = store.curName
+        val artist = store.curArtist
+        val curKey = NativeQueueStore.curKey
+        val found = try {
+            withContext(Dispatchers.IO) { roamSearch(name, artist, curKey) }
+        } catch (_: Exception) {
+            emptyList()
+        }
+        if (g != store.gen || !store.open) return@LaunchedEffect
+        store.rows = found
+        store.loading = false
+        store.empty = found.isEmpty()
+    }
+
+    // 列表到顶判定(照网页 atTop:离顶 8px 以内算到顶)
+    fun listAtTop(): Boolean =
+        listState.firstVisibleItemIndex == 0 &&
+            listState.firstVisibleItemScrollOffset <= with(density) { 8.dp.roundToPx() }
+
+    // 拖动跟手淡出(照网页):卡片透明度 max(0.28, 1-位移/卡高),遮罩不动
+    fun snapDragAlpha(off: Float) {
+        val h = sheetHPx.value
+        if (h > 0) {
+            scope.launch {
+                panelAlpha.snapTo(maxOf(0.28f, 1f - (off / h).coerceIn(0f, 1f)))
+            }
+        }
+    }
+
+    // 下滑关闭(与播放列表卡片同一手势):下拉过 10dp 判定,列表到顶才
+    // 拖卡片;没到顶本次触摸取消。只认手指拖,甩回顶部不关;松手过
+    // 70dp 关、没过回弹,不看速度
+    var gestureMode by remember { mutableStateOf(0) } // 0未定 1拖卡片 2取消
+    var gestureAccum by remember { mutableStateOf(0f) }
+    var gesturePending by remember { mutableStateOf(0f) }
+    var gestureOffset by remember { mutableStateOf(0f) }
+    var gestureFlinging by remember { mutableStateOf(false) }
+    val sheetNested = object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            if (source != NestedScrollSource.Drag) return Offset.Zero
+            if (gestureFlinging) {
+                gestureFlinging = false
+                gestureMode = 0
+                gestureAccum = 0f
+                gesturePending = 0f
+            }
+            gestureAccum += available.y
+            if (gestureMode == 0 && gestureAccum > with(density) { 10.dp.toPx() }) {
+                gestureMode = if (listAtTop()) 1 else 2
+                if (gestureMode == 1) {
+                    scope.launch { offsetY.stop() }
+                    gestureOffset = (offsetY.value + gesturePending)
+                        .coerceIn(0f, if (sheetHPx.value > 0) sheetHPx.value.toFloat() else Float.MAX_VALUE)
+                    gesturePending = 0f
+                    scope.launch { offsetY.snapTo(gestureOffset) }
+                    snapDragAlpha(gestureOffset)
+                }
+            }
+            if (gestureMode == 1 && gestureOffset > 0f && available.y < 0f) {
+                val consumed = maxOf(available.y, -gestureOffset)
+                gestureOffset += consumed
+                scope.launch { offsetY.snapTo(gestureOffset) }
+                snapDragAlpha(gestureOffset)
+                return Offset(0f, consumed)
+            }
+            return Offset.Zero
+        }
+
+        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+            if (source != NestedScrollSource.Drag) return Offset.Zero
+            if (available.y > 0f) {
+                when (gestureMode) {
+                    1 -> {
+                        gestureOffset = (gestureOffset + available.y)
+                            .coerceIn(0f, if (sheetHPx.value > 0) sheetHPx.value.toFloat() else Float.MAX_VALUE)
+                        scope.launch { offsetY.snapTo(gestureOffset) }
+                        snapDragAlpha(gestureOffset)
+                        return Offset(0f, available.y)
+                    }
+                    0 -> {
+                        gesturePending += available.y
+                        return Offset(0f, available.y)
+                    }
+                }
+            }
+            return Offset.Zero
+        }
+
+        override suspend fun onPreFling(available: Velocity): Velocity {
+            gestureFlinging = true
+            return Velocity.Zero
+        }
+
+        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+            gestureFlinging = false
+            if (gestureMode == 1) {
+                if (gestureOffset > with(density) { 70.dp.toPx() }) dismiss() else rebound()
+            }
+            gestureMode = 0
+            gestureAccum = 0f
+            gesturePending = 0f
+            return Velocity.Zero
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        // 遮罩:点击关闭
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = maskAlpha.value))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    enabled = sheetHPx.value > 0
+                ) { dismiss() }
+        )
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .offset { IntOffset(0, offsetY.value.roundToInt()) }
+                .alpha(panelAlpha.value)
+                .onSizeChanged { sheetHPx.value = it.height }
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(start = 12.dp, end = 12.dp, bottom = 16.dp)
+                .shadow(16.dp, RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(18.dp))
+                .background(surface)
+                .padding(bottom = 8.dp)
+        ) {
+            // 标题行:漫游 · 核心歌名(居中);整行可拖关(列表到顶才拖得动)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .pointerInput(Unit) {
+                        var dragPos = 0f
+                        var active = false
+                        detectVerticalDragGestures(
+                            onDragStart = {
+                                active = listAtTop()
+                                dragPos = offsetY.value
+                                if (active) scope.launch { offsetY.stop() }
+                            },
+                            onVerticalDrag = { change, dy ->
+                                if (!active) return@detectVerticalDragGestures
+                                change.consume()
+                                dragPos = (dragPos + dy)
+                                    .coerceIn(0f, if (sheetHPx.value > 0) sheetHPx.value.toFloat() else Float.MAX_VALUE)
+                                scope.launch { offsetY.snapTo(dragPos) }
+                                snapDragAlpha(dragPos)
+                            },
+                            onDragEnd = {
+                                if (!active) return@detectVerticalDragGestures
+                                if (dragPos > with(density) { 70.dp.toPx() }) dismiss() else rebound()
+                            },
+                            onDragCancel = { if (active) rebound() }
+                        )
+                    }
+                    .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 12.dp)
+            ) {
+                Text(
+                    text = store.title,
+                    fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    color = titleColor, letterSpacing = 0.3.sp,
+                    modifier = Modifier.align(Alignment.Center)
+                )
+            }
+            if (store.loading) {
+                Box(
+                    Modifier.fillMaxWidth().padding(vertical = 28.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("正在找其它版本…", color = subColor, fontSize = 14.sp)
+                }
+            } else if (store.empty) {
+                Box(
+                    Modifier.fillMaxWidth().padding(vertical = 28.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("没找到其它版本", color = subColor, fontSize = 14.sp)
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(top = 2.dp, bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = listMaxH)
+                        .padding(horizontal = 10.dp)
+                        .nestedScroll(sheetNested)
+                ) {
+                    items(store.rows, key = { AqData.keyOf(it.song) + "|" + it.plat }) { row ->
+                        RoamRowItem(
+                            row, nameColor, subColor, surface2, curBg, accent,
+                            onClick = {
+                                val songJson = row.song.toString()
+                                dismiss()
+                                try {
+                                    ctx.startService(
+                                        Intent(ctx, KeepAliveService::class.java).apply {
+                                            action = KeepAliveService.ACTION_BRAIN_CMD
+                                            putExtra("cmd", "roam_play")
+                                            putExtra("song", songJson)
+                                            putExtra("plat", row.plat)
+                                            putExtra("platLabel", row.platLabel)
+                                        }
+                                    )
+                                } catch (_: Exception) {
+                                    try {
+                                        Toast.makeText(ctx, "切换失败", Toast.LENGTH_SHORT).show()
+                                    } catch (_: Exception) {
+                                    }
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -476,7 +661,6 @@ val sub = row.platLabel + if (album.isNotEmpty()) " · $album" else ""
 val dur = fmtRoamDur(AqData.songDurationSec(row.song))
 Row(
 Modifier.fillMaxWidth()
-.padding(vertical = 2.dp)
 .clip(RoundedCornerShape(12.dp))
 .background(if (row.cur) curBg else Color.Transparent)
 .clickable { onClick()}
@@ -496,19 +680,19 @@ modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop
 )
 }
 }
-Spacer(Modifier.width(10.dp))
+Spacer(Modifier.width(12.dp))
 Column(Modifier.weight(1f)) {
 Text(
 row.song.optString("artist", ""),
 color = if (row.cur) accent else nameColor,
-fontSize = 15.sp,
-fontWeight = if (row.cur) FontWeight(700) else FontWeight(600),
+fontSize = 15.sp, letterSpacing = (-0.15).sp,
+fontWeight = if (row.cur) FontWeight.Bold else FontWeight.SemiBold,
 maxLines = 1, overflow = TextOverflow.Ellipsis
 )
+Spacer(Modifier.height(3.dp))
 Text(
-sub, color = subColor, fontSize = 12.sp,
-maxLines = 1, overflow = TextOverflow.Ellipsis,
-modifier = Modifier.padding(top = 1.dp)
+sub, color = subColor, fontSize = 12.sp, letterSpacing = (-0.12).sp,
+maxLines = 1, overflow = TextOverflow.Ellipsis
 )
 }
 if (dur.isNotEmpty()) {
