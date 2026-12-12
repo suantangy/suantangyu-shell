@@ -55,7 +55,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.layout
@@ -65,6 +64,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -334,8 +336,9 @@ private fun PlayingWave(accent: Color, playing: Boolean) {
 /** 3.84.16 自绘队列弹层(代 ModalBottomSheet):开/关/回位全走定长
  * 补间,与播放页同规格(cheng 定:两个面、打开关闭都滑、都一样)。
  * M3 sheet 的弹簧在本工程无法换规格,故自绘:遮罩淡入 + 面板平移,
- * 拖动关闭走标题行拖拽;列表滑动不牵动面板(照网页版),
- * 滑到顶不关。 */
+ * 下滑关闭照网页 setupBottomSheetGesture:标题栏与列表同一手势,
+ * 下拉过 10dp 判定、列表到顶才拖卡片、松手过 70dp 关,不看速度
+ * (甩回顶部不关)。 */
 @Composable
 fun NativeQueueRoot(
     onPlay: (String) -> Unit,
@@ -468,6 +471,99 @@ fun NativeQueueRoot(
     val openSignal = remember { store.hideSignal }
     LaunchedEffect(store.hideSignal) { if (store.hideSignal > openSignal) dismiss() }
 
+    // 列表到顶判定(照网页 atTop:离顶 8px 以内算到顶)
+    fun listAtTop(): Boolean =
+        listState.firstVisibleItemIndex == 0 &&
+            listState.firstVisibleItemScrollOffset <= with(density) { 8.dp.roundToPx() }
+
+    // 拖动跟手淡出(照网页):卡片透明度 max(0.28, 1-位移/卡高),遮罩不动
+    fun snapDragAlpha(off: Float) {
+        val h = sheetHState.value
+        if (h > 0) {
+            scope.launch {
+                panelAlpha.snapTo(maxOf(0.28f, 1f - (off / h).coerceIn(0f, 1f)))
+            }
+        }
+    }
+
+    // 下滑关闭(照网页 setupBottomSheetGesture):下拉过 10dp 判定,列表
+    // 到顶才进入拖卡片;没到顶本次触摸取消——列表照常滚,同一指滚到顶
+    // 也不接管,要抬手再拉。只认手指拖,甩动余速不转给卡片(甩回顶部
+    // 不关);松手位移过 70dp 关、没过回弹,不看速度
+    var gestureMode by remember { mutableStateOf(0) } // 0未定 1拖卡片 2取消
+    var gestureAccum by remember { mutableStateOf(0f) }
+    var gesturePending by remember { mutableStateOf(0f) }
+    var gestureOffset by remember { mutableStateOf(0f) }
+    var gestureFlinging by remember { mutableStateOf(false) }
+    val sheetNested = object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            if (source != NestedScrollSource.Drag) return Offset.Zero
+            if (gestureFlinging) {
+                // 甩动中手指按住列表:算新一次触摸,重新判定
+                gestureFlinging = false
+                gestureMode = 0
+                gestureAccum = 0f
+                gesturePending = 0f
+            }
+            gestureAccum += available.y
+            if (gestureMode == 0 && gestureAccum > with(density) { 10.dp.toPx() }) {
+                gestureMode = if (listAtTop()) 1 else 2
+                if (gestureMode == 1) {
+                    scope.launch { offsetY.stop() }
+                    gestureOffset = (offsetY.value + gesturePending)
+                        .coerceIn(0f, if (sheetHState.value > 0) sheetHState.value.toFloat() else Float.MAX_VALUE)
+                    gesturePending = 0f
+                    scope.launch { offsetY.snapTo(gestureOffset) }
+                    snapDragAlpha(gestureOffset)
+                }
+            }
+            if (gestureMode == 1 && gestureOffset > 0f && available.y < 0f) {
+                val consumed = maxOf(available.y, -gestureOffset)
+                gestureOffset += consumed
+                scope.launch { offsetY.snapTo(gestureOffset) }
+                snapDragAlpha(gestureOffset)
+                return Offset(0f, consumed)
+            }
+            return Offset.Zero
+        }
+
+        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+            if (source != NestedScrollSource.Drag) return Offset.Zero
+            if (available.y > 0f) {
+                when (gestureMode) {
+                    1 -> {
+                        gestureOffset = (gestureOffset + available.y)
+                            .coerceIn(0f, if (sheetHState.value > 0) sheetHState.value.toFloat() else Float.MAX_VALUE)
+                        scope.launch { offsetY.snapTo(gestureOffset) }
+                        snapDragAlpha(gestureOffset)
+                        return Offset(0f, available.y)
+                    }
+                    0 -> {
+                        gesturePending += available.y
+                        return Offset(0f, available.y)
+                    }
+                }
+            }
+            return Offset.Zero
+        }
+
+        override suspend fun onPreFling(available: Velocity): Velocity {
+            gestureFlinging = true
+            return Velocity.Zero
+        }
+
+        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+            gestureFlinging = false
+            if (gestureMode == 1) {
+                if (gestureOffset > with(density) { 70.dp.toPx() }) dismiss() else rebound()
+            }
+            gestureMode = 0
+            gestureAccum = 0f
+            gesturePending = 0f
+            return Velocity.Zero
+        }
+    }
+
     Box(Modifier.fillMaxSize()) {
         // 遮罩:独立补间淡入淡出(参数见上),点击关闭
         Box(
@@ -500,38 +596,28 @@ fun NativeQueueRoot(
                 Modifier
                     .fillMaxWidth()
                     .pointerInput(Unit) {
-                        val tracker = VelocityTracker()
                         var dragPos = 0f
+                        var active = false
                         detectVerticalDragGestures(
                             onDragStart = {
-                                tracker.resetTracking()
+                                // 照网页:标题栏与列表同一手势,列表没到顶拖标题栏不动
+                                active = listAtTop()
                                 dragPos = offsetY.value
-                                scope.launch { offsetY.stop() }
+                                if (active) scope.launch { offsetY.stop() }
                             },
                             onVerticalDrag = { change, dy ->
+                                if (!active) return@detectVerticalDragGestures
                                 change.consume()
                                 dragPos = (dragPos + dy)
                                     .coerceIn(0f, if (sheetHState.value > 0) sheetHState.value.toFloat() else Float.MAX_VALUE)
-                                tracker.addPosition(change.uptimeMillis, Offset(0f, dragPos))
-                                scope.launch {
-                                    offsetY.snapTo(dragPos)
-                                    val h = sheetHState.value
-                                    if (h > 0) {
-                                        maskAlpha.snapTo(0.45f * (1f - (dragPos / h).coerceIn(0f, 1f)))
-                                        panelAlpha.snapTo(1f - (dragPos / h).coerceIn(0f, 1f))
-                                    }
-                                }
+                                scope.launch { offsetY.snapTo(dragPos) }
+                                snapDragAlpha(dragPos)
                             },
                             onDragEnd = {
-                                val v = tracker.calculateVelocity().y
-                                val h = sheetHState.value
-                                when {
-                                    v < -1200f -> rebound()
-                                    offsetY.value > with(density) { 110.dp.toPx() } || v > 1200f -> dismiss()
-                                    else -> rebound()
-                                }
+                                if (!active) return@detectVerticalDragGestures
+                                if (dragPos > with(density) { 70.dp.toPx() }) dismiss() else rebound()
                             },
-                            onDragCancel = { rebound() }
+                            onDragCancel = { if (active) rebound() }
                         )
                     }
                     .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 12.dp)
@@ -604,6 +690,7 @@ fun NativeQueueRoot(
                         .fillMaxWidth()
                         .heightIn(max = listMaxH)
                         .padding(horizontal = 10.dp)
+                        .nestedScroll(sheetNested)
                 ) {
                     itemsIndexed(items, key = { idx, it -> "$idx|${it.key}" }) { i, item ->
                         val on = item.key == store.curKey
