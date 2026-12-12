@@ -526,10 +526,17 @@ private fun renderRingBitmap(sizeDp: Dp, density: Density, draw: DrawScope.() ->
     return img
 }
 
+// 切后台打开 app 时封面角度归 0 重新转(cheng 2026-12-13 定)
+internal object CoverReset {
+    var tick by mutableStateOf(0)
+    fun bump() { tick++ }
+}
+
 // 封面六款(照网页 .cs-stage CSS 数值):orig/vinyl/polaroid/sleeve/halo/holo
 @Composable
 private fun CoverArt(style: String, bmp: Bitmap?, title: String, playing: Boolean, accent: Color, artSize: androidx.compose.ui.unit.Dp) {
     var angle by remember { mutableStateOf(0f) }
+    LaunchedEffect(CoverReset.tick) { angle = 0f }
     LaunchedEffect(playing, style) {
         if (!playing) return@LaunchedEffect
         var last = 0L
