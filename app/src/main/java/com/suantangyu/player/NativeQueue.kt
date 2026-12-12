@@ -589,7 +589,6 @@ fun NativeQueueRoot(
                 .shadow(16.dp, RoundedCornerShape(18.dp))
                 .clip(RoundedCornerShape(18.dp))
                 .background(surface)
-                .padding(bottom = 8.dp)
         ) {
             // 标题行：播放列表 · N 首（居中）＋编辑/完成（右）；整行可拖关
             Box(

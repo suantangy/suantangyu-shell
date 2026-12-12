@@ -545,7 +545,6 @@ fun RoamSheet(dark: Boolean, accent: Color) {
                 .shadow(16.dp, RoundedCornerShape(18.dp))
                 .clip(RoundedCornerShape(18.dp))
                 .background(surface)
-                .padding(bottom = 8.dp)
         ) {
             // 标题行:漫游 · 核心歌名(居中);整行可拖关(列表到顶才拖得动)
             Box(
