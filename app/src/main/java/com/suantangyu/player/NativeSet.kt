@@ -125,6 +125,7 @@ object NativeSetStore {
     var dataVersion by mutableStateOf(0)
     var setLayer by mutableStateOf<GraphicsLayer?>(null)
     // 3.108.26：玻璃补录信号与录制计数（同主页成例）
+    var glassTick by mutableStateOf(0)
     var layerRecords = 0
     var setLayerTop by mutableStateOf<GraphicsLayer?>(null)
     var winLeftPx by mutableStateOf(0)

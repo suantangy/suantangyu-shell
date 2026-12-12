@@ -171,6 +171,7 @@ object NativeHomeStore {
     var homeLayer by mutableStateOf<GraphicsLayer?>(null)
     // 3.108.26：玻璃补录信号（回前台/获焦/切到本页时 +1，页面收到即
     // 补录一帧）与录制计数（Dock 垫图接班判定用）
+    var glassTick by mutableStateOf(0)
     var layerRecords = 0
     // 3.108.51 单树：槽位显隐（MainActivity.syncHomeView 计算后写入，
     // 语义同旧独立视图 INVISIBLE；ShellRoot 的 ShellSlot 只读）

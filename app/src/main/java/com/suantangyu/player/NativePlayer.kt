@@ -526,17 +526,26 @@ private fun renderRingBitmap(sizeDp: Dp, density: Density, draw: DrawScope.() ->
     return img
 }
 
+// 封面转动角度存页面外:播放页关掉整页拆掉,角度留着——
+// 从迷你条进/切后台回来都接着转,不再从 0 开始(cheng 2026-12-12 定)
+private object CoverAngleState {
+    var angle by mutableStateOf(0f)
+}
+
 // 封面六款(照网页 .cs-stage CSS 数值):orig/vinyl/polaroid/sleeve/halo/holo
 @Composable
 private fun CoverArt(style: String, bmp: Bitmap?, title: String, playing: Boolean, accent: Color, artSize: androidx.compose.ui.unit.Dp) {
-    var angle by remember { mutableStateOf(0f) }
+    var angle by CoverAngleState::angle
     LaunchedEffect(playing, style) {
         if (!playing) return@LaunchedEffect
         var last = 0L
         while (true) {
             withFrameMillis { ts ->
                 if (last == 0L) last = ts
-                val dt = ((ts - last) / 1000f).coerceIn(0f, 0.05f); last = ts
+                val rawDt = (ts - last) / 1000f; last = ts
+                // 间隔太久(切后台回来)第一帧不补跳,原地接着转;
+                // 掉帧最多补 20ms 的量,免得封面顿一下跳过去
+                val dt = if (rawDt > 0.05f) 0f else rawDt.coerceIn(0f, 0.02f)
                 val period = if (style == "holo") 18f else 16f
                 angle = (angle + dt * 360f / period) % 360f
             }

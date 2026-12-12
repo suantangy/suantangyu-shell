@@ -135,6 +135,7 @@ object NativeSearchStore {
     var dataVersion by mutableStateOf(0)
     var searchLayer by mutableStateOf<GraphicsLayer?>(null)
     // 3.108.26：玻璃补录信号与录制计数（同主页成例）
+    var glassTick by mutableStateOf(0)
     var layerRecords = 0
 
     // 3.89.1：顶部条带图层（换源菜单在搜索页的玻璃底）——searchLayer 只录
