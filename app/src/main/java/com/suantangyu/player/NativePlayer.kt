@@ -100,6 +100,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Canvas as GraphicsCanvas
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Density
+import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.PathParser
@@ -477,6 +484,47 @@ private fun eqPresetIdx(presets: List<String>, tok: String, std: Int): Int {
     return if (std < keys.size) std else -1
 }
 
+// conic 彩环一段段画(照网页 conic-gradient 色标,预乘色插值);
+// 只在预渲染成图时跑一次,平时转图不重画——逐帧重画 720 段拖累列表滑动
+private fun DrawScope.conicArc(radius: Float, width: Float, fromDeg: Float, opacity: Float,
+                               stops: List<Pair<Float, Color>>) {
+    val c = center
+    val steps = 720
+    for (i in 0 until steps) {
+        val deg = i * 360f / steps
+        var col = stops.last().second
+        for (j in 0 until stops.size - 1) {
+            val (d0, c0) = stops[j]; val (d1, c1) = stops[j + 1]
+            if (deg >= d0 && deg <= d1) {
+                val t = if (d1 > d0) (deg - d0) / (d1 - d0) else 0f
+                // CSS 渐变按预乘色插值:透明端不发黑,照此算
+                val a = c0.alpha + (c1.alpha - c0.alpha) * t
+                fun ch(x0: Float, x1: Float) = if (a > 0.001f)
+                    (x0 * c0.alpha + (x1 * c1.alpha - x0 * c0.alpha) * t) / a else 0f
+                col = Color(ch(c0.red, c1.red), ch(c0.green, c1.green), ch(c0.blue, c1.blue), a); break
+            }
+        }
+        if (col.alpha <= 0.001f) continue
+        drawArc(
+            col.copy(alpha = col.alpha * opacity),
+            startAngle = fromDeg + deg - 90f, sweepAngle = 360f / steps + 0.5f,
+            useCenter = false,
+            topLeft = Offset(c.x - radius, c.y - radius),
+            size = Size(radius * 2, radius * 2),
+            style = Stroke(width = width, cap = StrokeCap.Butt)
+        )
+    }
+}
+
+// 把彩环预渲染成一张图,之后 graphicsLayer 转图(显卡的活,几乎不费劲)
+private fun renderRingBitmap(sizeDp: Dp, density: Density, draw: DrawScope.() -> Unit): ImageBitmap {
+    val px = (sizeDp.value * density.density).roundToInt().coerceAtLeast(1)
+    val img = ImageBitmap(px, px)
+    CanvasDrawScope().draw(density, LayoutDirection.Ltr, GraphicsCanvas(img),
+        Size(px.toFloat(), px.toFloat())) { draw() }
+    return img
+}
+
 // 封面六款(照网页 .cs-stage CSS 数值):orig/vinyl/polaroid/sleeve/halo/holo
 @Composable
 private fun CoverArt(style: String, bmp: Bitmap?, title: String, playing: Boolean, accent: Color, artSize: androidx.compose.ui.unit.Dp) {
@@ -563,58 +611,40 @@ private fun CoverArt(style: String, bmp: Bitmap?, title: String, playing: Boolea
                 )
             }
         }
-        // 光环:盘面缩小20,加上光圈总直径=artSize+36(约332)
+        // 光环:盘面缩小20,加上光圈总直径=artSize+36(约332);彩环预渲染转图
         "halo" -> Box(Modifier.size(artSize), contentAlignment = Alignment.Center) {
             Box(Modifier.size(artSize - 20.dp).graphicsLayer { rotationZ = angle }) {
                 Art(Modifier.fillMaxSize(), artSize / 2)
             }
-            Canvas(Modifier.size(artSize - 20.dp)) {
-                val c = center; val r0 = size.minDimension / 2f
-                // 逐点照网页 .cs-halo-ring::before/::after 的 conic-gradient 色标
-                // 网页 conic 0deg 在正上方顺时针;Compose drawArc 0deg 在正右,故 -90
-                fun conicArc(radius: Float, width: Float, rot: Float, fromDeg: Float, opacity: Float,
-                             stops: List<Pair<Float, Color>>) {
-                    val steps = 720
-                    for (i in 0 until steps) {
-                        val deg = i * 360f / steps
-                        var col = stops.last().second
-                        for (j in 0 until stops.size - 1) {
-                            val (d0, c0) = stops[j]; val (d1, c1) = stops[j + 1]
-                            if (deg >= d0 && deg <= d1) {
-                                val t = if (d1 > d0) (deg - d0) / (d1 - d0) else 0f
-                                // CSS 渐变按预乘色插值:透明端不发黑,照此算
-                                val a = c0.alpha + (c1.alpha - c0.alpha) * t
-                                fun ch(x0: Float, x1: Float) = if (a > 0.001f)
-                                    (x0 * c0.alpha + (x1 * c1.alpha - x0 * c0.alpha) * t) / a else 0f
-                                col = Color(ch(c0.red, c1.red), ch(c0.green, c1.green), ch(c0.blue, c1.blue), a); break
-                            }
-                        }
-                        if (col.alpha <= 0.001f) continue
-                        drawArc(
-                            col.copy(alpha = col.alpha * opacity),
-                            startAngle = fromDeg + deg + rot - 90f, sweepAngle = 360f / steps + 0.5f,
-                            useCenter = false,
-                            topLeft = Offset(c.x - radius, c.y - radius),
-                            size = androidx.compose.ui.geometry.Size(radius * 2, radius * 2),
-                            style = Stroke(width = width, cap = StrokeCap.Butt)
-                        )
+            val density = LocalDensity.current
+            val ringD = artSize + 52.dp
+            val tr = Color.Transparent
+            // ::before inset:-5(相对 ring 的 -12)=盘外17,环宽2.5~3,4s,opacity.88;
+            // 辉光(box-shadow 盘外12一圈)同图,同心圆转起来看不出
+            val beforeBmp = remember(artSize, accent, density.density) {
+                renderRingBitmap(ringD, density) {
+                    val c = center; val r0 = (artSize - 20.dp).toPx() / 2f
+                    for (i in 0 until 12) {
+                        drawCircle(accent.copy(alpha = 0.16f * (1f - i / 12f) / 3f),
+                            radius = r0 + 12.dp.toPx() + i * 2.dp.toPx(), center = c,
+                            style = Stroke(width = 2.dp.toPx()))
                     }
+                    conicArc(r0 + 17.dp.toPx() - 1.4.dp.toPx(), 2.75.dp.toPx(), 0f, 0.88f, listOf(
+                        0f to tr, 250f to tr, 270f to accent.copy(alpha = 0.20f), 305f to accent,
+                        328f to Color.White.copy(alpha = 0.7f), 348f to accent, 360f to tr))
                 }
-                // .cs-halo-ring 的 box-shadow:盘外12一圈粉色辉光
-                for (i in 0 until 12) {
-                    drawCircle(accent.copy(alpha = 0.16f * (1f - i / 12f) / 3f), radius = r0 + 12.dp.toPx() + i * 2.dp.toPx(), center = c,
-                        style = Stroke(width = 2.dp.toPx()))
-                }
-                val tr = Color.Transparent
-                // ::before inset:-5(相对 ring 的 -12)=盘外17,环宽2.5~3,4s,opacity.88
-                conicArc(r0 + 17.dp.toPx() - 1.4.dp.toPx(), 2.75.dp.toPx(), angle * 4f, 0f, 0.88f, listOf(
-                    0f to tr, 250f to tr, 270f to accent.copy(alpha = 0.20f), 305f to accent,
-                    328f to Color.White.copy(alpha = 0.7f), 348f to accent, 360f to tr))
-                // ::after inset:-16=盘外28,环宽1.5~2,8s反转,opacity.4,from 180deg
-                conicArc(r0 + 28.dp.toPx() - 0.9.dp.toPx(), 1.75.dp.toPx(), -angle * 2f, 180f, 0.4f, listOf(
-                    0f to tr, 290f to tr, 310f to accent.copy(alpha = 0.28f),
-                    330f to accent.copy(alpha = 0.45f), 360f to tr))
             }
+            // ::after inset:-16=盘外28,环宽1.5~2,8s反转,opacity.4,from 180deg
+            val afterBmp = remember(artSize, accent, density.density) {
+                renderRingBitmap(ringD, density) {
+                    val r0 = (artSize - 20.dp).toPx() / 2f
+                    conicArc(r0 + 28.dp.toPx() - 0.9.dp.toPx(), 1.75.dp.toPx(), 180f, 0.4f, listOf(
+                        0f to tr, 290f to tr, 310f to accent.copy(alpha = 0.28f),
+                        330f to accent.copy(alpha = 0.45f), 360f to tr))
+                }
+            }
+            Image(beforeBmp, null, Modifier.size(ringD).graphicsLayer { rotationZ = angle * 4f })
+            Image(afterBmp, null, Modifier.size(ringD).graphicsLayer { rotationZ = -angle * 2f })
         }
         "holo" -> Box(Modifier.size(artSize)) {
             // 盘面(不裁外圈:光圈在盘外18)
@@ -624,42 +654,34 @@ private fun CoverArt(style: String, bmp: Bitmap?, title: String, playing: Boolea
                 Modifier.size(artSize * 0.86f).align(Alignment.Center)
                     .graphicsLayer { rotationZ = angle }
             ) { Art(Modifier.fillMaxSize(), artSize / 2) }
+            // 彩虹环+内圈弧预渲染转图(整圈有色,逐帧重画约860段太贵)
+            val density = LocalDensity.current
+            val ringD = artSize + 40.dp
+            val tr = Color.Transparent
+            // .cs-holo-ring inset:-18,环宽2~3,6s,opacity.95,色标照网页
+            val ringBmp = remember(artSize, accent, density.density) {
+                renderRingBitmap(ringD, density) {
+                    val r0 = artSize.toPx() / 2f
+                    conicArc(r0 + 18.dp.toPx() - 1.25.dp.toPx(), 2.5.dp.toPx(), 0f, 0.95f, listOf(
+                        0f to tr, 40f to accent.copy(alpha = 0.55f), 80f to Color(0xFF78DCFF).copy(alpha = 0.5f),
+                        130f to Color(0xFFFF78DC).copy(alpha = 0.45f), 180f to tr,
+                        230f to Color(0xFFB48CFF).copy(alpha = 0.5f), 280f to Color(0xFF50DCC8).copy(alpha = 0.45f), 360f to tr))
+                }
+            }
+            // ::after inset:6(相对 ring)=盘外12,环宽1~1.5,10s反转,opacity.7,from 180
+            val innerBmp = remember(artSize, density.density) {
+                renderRingBitmap(ringD, density) {
+                    val r0 = artSize.toPx() / 2f
+                    conicArc(r0 + 12.dp.toPx() - 0.6.dp.toPx(), 1.25.dp.toPx(), 180f, 0.7f, listOf(
+                        0f to tr, 260f to tr, 300f to Color.White.copy(alpha = 0.55f), 340f to tr, 360f to tr))
+                }
+            }
+            Image(ringBmp, null, Modifier.size(ringD).align(Alignment.Center)
+                .graphicsLayer { rotationZ = angle * 3f })
+            Image(innerBmp, null, Modifier.size(ringD).align(Alignment.Center)
+                .graphicsLayer { rotationZ = -angle * 1.8f })
             Canvas(Modifier.fillMaxSize()) {
                 val c = center; val r0 = size.minDimension / 2f
-                fun conicArc(radius: Float, width: Float, rot: Float, fromDeg: Float, opacity: Float,
-                             stops: List<Pair<Float, Color>>) {
-                    val steps = 720
-                    for (i in 0 until steps) {
-                        val deg = i * 360f / steps
-                        var col = stops.last().second
-                        for (j in 0 until stops.size - 1) {
-                            val (d0, c0) = stops[j]; val (d1, c1) = stops[j + 1]
-                            if (deg >= d0 && deg <= d1) {
-                                val t = if (d1 > d0) (deg - d0) / (d1 - d0) else 0f
-                                val a = c0.alpha + (c1.alpha - c0.alpha) * t
-                                fun ch(x0: Float, x1: Float) = if (a > 0.001f)
-                                    (x0 * c0.alpha + (x1 * c1.alpha - x0 * c0.alpha) * t) / a else 0f
-                                col = Color(ch(c0.red, c1.red), ch(c0.green, c1.green), ch(c0.blue, c1.blue), a); break
-                            }
-                        }
-                        if (col.alpha <= 0.001f) continue
-                        drawArc(col.copy(alpha = col.alpha * opacity),
-                            startAngle = fromDeg + deg + rot - 90f, sweepAngle = 360f / steps + 0.5f,
-                            useCenter = false,
-                            topLeft = Offset(c.x - radius, c.y - radius),
-                            size = androidx.compose.ui.geometry.Size(radius * 2, radius * 2),
-                            style = Stroke(width = width, cap = StrokeCap.Butt))
-                    }
-                }
-                val tr = Color.Transparent
-                // .cs-holo-ring inset:-18,环宽2~3,6s,opacity.95,色标照网页
-                conicArc(r0 + 18.dp.toPx() - 1.25.dp.toPx(), 2.5.dp.toPx(), angle * 3f, 0f, 0.95f, listOf(
-                    0f to tr, 40f to accent.copy(alpha = 0.55f), 80f to Color(0xFF78DCFF).copy(alpha = 0.5f),
-                    130f to Color(0xFFFF78DC).copy(alpha = 0.45f), 180f to tr,
-                    230f to Color(0xFFB48CFF).copy(alpha = 0.5f), 280f to Color(0xFF50DCC8).copy(alpha = 0.45f), 360f to tr))
-                // ::after inset:6(相对 ring)=盘外12,环宽1~1.5,10s反转,opacity.7,from 180
-                conicArc(r0 + 12.dp.toPx() - 0.6.dp.toPx(), 1.25.dp.toPx(), -angle * 1.8f, 180f, 0.7f, listOf(
-                    0f to tr, 260f to tr, 300f to Color.White.copy(alpha = 0.55f), 340f to tr, 360f to tr))
                 // .cs-holo-scan inset:-4,3.6s ease-in-out 上下扫,色标照网页
                 val ph = ((angle / 360f * 18f / 3.6f) % 1f)
                 val tri = if (ph < 0.5f) ph * 2f else (1f - ph) * 2f
