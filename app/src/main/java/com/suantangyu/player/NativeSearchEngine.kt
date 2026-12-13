@@ -73,6 +73,7 @@ object NativeSearchEngine {
     private var cachePlaylist = listOf<JSONObject>()
     private var chips = listOf<String>()
     private var inputDebounce: Runnable? = null
+    private var chipTimerOn = false
 
     // 歌手内页
     private class SingerPageState(
@@ -1662,6 +1663,36 @@ object NativeSearchEngine {
         "英文歌", "说唱", "民谣", "摇滚"
     )
 
+    // 热词星星闪(照网页 twinkleChips):每 3.2 秒随机 2-4 个静默换词
+    private fun startChipRotate() {
+        if (chipTimerOn) return
+        chipTimerOn = true
+        val r = object : Runnable {
+            override fun run() {
+                if (owns() && kw.isEmpty() && chips.isNotEmpty() && singerPage == null) {
+                    val cur = chips.toMutableList()
+                    val shown = cur.toMutableSet()
+                    val flashN = minOf(cur.size, 2 + (Math.random() * 3).toInt())
+                    val picked = HashSet<Int>()
+                    while (picked.size < flashN) {
+                        picked.add((Math.random() * cur.size).toInt())
+                    }
+                    for (ix in picked) {
+                        val cand = CHIP_POOL.filter { it !in shown }
+                        if (cand.isEmpty()) break
+                        val w = cand[(Math.random() * cand.size).toInt()]
+                        shown.remove(cur[ix]); shown.add(w)
+                        cur[ix] = w
+                    }
+                    chips = cur
+                    push()
+                }
+                mainHandler.postDelayed(this, 3200)
+            }
+        }
+        mainHandler.postDelayed(r, 3200)
+    }
+
     private fun pickChipBatch(): List<String> {
         val cssW = if (NativeHomeStore.dprF > 0) {
             (NativeHomeStore.screenWPx / NativeHomeStore.dprF).toInt()
@@ -1675,7 +1706,7 @@ object NativeSearchEngine {
         val st = JSONObject()
         st.put("v", 1)
         st.put("tab", tab)
-        st.put("ph", if (NativeAi.searchOn()) "歌曲、歌手、专辑，或一句话描述你想听的歌" else "歌曲、歌手、专辑、歌单")
+        st.put("ph", if (NativeAi.searchOn()) "歌曲、歌手，或一句话描述你想听的歌" else "歌曲、歌手、专辑、歌单")
         st.put("hdrTitle", if (NativeAi.searchOn()) "AI搜索" else "搜索")
         if (chips.isEmpty()) chips = pickChipBatch()
         st.put("chips", JSONArray(chips))
@@ -1713,7 +1744,12 @@ object NativeSearchEngine {
         } else if (tab == "song" && aiNoHit) {
             st.put("emptyText", "AI 没找到相关歌曲，换个说法试试")
         } else if (kw.isEmpty()) {
-            st.put("emptyText", "搜索 " + platName() + " 曲库 · 歌曲、歌手、专辑、歌单")
+            st.put(
+                "emptyText",
+                if (NativeAi.searchOn())
+                    "搜索 " + platName() + " 曲库 · 歌曲、歌手，或一句话描述你想听的歌"
+                else "搜索 " + platName() + " 曲库 · 歌曲、歌手、专辑、歌单"
+            )
         } else if (list.isEmpty()) {
             val noun = when (tab) {
                 "singer" -> "歌手"; "album" -> "专辑"; "playlist" -> "歌单"; else -> "歌曲"
@@ -2201,6 +2237,7 @@ object NativeSearchEngine {
             if (chips.isEmpty()) chips = pickChipBatch()
             push()
         }
+        startChipRotate()
     }
 
     /** 返回 true = 已原生处理，不要再转发网页 */
