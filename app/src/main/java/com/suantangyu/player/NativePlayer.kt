@@ -51,6 +51,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.requiredSize
@@ -2040,9 +2041,12 @@ fun NativePlayerRoot(
                 val bmp = CoverBitmap(shownCover)
                 CoverArt(coverStyle, bmp, st.title, st.playing, accent, artSize)
                 if (st.dmOn) {
+                    // 弹幕整屏宽:右边缘进、左边缘出(照网页 dmLayer 铺满 wrap)
                     DanmakuLayer(
                         st.songKey, st.playing,
-                        Modifier.fillMaxWidth().height(artSize)
+                        Modifier.offset(x = (-36).dp)
+                            .requiredWidth(conf.screenWidthDp.dp)
+                            .height(artSize)
                     )
                 }
             }
