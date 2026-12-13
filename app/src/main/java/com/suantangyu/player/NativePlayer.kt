@@ -72,6 +72,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
@@ -159,6 +160,7 @@ data class PlayerLine(
 
 object NativePlayerStore {
     var visible by mutableStateOf(false)
+    var closing by mutableStateOf(false)
     var hideSignal by mutableStateOf(0)
     var title by mutableStateOf("")
     var artist by mutableStateOf("")
@@ -526,24 +528,26 @@ private fun renderRingBitmap(sizeDp: Dp, density: Density, draw: DrawScope.() ->
     return img
 }
 
-// 切后台打开 app 时封面角度归 0 重新转(cheng 2026-12-13 定)
-internal object CoverReset {
-    var tick by mutableStateOf(0)
-    fun bump() { tick++ }
+// 封面转动角度存页面外:播放页关掉整页拆掉,角度留着——
+// 从迷你条进/切后台回来都接着转,不再从 0 开始(cheng 2026-12-12 定)
+private object CoverAngleState {
+    var angle by mutableStateOf(0f)
 }
 
 // 封面六款(照网页 .cs-stage CSS 数值):orig/vinyl/polaroid/sleeve/halo/holo
 @Composable
 private fun CoverArt(style: String, bmp: Bitmap?, title: String, playing: Boolean, accent: Color, artSize: androidx.compose.ui.unit.Dp) {
-    var angle by remember { mutableStateOf(0f) }
-    LaunchedEffect(CoverReset.tick) { angle = 0f }
+    var angle by CoverAngleState::angle
     LaunchedEffect(playing, style) {
         if (!playing) return@LaunchedEffect
         var last = 0L
         while (true) {
             withFrameMillis { ts ->
                 if (last == 0L) last = ts
-                val dt = ((ts - last) / 1000f).coerceIn(0f, 0.05f); last = ts
+                val rawDt = (ts - last) / 1000f; last = ts
+                // 间隔太久(切后台回来)第一帧不补跳,原地接着转;
+                // 掉帧最多补 20ms 的量,免得封面顿一下跳过去
+                val dt = if (rawDt > 0.05f) 0f else rawDt.coerceIn(0f, 0.02f)
                 val period = if (style == "holo") 18f else 16f
                 angle = (angle + dt * 360f / period) % 360f
             }
@@ -1532,6 +1536,7 @@ fun NativePlayerRoot(
     // 打开 0→1、关闭 1→0、拖动跟手溶解,与位移补间并行
     val pageAlpha = remember { Animatable(0f) }
     var closing by remember { mutableStateOf(false) }
+    SideEffect { if (st.closing != closing) st.closing = closing }
     // 关闭:定长补间,到点即结束——和网页版收回同一个机制(网页版
     // 实测 3 帧加速出画、无尾巴)。旧版弹簧(ζ0.92、目标=屏高)在最
     // 后一段渐近爬行:原始帧率录屏实测主滑行后还有约 0.25s 低速

@@ -398,7 +398,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        CoverReset.bump()
         bumpGlassTicks()
         // 3.108.0：回前台对账改全原生（原向数据页重取推送的两路已删）：
         // Dock 外观按存储重对齐、曲目快照从服务刷新一遍
