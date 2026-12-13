@@ -519,17 +519,10 @@ private fun DrawScope.conicArc(radius: Float, width: Float, fromDeg: Float, opac
 
 // 把彩环预渲染成一张图,之后 graphicsLayer 转图(显卡的活,几乎不费劲)
 private fun renderRingBitmap(sizeDp: Dp, density: Density, draw: DrawScope.() -> Unit): ImageBitmap {
-    // -630:彩环图半尺寸渲染(数据量 1/4)——回前台首帧两张大图重传
-    // 显卡冻住封面转动,黑胶无环图不顿实证;环细带辉光,半尺寸放大
-    // 显示观感待 cheng 对照
-    val scale = 0.5f
-    val px = (sizeDp.value * density.density * scale).roundToInt().coerceAtLeast(1)
+    val px = (sizeDp.value * density.density).roundToInt().coerceAtLeast(1)
     val img = ImageBitmap(px, px)
-    CanvasDrawScope().draw(
-        Density(density.density * scale, density.fontScale),
-        LayoutDirection.Ltr, GraphicsCanvas(img),
-        Size(px.toFloat(), px.toFloat())
-    ) { draw() }
+    CanvasDrawScope().draw(density, LayoutDirection.Ltr, GraphicsCanvas(img),
+        Size(px.toFloat(), px.toFloat())) { draw() }
     return img
 }
 
@@ -660,8 +653,10 @@ private fun CoverArt(style: String, bmp: Bitmap?, title: String, playing: Boolea
                         330f to accent.copy(alpha = 0.45f), 360f to tr))
                 }
             }
-            Image(beforeBmp, null, Modifier.requiredSize(ringD).graphicsLayer { rotationZ = angle * 4f })
-            Image(afterBmp, null, Modifier.requiredSize(ringD).graphicsLayer { rotationZ = -angle * 2f })
+            // -631 诊断:去彩环
+            // Image(beforeBmp, null, Modifier.requiredSize(ringD).graphicsLayer { rotationZ = angle * 4f })
+            // -631 诊断:去彩环
+            // Image(afterBmp, null, Modifier.requiredSize(ringD).graphicsLayer { rotationZ = -angle * 2f })
         }
         "holo" -> Box(Modifier.size(artSize)) {
             // 盘面(不裁外圈:光圈在盘外18)
@@ -693,10 +688,12 @@ private fun CoverArt(style: String, bmp: Bitmap?, title: String, playing: Boolea
                         0f to tr, 260f to tr, 300f to Color.White.copy(alpha = 0.55f), 340f to tr, 360f to tr))
                 }
             }
-            Image(ringBmp, null, Modifier.requiredSize(ringD).align(Alignment.Center)
-                .graphicsLayer { rotationZ = angle * 3f })
-            Image(innerBmp, null, Modifier.requiredSize(ringD).align(Alignment.Center)
-                .graphicsLayer { rotationZ = -angle * 1.8f })
+            // -631 诊断:去彩环
+            // Image(ringBmp, null, Modifier.requiredSize(ringD).align(Alignment.Center)
+            // .graphicsLayer { rotationZ = angle * 3f })
+            // -631 诊断:去彩环
+            // Image(innerBmp, null, Modifier.requiredSize(ringD).align(Alignment.Center)
+            // .graphicsLayer { rotationZ = -angle * 1.8f })
             Canvas(Modifier.fillMaxSize()) {
                 val c = center; val r0 = size.minDimension / 2f
                 // .cs-holo-scan inset:-4,3.6s ease-in-out 上下扫,色标照网页
