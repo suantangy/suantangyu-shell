@@ -211,6 +211,8 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this) {
             if (NativeQueueStore.visible) {
                 NativeQueueStore.hideSignal++
+            } else if (NativeStoryStore.open) {
+                NativeStoryStore.hideSignal++
             } else if (NativeCommentStore.open) {
                 NativeCommentStore.hideSignal++
             } else if (NativeRoamStore.open) {
@@ -494,6 +496,19 @@ class MainActivity : AppCompatActivity() {
                             ).show()
                         } else {
                             NativeCommentStore.openWith(sj)
+                        }
+                    } else if (tool == "story") {
+                        val sj = KeepAliveService.instance?.currentSongJson()
+                        val nm = sj?.optString("name", "")?.trim() ?: ""
+                        if (nm.isEmpty() || nm == "—") {
+                            android.widget.Toast.makeText(
+                                this, "先播放一首歌吧", android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        } else {
+                            val ar = sj?.optString("artist", "")?.ifEmpty {
+                                sj.optString("singer", "")
+                            } ?: ""
+                            NativeStoryStore.openWith(nm, ar.trim())
                         }
                     } else if (tool == "switchsrc" || tool == "switchplat") {
                         startService(Intent(this, KeepAliveService::class.java).apply {

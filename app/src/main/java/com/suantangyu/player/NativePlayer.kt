@@ -2911,5 +2911,6 @@ fun NativePlayerRoot(
 
         RoamSheet(st.pageDark, accent)
         CommentSheet(st.pageDark)
+        StorySheet(st.pageDark)
     }
 }
