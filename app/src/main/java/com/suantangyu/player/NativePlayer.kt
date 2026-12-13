@@ -179,6 +179,7 @@ object NativePlayerStore {
     var storyOn by mutableStateOf(false)
     var commentOn by mutableStateOf(true)
     var dmOn by mutableStateOf(false)
+    var songKey by mutableStateOf("")
     var ktvOn by mutableStateOf(false)
     var transOn by mutableStateOf(false)
     var composeBeat by mutableStateOf(0)
@@ -2038,6 +2039,12 @@ fun NativePlayerRoot(
             ) {
                 val bmp = CoverBitmap(shownCover)
                 CoverArt(coverStyle, bmp, st.title, st.playing, accent, artSize)
+                if (st.dmOn) {
+                    DanmakuLayer(
+                        st.songKey, st.playing,
+                        Modifier.fillMaxWidth().height(artSize)
+                    )
+                }
             }
             Spacer(Modifier.height(4.dp))
             // 歌词(整行;点行 seek;自动跟当前行,手动滚动后 3 秒内不抢)
@@ -2900,5 +2907,6 @@ fun NativePlayerRoot(
         }
 
         RoamSheet(st.pageDark, accent)
+        CommentSheet(st.pageDark)
     }
 }

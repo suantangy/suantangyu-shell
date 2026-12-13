@@ -211,6 +211,8 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this) {
             if (NativeQueueStore.visible) {
                 NativeQueueStore.hideSignal++
+            } else if (NativeCommentStore.open) {
+                NativeCommentStore.hideSignal++
             } else if (NativeRoamStore.open) {
                 NativeRoamStore.hideSignal++
             } else if (NativePlayerStore.visible) {
@@ -475,7 +477,25 @@ class MainActivity : AppCompatActivity() {
                     runJsOnPage("window.__aqOpenWebPlayer&&window.__aqOpenWebPlayer()")
                 },
                 onPlayerTool = { tool ->
-                    if (tool == "switchsrc" || tool == "switchplat") {
+                    if (tool == "danmaku") {
+                        val on = !NativePlayerStore.dmOn
+                        NativePlayerStore.dmOn = on
+                        NativeStorage.set("aq_dm_on", if (on) "1" else "0")
+                        if (on) {
+                            android.widget.Toast.makeText(
+                                this, "弹幕已开", android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    } else if (tool == "comment") {
+                        val sj = KeepAliveService.instance?.currentSongJson()
+                        if (sj == null || sj.optString("name", "").isEmpty()) {
+                            android.widget.Toast.makeText(
+                                this, "先播放一首歌吧", android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        } else {
+                            NativeCommentStore.openWith(sj)
+                        }
+                    } else if (tool == "switchsrc" || tool == "switchplat") {
                         startService(Intent(this, KeepAliveService::class.java).apply {
                             action = KeepAliveService.ACTION_BRAIN_CMD
                             putExtra("cmd", tool)
@@ -638,6 +658,7 @@ class MainActivity : AppCompatActivity() {
             // 3.84.38：显示的歌变了（切歌先行展示/真歌落地）→ 上一首的
             // 歌词/喜欢/音质作废，等网页推新歌的来；不然新标题下挂旧歌词
             val uiKey = o.optString("uiKey")
+            if (uiKey.isNotEmpty()) NativePlayerStore.songKey = uiKey
             if (uiKey.isNotEmpty() && uiKey != lastPlayerUiKey) {
                 lastPlayerUiKey = uiKey
                 NativePlayerStore.lyrics = emptyList()
@@ -840,6 +861,7 @@ class MainActivity : AppCompatActivity() {
             // 也在此跟住，onPlayerData 的 key 守卫才不会把新歌歌词误杀），
             // 并向网页补要播放页数据；歌词还没到时，后续同步再单次补要
             val uiKey = o.optString("uiKey")
+            if (uiKey.isNotEmpty()) NativePlayerStore.songKey = uiKey
             if (uiKey.isNotEmpty() && uiKey != lastPlayerUiKey) {
                 lastPlayerUiKey = uiKey
                 NativePlayerStore.lyrics = emptyList()
