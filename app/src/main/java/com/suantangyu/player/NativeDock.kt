@@ -354,9 +354,7 @@ private fun DockBackdropSlice(wash: Brush, solid: Boolean = false) {
     if (hazeState == null || Build.VERSION.SDK_INT < 31) return
     Box(Modifier.fillMaxSize()) {
         // -560：以 -545 为基线，只关 expandLayerBounds，不让 Dock 捕获边界外约 24dp 的内容；模糊 24dp、饱和度 1.85、无 tint、白罩子 0.78/0.62、取样 Sources、Haze 常开都不动。cheng 2026-12-08 令。
-        // -629:播放页打开盖住 Dock 时暂停玻璃采样(看不见还做 64dp
-        // 模糊,回前台首帧冻住封面转动);关闭动画开始即恢复
-        if (AqHazeEnabled && !(NativePlayerStore.visible && !NativePlayerStore.closing)) {
+        if (AqHazeEnabled) {
             Box(
                 Modifier.fillMaxSize().hazeBlur(
                     HazeInput.Sources(hazeState),

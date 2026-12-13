@@ -72,7 +72,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
@@ -160,7 +159,6 @@ data class PlayerLine(
 
 object NativePlayerStore {
     var visible by mutableStateOf(false)
-    var closing by mutableStateOf(false)
     var hideSignal by mutableStateOf(0)
     var title by mutableStateOf("")
     var artist by mutableStateOf("")
@@ -521,10 +519,17 @@ private fun DrawScope.conicArc(radius: Float, width: Float, fromDeg: Float, opac
 
 // 把彩环预渲染成一张图,之后 graphicsLayer 转图(显卡的活,几乎不费劲)
 private fun renderRingBitmap(sizeDp: Dp, density: Density, draw: DrawScope.() -> Unit): ImageBitmap {
-    val px = (sizeDp.value * density.density).roundToInt().coerceAtLeast(1)
+    // -630:彩环图半尺寸渲染(数据量 1/4)——回前台首帧两张大图重传
+    // 显卡冻住封面转动,黑胶无环图不顿实证;环细带辉光,半尺寸放大
+    // 显示观感待 cheng 对照
+    val scale = 0.5f
+    val px = (sizeDp.value * density.density * scale).roundToInt().coerceAtLeast(1)
     val img = ImageBitmap(px, px)
-    CanvasDrawScope().draw(density, LayoutDirection.Ltr, GraphicsCanvas(img),
-        Size(px.toFloat(), px.toFloat())) { draw() }
+    CanvasDrawScope().draw(
+        Density(density.density * scale, density.fontScale),
+        LayoutDirection.Ltr, GraphicsCanvas(img),
+        Size(px.toFloat(), px.toFloat())
+    ) { draw() }
     return img
 }
 
@@ -1536,7 +1541,6 @@ fun NativePlayerRoot(
     // 打开 0→1、关闭 1→0、拖动跟手溶解,与位移补间并行
     val pageAlpha = remember { Animatable(0f) }
     var closing by remember { mutableStateOf(false) }
-    SideEffect { if (st.closing != closing) st.closing = closing }
     // 关闭:定长补间,到点即结束——和网页版收回同一个机制(网页版
     // 实测 3 帧加速出画、无尾巴)。旧版弹簧(ζ0.92、目标=屏高)在最
     // 后一段渐近爬行:原始帧率录屏实测主滑行后还有约 0.25s 低速
