@@ -526,6 +526,19 @@ private fun renderRingBitmap(sizeDp: Dp, density: Density, draw: DrawScope.() ->
     return img
 }
 
+// 彩环图缓存页面外:-632 光环/全息回前台顿,疑播放页重新组合时
+// 现画两张环图(各720段);画一次存起来,进页/回前台直接拿
+private object RingBitmapCache {
+    private val map = LinkedHashMap<String, ImageBitmap>()
+    fun get(key: String, render: () -> ImageBitmap): ImageBitmap {
+        map[key]?.let { return it }
+        val bmp = render()
+        if (map.size >= 4) map.remove(map.keys.first())
+        map[key] = bmp
+        return bmp
+    }
+}
+
 // 封面转动角度存页面外:播放页关掉整页拆掉,角度留着——
 // 从迷你条进/切后台回来都接着转,不再从 0 开始(cheng 2026-12-12 定)
 private object CoverAngleState {
@@ -632,6 +645,7 @@ private fun CoverArt(style: String, bmp: Bitmap?, title: String, playing: Boolea
             // ::before inset:-5(相对 ring 的 -12)=盘外17,环宽2.5~3,4s,opacity.88;
             // 辉光(box-shadow 盘外12一圈)同图,同心圆转起来看不出
             val beforeBmp = remember(artSize, accent, density.density) {
+                RingBitmapCache.get("halo-before|$accent|${artSize.value}|${density.density}") {
                 renderRingBitmap(ringD, density) {
                     val c = center; val r0 = (artSize - 20.dp).toPx() / 2f
                     for (i in 0 until 12) {
@@ -643,20 +657,21 @@ private fun CoverArt(style: String, bmp: Bitmap?, title: String, playing: Boolea
                         0f to tr, 250f to tr, 270f to accent.copy(alpha = 0.20f), 305f to accent,
                         328f to Color.White.copy(alpha = 0.7f), 348f to accent, 360f to tr))
                 }
+                }
             }
             // ::after inset:-16=盘外28,环宽1.5~2,8s反转,opacity.4,from 180deg
             val afterBmp = remember(artSize, accent, density.density) {
+                RingBitmapCache.get("halo-after|$accent|${artSize.value}|${density.density}") {
                 renderRingBitmap(ringD, density) {
                     val r0 = (artSize - 20.dp).toPx() / 2f
                     conicArc(r0 + 28.dp.toPx() - 0.9.dp.toPx(), 1.75.dp.toPx(), 180f, 0.4f, listOf(
                         0f to tr, 290f to tr, 310f to accent.copy(alpha = 0.28f),
                         330f to accent.copy(alpha = 0.45f), 360f to tr))
                 }
+                }
             }
-            // -631 诊断:去彩环
-            // Image(beforeBmp, null, Modifier.requiredSize(ringD).graphicsLayer { rotationZ = angle * 4f })
-            // -631 诊断:去彩环
-            // Image(afterBmp, null, Modifier.requiredSize(ringD).graphicsLayer { rotationZ = -angle * 2f })
+            Image(beforeBmp, null, Modifier.requiredSize(ringD).graphicsLayer { rotationZ = angle * 4f })
+            Image(afterBmp, null, Modifier.requiredSize(ringD).graphicsLayer { rotationZ = -angle * 2f })
         }
         "holo" -> Box(Modifier.size(artSize)) {
             // 盘面(不裁外圈:光圈在盘外18)
@@ -672,6 +687,7 @@ private fun CoverArt(style: String, bmp: Bitmap?, title: String, playing: Boolea
             val tr = Color.Transparent
             // .cs-holo-ring inset:-18,环宽2~3,6s,opacity.95,色标照网页
             val ringBmp = remember(artSize, accent, density.density) {
+                RingBitmapCache.get("holo-ring|$accent|${artSize.value}|${density.density}") {
                 renderRingBitmap(ringD, density) {
                     val r0 = artSize.toPx() / 2f
                     conicArc(r0 + 18.dp.toPx() - 1.25.dp.toPx(), 2.5.dp.toPx(), 0f, 0.95f, listOf(
@@ -679,21 +695,22 @@ private fun CoverArt(style: String, bmp: Bitmap?, title: String, playing: Boolea
                         130f to Color(0xFFFF78DC).copy(alpha = 0.45f), 180f to tr,
                         230f to Color(0xFFB48CFF).copy(alpha = 0.5f), 280f to Color(0xFF50DCC8).copy(alpha = 0.45f), 360f to tr))
                 }
+                }
             }
             // ::after inset:6(相对 ring)=盘外12,环宽1~1.5,10s反转,opacity.7,from 180
             val innerBmp = remember(artSize, density.density) {
+                RingBitmapCache.get("holo-inner|${artSize.value}|${density.density}") {
                 renderRingBitmap(ringD, density) {
                     val r0 = artSize.toPx() / 2f
                     conicArc(r0 + 12.dp.toPx() - 0.6.dp.toPx(), 1.25.dp.toPx(), 180f, 0.7f, listOf(
                         0f to tr, 260f to tr, 300f to Color.White.copy(alpha = 0.55f), 340f to tr, 360f to tr))
                 }
+                }
             }
-            // -631 诊断:去彩环
-            // Image(ringBmp, null, Modifier.requiredSize(ringD).align(Alignment.Center)
-            // .graphicsLayer { rotationZ = angle * 3f })
-            // -631 诊断:去彩环
-            // Image(innerBmp, null, Modifier.requiredSize(ringD).align(Alignment.Center)
-            // .graphicsLayer { rotationZ = -angle * 1.8f })
+            Image(ringBmp, null, Modifier.requiredSize(ringD).align(Alignment.Center)
+                .graphicsLayer { rotationZ = angle * 3f })
+            Image(innerBmp, null, Modifier.requiredSize(ringD).align(Alignment.Center)
+                .graphicsLayer { rotationZ = -angle * 1.8f })
             Canvas(Modifier.fillMaxSize()) {
                 val c = center; val r0 = size.minDimension / 2f
                 // .cs-holo-scan inset:-4,3.6s ease-in-out 上下扫,色标照网页
