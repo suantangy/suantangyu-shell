@@ -2044,8 +2044,7 @@ fun NativePlayerRoot(
                     // 弹幕整屏宽:右边缘进、左边缘出(照网页 dmLayer 铺满 wrap)
                     DanmakuLayer(
                         st.songKey, st.playing,
-                        Modifier.offset(x = (-36).dp)
-                            .requiredWidth(conf.screenWidthDp.dp)
+                        Modifier.requiredWidth(conf.screenWidthDp.dp)
                             .height(artSize)
                     )
                 }
