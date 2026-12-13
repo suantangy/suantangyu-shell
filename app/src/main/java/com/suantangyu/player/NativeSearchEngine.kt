@@ -67,6 +67,7 @@ object NativeSearchEngine {
     @Volatile private var aiMs: Long? = null
     @Volatile private var verMs: Long? = null
     @Volatile private var aiNoHit = false
+    @Volatile private var aiPending = false
     private var cacheSong = listOf<JSONObject>()
     private var cacheSinger = listOf<JSONObject>()
     private var cacheAlbum = listOf<JSONObject>()
@@ -1775,7 +1776,7 @@ object NativeSearchEngine {
         }
         val rows = JSONArray()
         when (tab) {
-            "song" -> if (!aiNoHit) for (s in cacheSong) rows.put(songLite(s))
+            "song" -> if (!aiNoHit && !(busy && aiPending)) for (s in cacheSong) rows.put(songLite(s))
             "singer" -> for (sg in cacheSinger) {
                 val sub = ArrayList<String>()
                 if (sg.optInt("songnum", 0) > 0) sub.add(sg.optInt("songnum", 0).toString() + " 首")
@@ -1876,6 +1877,7 @@ object NativeSearchEngine {
         val mySeq = ++seq
         aiMode = false; aiNoHit = false; aiMs = null; verMs = null
         val aiOnSongTab = (forceSong || tab == "song") && NativeAi.searchOn() && NativeAi.configured()
+        aiPending = aiOnSongTab
         busy = true
         busyText = "正在 " + platName() + " 搜索中..."
         singerPage = null
@@ -1955,6 +1957,7 @@ object NativeSearchEngine {
                 push()
                 runAiSearchNative(mySeq, myKw)
             } else {
+                aiPending = false
                 busy = false
                 push()
             }
@@ -2008,6 +2011,7 @@ object NativeSearchEngine {
             val r = fetchAiSongs(mySeq, myKw)
             io.execute {
                 if (mySeq != seq) return@execute
+                aiPending = false
                 busy = false
                 if (r != null) {
                     synchronized(this) { cacheSong = r.first }
