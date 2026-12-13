@@ -113,6 +113,25 @@ private fun fmtDate(ms: Long): String =
 
 private fun https(u: String): String = u.replace(Regex("^http://"), "https://")
 
+// 总数可能是字符串;多键兜底
+private fun flexInt(o: JSONObject?, vararg keys: String): Int {
+    if (o == null) return 0
+    for (k in keys) {
+        val v = o.opt(k) ?: continue
+        val n = when (v) {
+            is Number -> v.toInt()
+            is String -> v.trim().toIntOrNull() ?: 0
+            else -> 0
+        }
+        if (n > 0) return n
+    }
+    return 0
+}
+
+// 评论正文里的字面 \n 还原成换行
+private fun unesc(t: String): String =
+    t.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\r", "\n")
+
 private fun parseWy(data: JSONObject): List<AqComment> {
     val list = data.optJSONArray("comments") ?: return emptyList()
     return (0 until list.length()).mapNotNull { i ->
@@ -236,7 +255,7 @@ fun fetchCommentsPage(
             val url = "https://music.163.com/api/v1/resource/comments/R_SO_4_" +
                 AqData.enc(mid) + "?limit=" + COMMENT_LIMIT + "&offset=" + offset
             val data = httpJson(url)
-            return parseWy(data) to data.optInt("total", 0)
+            return parseWy(data) to flexInt(data, "total")
         }
         "kw" -> {
             val url = "http://ncomment.kuwo.cn/com.s?f=web&type=get_comment&aapiver=1" +
@@ -296,7 +315,10 @@ fun fetchCommentsPage(
                 form
             )
             if (data.optInt("code", -1) != 0) throw Exception("QQ评论获取失败")
-            val total = data.optJSONObject("comment")?.optInt("commenttotal", 0) ?: 0
+            val total = flexInt(
+                data.optJSONObject("comment"),
+                "commenttotal", "totalcount", "commentcount", "total"
+            ).let { if (it > 0) it else flexInt(data, "total", "commenttotal") }
             return parseQq(data) to total
         }
         "kg" -> {
@@ -362,6 +384,7 @@ object NativeCommentStore {
     var total by mutableStateOf(0)
     var page by mutableStateOf(1)
     var loadingMore by mutableStateOf(false)
+    var hasMore by mutableStateOf(true)
     var gen by mutableStateOf(0)
     var hideSignal by mutableStateOf(0)
     var song: JSONObject? = null
@@ -377,6 +400,7 @@ object NativeCommentStore {
         error = ""
         loading = true
         loadingMore = false
+        hasMore = true
         gen++
         open = true
     }
@@ -517,8 +541,9 @@ fun CommentSheet(dark: Boolean) {
             }
             if (g != store.gen || !store.open) return@LaunchedEffect
             store.items = list
-            store.total = total
-            store.title = "精彩评论 · ${total}条"
+            store.total = maxOf(total, list.size)
+            store.hasMore = list.size >= COMMENT_LIMIT
+            store.title = "精彩评论 · ${store.total}条"
             if (list.isNotEmpty()) store.cursor = list.last().id
         } catch (e: Exception) {
             if (g != store.gen || !store.open) return@LaunchedEffect
@@ -535,7 +560,7 @@ fun CommentSheet(dark: Boolean) {
             last != null && last.index >= info.totalItemsCount - 3
         }.collect { nearEnd ->
             if (!nearEnd || store.loading || store.loadingMore) return@collect
-            if (store.page * COMMENT_LIMIT >= store.total) return@collect
+            if (!store.hasMore) return@collect
             val song = store.song ?: return@collect
             val g = store.gen
             store.loadingMore = true
@@ -546,8 +571,10 @@ fun CommentSheet(dark: Boolean) {
                 }
                 if (g == store.gen && store.open) {
                     store.page = next
-                    store.total = if (total > 0) total else store.total
                     store.items = store.items + list
+                    store.total = maxOf(if (total > 0) total else store.total, store.items.size)
+                    store.hasMore = list.size >= COMMENT_LIMIT
+                    store.title = "精彩评论 · ${store.total}条"
                     if (list.isNotEmpty()) store.cursor = list.last().id
                 }
             } catch (_: Exception) {
@@ -737,7 +764,7 @@ fun CommentSheet(dark: Boolean) {
                         }
                     }
                     item {
-                        val done = store.page * COMMENT_LIMIT >= store.total
+                        val done = !store.hasMore && store.items.isNotEmpty()
                         Box(
                             Modifier.fillMaxWidth().padding(vertical = 14.dp),
                             contentAlignment = Alignment.Center
@@ -745,7 +772,7 @@ fun CommentSheet(dark: Boolean) {
                             Text(
                                 when {
                                     store.loadingMore -> "加载更多…"
-                                    done && store.total > 0 -> "— 已全部加载 —"
+                                    done -> "— 已全部加载 —"
                                     else -> ""
                                 },
                                 color = label3, fontSize = 13.sp
@@ -802,7 +829,7 @@ private fun CommentRow(
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                c.text, color = nameColor, fontSize = 15.sp, lineHeight = 24.75.sp
+                unesc(c.text), color = nameColor, fontSize = 15.sp, lineHeight = 24.75.sp
             )
             if (c.liked > 0) {
                 Spacer(Modifier.height(6.dp))
