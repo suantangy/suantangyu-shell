@@ -59,6 +59,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -427,7 +428,15 @@ fun NativeSearchRoot(onAction: (String, String, String) -> Unit) {
     val listState = rememberLazyListState()
     var query by remember { mutableStateOf("") }
     val focusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+
+    // 页签槽位常驻不销毁，搜索框焦点会残留：切走再切回，没点框也
+    // 显示光标（cheng 录屏）。显隐变化时清焦点，没点就没有光标，
+    // 点了才聚焦弹键盘
+    LaunchedEffect(st.slotShown) {
+        focusManager.clearFocus()
+    }
 
     // 3.108.51：毛玻璃改走 Haze 同树采样（ShellRoot 挂 hazeSource、
     // Dock/菜单直接采样），本页不再录图层（底部条逐帧录制与顶部条带
