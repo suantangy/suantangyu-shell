@@ -1966,57 +1966,21 @@ object NativeSearchEngine {
 
     // ---------------- AI 搜索（网页 runAiSearch/fetchAiSongs 移植） ----------------
 
-    /** 强匹配判定（2026-12-14 cheng 定版四条，网页 aiStrongMatch 同步）：
+    /** 强匹配判定（2026-12-14 cheng 定版简单三条，网页 aiStrongMatch 同步）：
      * 1) ≤4字 → 老搜索（没结果也不兜底）
-     * 2) 5字+ 命中 → 老搜索：全部结果里标题逐字全等一首，或歌手+歌名
-     *    对上输入去掉「的」后的全部字，或「谁的歌/的歌曲/的音乐」结尾
-     *    去尾后与结果歌手名全等一首、或前5首至少4首同一歌手
-     *    （结果不足5首时至少3首同一歌手且占大半）
-     * 3) 5字+ 非句子非偏正短语 → 老搜索（旧搜索为空也不兜底）
-     * 4) 5字+ 句子（疑问/语气/意图词）或偏正短语（含「的」）→ AI */
+     * 2) 5字+ 全部结果里标题逐字全等一首 → 老搜索
+     * 3) 5字+ 带疑问/语气/意图词或数量说法 → AI；其余 → 老搜索
+     *    （旧搜索为空也不兜底，乱输入不叫 AI） */
     private fun aiStrongMatch(kwIn: String, songs: List<JSONObject>): Boolean {
         val k = kwIn.replace(Regex("\\s+"), "")
         if (k.length <= 4) return true
         val kl = k.lowercase()
-        fun norm(s: String): String = s.replace(Regex("\\s+"), "").lowercase()
-        // 规则2a：全部结果里标题逐字全等一首
         for (s in songs) {
-            val t = norm(s.optString("name", ""))
+            val t = s.optString("name", "").replace(Regex("\\s+"), "").lowercase()
             if (t.isNotEmpty() && t == kl) return true
         }
-        // 规则2b：歌手+歌名对上输入去掉「的」后的全部字
-        val noDe = kl.replace("的", "")
-        for (s in songs) {
-            val at = norm(s.optString("artist", "")) + norm(s.optString("name", ""))
-            if (at.isNotEmpty() && at == noDe) return true
-        }
-        // 规则2c：「谁的歌/的歌曲/的音乐」结尾
-        val suffix = listOf("的歌曲", "的音乐", "的歌").firstOrNull { k.endsWith(it) }
-        if (suffix != null && songs.isNotEmpty()) {
-            val prefix = k.dropLast(suffix.length).lowercase()
-            if (prefix.isNotEmpty()) {
-                for (s in songs) {
-                    if (norm(s.optString("artist", "")) == prefix) return true
-                }
-                val top = songs.take(5)
-                val counts = HashMap<String, Int>()
-                var best = 0
-                for (s in top) {
-                    val a = norm(s.optString("artist", ""))
-                    if (a.isEmpty()) continue
-                    val c = (counts[a] ?: 0) + 1
-                    counts[a] = c
-                    if (c > best) best = c
-                }
-                if (songs.size >= 5) {
-                    if (best >= 4) return true
-                } else if (best >= 3 && best * 2 > songs.size) return true
-            }
-        }
-        // 规则4：句子（疑问/语气/意图词）或偏正短语（含「的」）→ AI
-        if (Regex("谁|什么|啥|哪|怎么|为什么|多少|几|吗|呢|吧|推荐|想听|适合|来点|有没有|合唱|合作|对唱|写过|描述").containsMatchIn(kwIn)) return false
-        if (kwIn.contains("的")) return false
-        // 规则3：非句子非偏正短语 → 老搜索
+        if (Regex("谁|什么|啥|哪|怎么|为什么|多少|几|咋|如何|为何|是否|吗|呢|吧|推荐|想听|适合|来点|有没有|合唱|合作|对唱|写过|描述|给我|帮我|安利").containsMatchIn(kwIn)) return false
+        if (Regex("[0-9零一二两三四五六七八九十百]+首").containsMatchIn(kwIn)) return false
         return true
     }
 
