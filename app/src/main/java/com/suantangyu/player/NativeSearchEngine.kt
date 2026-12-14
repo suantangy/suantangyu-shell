@@ -1979,7 +1979,7 @@ object NativeSearchEngine {
             val t = s.optString("name", "").replace(Regex("\\s+"), "").lowercase()
             if (t.isNotEmpty() && t == kl) return true
         }
-        if (Regex("谁|什么|啥|哪|怎么|为什么|多少|几|咋|如何|为何|是否|吗|呢|吧|推荐|想听|适合|来点|有没有|合唱|合作|对唱|写过|描述|给我|帮我|安利").containsMatchIn(kwIn)) return false
+        if (Regex("谁|什么|啥|哪|怎么|为什么|多少|几|咋|如何|为何|是否|吗|呢|吧|推荐|想听|适合|来点|有没有|合唱|合作|对唱|写过|描述|给我|帮我|安利|想找|盘点|原唱|翻唱|一些").containsMatchIn(kwIn)) return false
         if (Regex("[0-9零一二两三四五六七八九十百]+首").containsMatchIn(kwIn)) return false
         return true
     }
