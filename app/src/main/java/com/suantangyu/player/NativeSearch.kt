@@ -581,6 +581,7 @@ fun NativeSearchRoot(onAction: (String, String, String) -> Unit) {
                             keyboardActions = KeyboardActions(onSearch = {
                                 onAction("submit", "", "")
                                 keyboard?.hide()
+                                focusManager.clearFocus()
                             }),
                             decorationBox = { inner ->
                                 Box(contentAlignment = Alignment.CenterStart) {
@@ -659,6 +660,7 @@ fun NativeSearchRoot(onAction: (String, String, String) -> Unit) {
                                             indication = null
                                         ) {
                                             query = word
+                                            focusManager.clearFocus()
                                             onAction("chip", idx.toString(), "")
                                         }
                                         .height(25.dp)
