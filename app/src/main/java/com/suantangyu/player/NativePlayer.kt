@@ -182,6 +182,7 @@ object NativePlayerStore {
     var dmOn by mutableStateOf(false)
     var songKey by mutableStateOf("")
     var ktvOn by mutableStateOf(false)
+    var lyricsFull by mutableStateOf(false)
     var transOn by mutableStateOf(false)
     var composeBeat by mutableStateOf(0)
     var accent by mutableStateOf(Color(0xFFE4002B))
@@ -1577,6 +1578,7 @@ fun NativePlayerRoot(
     // 「第一次能弹、后面弹不出」的真凶)
     val openSignal = remember { st.hideSignal }
     LaunchedEffect(st.hideSignal) { if (st.hideSignal > openSignal) close() }
+    LaunchedEffect(st.visible) { if (!st.visible) st.lyricsFull = false }
     val dragMod = Modifier.pointerInput(Unit) {
         val tracker = VelocityTracker()
         var dragPos = 0f
@@ -1997,6 +1999,7 @@ fun NativePlayerRoot(
             // (浏览器 normal 行高约 1.4 倍字号)比 Compose 默认(约
             // 1.29)高约 4dp、安全区约差 3dp;此处补 3dp,余下靠信息
             // 区标题/歌手显式行高(见下)补齐,封面落点与网页一致
+            if (!st.lyricsFull) {
             Spacer(Modifier.height(safeTop + 13.dp))
             Box(
                 Modifier.fillMaxWidth().then(dragMod),
@@ -2036,6 +2039,10 @@ fun NativePlayerRoot(
             val artSize = minOf(conf.screenWidthDp * 0.72f, 320f).dp
             Box(
                 Modifier.fillMaxWidth().then(dragMod)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { st.lyricsFull = true }
                     .padding(start = 36.dp, end = 36.dp, top = 8.dp, bottom = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -2051,6 +2058,7 @@ fun NativePlayerRoot(
                 }
             }
             Spacer(Modifier.height(4.dp))
+            }
             // 歌词(整行;点行 seek;自动跟当前行,手动滚动后 3 秒内不抢)
             // 歌词区(3.84.33 照网页版结构):网页歌词框 flex:1 直抵
             // 进度区顶,故事/喜欢/评论行(.np-extra-links)是
@@ -2060,7 +2068,13 @@ fun NativePlayerRoot(
             // 上下第二行被挤到框外渐隐区里看不见(cheng 录屏实锤
             // 只各露一行)。改同构:外 Box 占满弹性区(空态同理,
             // 3.84.26),故事行改浮层贴框底,列表直抵进度区间距
-            Box(Modifier.fillMaxWidth().weight(1f)) {
+            Box(
+                Modifier.fillMaxWidth().weight(1f).then(
+                    if (st.lyricsFull) Modifier.padding(
+                        top = safeTop + 56.dp, bottom = safeBot + 56.dp
+                    ) else Modifier
+                )
+            ) {
             // -611:当前行在 LyricsListContent 体内读进度 State,200ms 只刷歌词区
             LyricsListContent(
                 shownPosState, st.lyrics, lyOn, wht, darkUi, accent,
@@ -2074,6 +2088,7 @@ fun NativePlayerRoot(
             // 是固定粉 #FA2D48 填充(非主题色)。整行下移量 3.84.37
             // 改 9dp:双截图实测图标底边到进度线网页 60px(≈28dp)、
             // App 74px(≈35dp),差约 7dp,offset 2->9 补掉
+            if (!st.lyricsFull) {
             val label2 = if (darkUi) Color(0xFF3C3C43).copy(alpha = 0.72f)
                 else Color(0xFFEBEBF5).copy(alpha = 0.68f)
             Row(
@@ -2112,6 +2127,8 @@ fun NativePlayerRoot(
                 }
             }
             }
+            }
+            if (!st.lyricsFull) {
             Spacer(Modifier.height(6.dp))
             // 进度(四种样式与网页版一致:orbit 星轨/heart 心跳波/
             // bar 线条/glow 流光,跟随网页设置 aq_np_seek)
@@ -2471,6 +2488,7 @@ fun NativePlayerRoot(
                 }
             }
             Spacer(Modifier.height(18.dp + safeBot))
+            }
         }
       }
 

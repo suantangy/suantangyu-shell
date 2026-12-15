@@ -217,6 +217,8 @@ class MainActivity : AppCompatActivity() {
                 NativeCommentStore.hideSignal++
             } else if (NativeRoamStore.open) {
                 NativeRoamStore.hideSignal++
+            } else if (NativePlayerStore.visible && NativePlayerStore.lyricsFull) {
+                NativePlayerStore.lyricsFull = false
             } else if (NativePlayerStore.visible) {
                 NativePlayerStore.hideSignal++
             } else if (NativeSongSheetStore.visible) {
