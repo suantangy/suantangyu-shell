@@ -1746,6 +1746,7 @@ fun NativePlayerRoot(
     var morePopOpen by remember { mutableStateOf(false) }
     var coverPopOpen by remember { mutableStateOf(false) }
     var eqPopOpen by remember { mutableStateOf(false) }
+    var sleepPopOpen by remember { mutableStateOf(false) }
     var eqSel by remember {
         mutableStateOf((NativeStorage.get("aq_eq_sel") ?: "normal").let {
             if (it in listOf("normal","pop","rock","classical","dance","folk")) it else "normal"
@@ -2227,19 +2228,8 @@ fun NativePlayerRoot(
                                     }
                                 }
                                 "sleep" -> {
-                                    label = st.sleepLabel; on = false
-                                    action = {
-                                        val opts = listOf(
-                                            Triple(0, false, "定时"),
-                                            Triple(15, false, "15分"),
-                                            Triple(30, false, "30分"),
-                                            Triple(60, false, "60分"),
-                                            Triple(0, true, "本首后")
-                                        )
-                                        val idx = opts.indexOfFirst { it.third == st.sleepLabel }
-                                        val next = opts[(idx + 1) % opts.size]
-                                        onSleep(next.first, next.second, next.third)
-                                    }
+                                    label = st.sleepLabel; on = st.sleepLabel != "定时"
+                                    action = { sleepPopOpen = true }
                                 }
                                 "quality" -> {
                                     label = "音质"; on = false
@@ -2499,9 +2489,9 @@ fun NativePlayerRoot(
             val popWPx = with(density) { 168.dp.toPx() }
             val screenWPx = with(density) { conf.screenWidthDp.dp.toPx() }
             val popLeftPx = (anchorCenterPx - popWPx / 2f).coerceIn(
-                with(density) { 24.dp.toPx() },
-                (screenWPx - popWPx - with(density) { 24.dp.toPx() })
-                    .coerceAtLeast(with(density) { 24.dp.toPx() })
+                with(density) { 12.dp.toPx() },
+                (screenWPx - popWPx - with(density) { 12.dp.toPx() })
+                    .coerceAtLeast(with(density) { 12.dp.toPx() })
             )
             val popFg = if (darkUi) Color(0xFF1C1C1E) else Color.White
             Column(
@@ -2611,6 +2601,146 @@ fun NativePlayerRoot(
             }
         }
 
+        // 定时弹层（照网页 openSleepSheet：180 宽、标题「定时关闭」、
+        // 关闭/15/30/45/60 分钟/播完本首，样式同音质卡）
+        if (sleepPopOpen) {
+            Box(
+                Modifier.fillMaxSize().clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { sleepPopOpen = false }
+            )
+            val sIdx = toolOrder.indexOf("sleep").coerceAtLeast(0)
+            val sAnchorCenterPx = toolBarLeftPx + with(density) { 6.dp.toPx() } +
+                sIdx * toolCellPx - toolScrollState.value + toolCellPx / 2f
+            val sPopWPx = with(density) { 180.dp.toPx() }
+            val sScreenWPx = with(density) { conf.screenWidthDp.dp.toPx() }
+            val sPopLeftPx = (sAnchorCenterPx - sPopWPx / 2f).coerceIn(
+                with(density) { 12.dp.toPx() },
+                (sScreenWPx - sPopWPx - with(density) { 12.dp.toPx() })
+                    .coerceAtLeast(with(density) { 12.dp.toPx() })
+            )
+            val sPopFg = if (darkUi) Color(0xFF1C1C1E) else Color.White
+            Column(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .offset(
+                        x = with(density) { sPopLeftPx.toDp() },
+                        y = -(18.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 65.dp)
+                    )
+                    .width(180.dp)
+                    .clip(RoundedCornerShape(14.dp))
+            ) {
+              Box {
+                if (AqHazeEnabled) {
+                    Box(
+                        Modifier.matchParentSize().hazeBlur(
+                            HazeInput.Sources(qualityHazeState),
+                            style = HazeBlurStyle {
+                                blurRadius(40.dp)
+                                backgroundColor(Color(0xFFEDEDEF))
+                                noiseFactor(0f)
+                                colorEffects(
+                                    listOf(
+                                        HazeColorEffect.colorFilter(
+                                            ColorFilter.colorMatrix(
+                                                ColorMatrix().apply {
+                                                    setToSaturation(2.0f)
+                                                }
+                                            )
+                                        )
+                                    )
+                                )
+                            },
+                            expandLayerBounds = false
+                        )
+                    )
+                }
+                Box(
+                    Modifier.matchParentSize().background(
+                        if (darkUi) Color.White.copy(alpha = 0.72f)
+                        else Color(0xFF2C2C2E).copy(alpha = 0.78f)
+                    )
+                )
+                Column(Modifier.padding(6.dp)) {
+                Text(
+                    "定时关闭",
+                    color = sPopFg.copy(alpha = 0.45f),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight(600),
+                    modifier = Modifier.padding(start = 12.dp, top = 6.dp, bottom = 4.dp)
+                )
+                val sOpts = listOf(
+                    Triple(0, false, "关闭定时" to "取消倒计时"),
+                    Triple(15, false, "15 分钟" to ""),
+                    Triple(30, false, "30 分钟" to ""),
+                    Triple(45, false, "45 分钟" to ""),
+                    Triple(60, false, "60 分钟" to ""),
+                    Triple(0, true, "播完本首" to "本曲结束后停止")
+                )
+                sOpts.forEach { (mins, after, nameSub) ->
+                    val (name, sub) = nameSub
+                    val label = when {
+                        after -> "本首后"
+                        mins > 0 -> mins.toString() + "分"
+                        else -> "定时"
+                    }
+                    val on = st.sleepLabel == label
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                if (on) accent.copy(alpha = 0.10f)
+                                else Color.Transparent
+                            )
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                sleepPopOpen = false
+                                onSleep(mins, after, label)
+                                try {
+                                    Toast.makeText(
+                                        toolContext,
+                                        when {
+                                            after -> "播完本首后关闭"
+                                            mins > 0 -> "定时 " + mins + " 分钟后关闭"
+                                            else -> "已取消定时"
+                                        },
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                } catch (_: Exception) {}
+                            }
+                            .padding(horizontal = 12.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                name,
+                                color = if (on) accent else sPopFg,
+                                fontSize = 14.sp,
+                                fontWeight = if (on) FontWeight(600) else FontWeight.Normal,
+                                maxLines = 1
+                            )
+                            if (sub.isNotEmpty()) {
+                                Text(
+                                    sub,
+                                    color = sPopFg.copy(alpha = 0.45f),
+                                    fontSize = 11.sp,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                        if (on) {
+                            Text("✓", color = accent, fontSize = 14.sp)
+                        }
+                    }
+                }
+                }
+              }
+            }
+        }
+
         // 切源弹层（照网页 .np-more-pop：音源/平台/歌词三行，
         // 毛玻璃同音质卡，定位在切源按钮上方）
         if (morePopOpen) {
@@ -2627,9 +2757,9 @@ fun NativePlayerRoot(
             val mScreenWPx = with(density) { conf.screenWidthDp.dp.toPx() }
             // 照网页：卡中心对齐工具中心，左距随工具位置走，只钳边 10
             val mLeftPx = (mAnchorPx - mPopWPx / 2f).coerceIn(
-                with(density) { 24.dp.toPx() },
-                (mScreenWPx - mPopWPx - with(density) { 24.dp.toPx() })
-                    .coerceAtLeast(with(density) { 24.dp.toPx() })
+                with(density) { 12.dp.toPx() },
+                (mScreenWPx - mPopWPx - with(density) { 12.dp.toPx() })
+                    .coerceAtLeast(with(density) { 12.dp.toPx() })
             )
             val mFg = if (darkUi) Color(0xFF1C1C1E) else Color.White
             Column(
@@ -2700,9 +2830,8 @@ fun NativePlayerRoot(
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 name, color = mFg,
-                                fontSize = with(density) { 14.5.dp.toSp() },
-                                lineHeight = with(density) { 17.4.dp.toSp() },
-                                fontWeight = FontWeight(600), maxLines = 1
+                                fontSize = 14.sp,
+                                maxLines = 1
                             )
                         }
                     }
@@ -2725,9 +2854,9 @@ fun NativePlayerRoot(
             val cPopWPx = with(density) { 180.dp.toPx() }
             val cScreenWPx = with(density) { conf.screenWidthDp.dp.toPx() }
             val cLeftPx = (cAnchorPx - cPopWPx / 2f).coerceIn(
-                with(density) { 24.dp.toPx() },
-                (cScreenWPx - cPopWPx - with(density) { 24.dp.toPx() })
-                    .coerceAtLeast(with(density) { 24.dp.toPx() })
+                with(density) { 12.dp.toPx() },
+                (cScreenWPx - cPopWPx - with(density) { 12.dp.toPx() })
+                    .coerceAtLeast(with(density) { 12.dp.toPx() })
             )
             val cFg = if (darkUi) Color(0xFF1C1C1E) else Color.White
             Column(
@@ -2810,9 +2939,9 @@ fun NativePlayerRoot(
             val ePopWPx = with(density) { 180.dp.toPx() }
             val eScreenWPx = with(density) { conf.screenWidthDp.dp.toPx() }
             val eLeftPx = (eAnchorPx - ePopWPx / 2f).coerceIn(
-                with(density) { 24.dp.toPx() },
-                (eScreenWPx - ePopWPx - with(density) { 24.dp.toPx() })
-                    .coerceAtLeast(with(density) { 24.dp.toPx() })
+                with(density) { 12.dp.toPx() },
+                (eScreenWPx - ePopWPx - with(density) { 12.dp.toPx() })
+                    .coerceAtLeast(with(density) { 12.dp.toPx() })
             )
             val eFg = if (darkUi) Color(0xFF1C1C1E) else Color.White
             val eqState = remember(eqPopOpen) { eqReadState(toolContext) }
