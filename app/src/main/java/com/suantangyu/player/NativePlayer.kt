@@ -871,7 +871,7 @@ private fun LyricsListContent(
                                 else -> 0
                             },
                             lyOn = lyOn, base = base, darkUi = darkUi, showTr = transOn,
-                            onClick = { if (!full) onToggleFull() },
+                            onClick = { onToggleFull() },
                             ktvOn = ktvOn,
                             ktvPos = ktvPos,
                             nextT = lines.getOrNull(i + 1)?.t ?: (line.t + 2500)
@@ -1540,10 +1540,6 @@ fun NativePlayerRoot(
     // 页面淡入淡出(3.84.17 对齐网页版 .np:opacity .36s ease):
     // 打开 0→1、关闭 1→0、拖动跟手溶解,与位移补间并行
     val pageAlpha = remember { Animatable(0f) }
-    // 全屏歌词层自己的位移/淡出：下拉只滑歌词层，播放页背景不动，
-    // 不露出播放页后面的页面（cheng 录屏）
-    val fullOffsetY = remember { Animatable(0f) }
-    val fullAlpha = remember { Animatable(1f) }
     var closing by remember { mutableStateOf(false) }
     // 关闭:定长补间,到点即结束——和网页版收回同一个机制(网页版
     // 实测 3 帧加速出画、无尾巴)。旧版弹簧(ζ0.92、目标=屏高)在最
@@ -1633,76 +1629,6 @@ fun NativePlayerRoot(
                 }
             },
             onDragCancel = { rebound(0f) }
-        )
-    }
-
-    val fullDragMod = Modifier.pointerInput(Unit) {
-        val tracker = VelocityTracker()
-        var dragPos = 0f
-        fun rebound() {
-            scope.launch {
-                val frac = (fullOffsetY.value / screenHPx).coerceIn(0f, 1f)
-                val dur = (450 * frac).toInt().coerceIn(120, 450)
-                launch {
-                    fullAlpha.animateTo(
-                        1f,
-                        tween(
-                            durationMillis = (360 * frac).toInt().coerceIn(100, 360),
-                            easing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
-                        )
-                    )
-                }
-                fullOffsetY.animateTo(
-                    0f, tween(durationMillis = dur, easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f))
-                )
-            }
-        }
-        detectVerticalDragGestures(
-            onDragStart = {
-                tracker.resetTracking()
-                dragPos = fullOffsetY.value
-                scope.launch { fullOffsetY.stop() }
-            },
-            onVerticalDrag = { change, dy ->
-                dragPos = (dragPos + dy).coerceAtLeast(0f)
-                tracker.addPosition(change.uptimeMillis, Offset(0f, dragPos))
-                scope.launch {
-                    fullOffsetY.snapTo(dragPos)
-                    fullAlpha.snapTo(1f - (dragPos / screenHPx).coerceIn(0f, 1f))
-                }
-            },
-            onDragEnd = {
-                val v = tracker.calculateVelocity().y
-                when {
-                    v < -1500f -> rebound()
-                    fullOffsetY.value > 130.dp.toPx() || v > 1500f -> scope.launch {
-                        val frac = ((screenHPx - fullOffsetY.value) / screenHPx)
-                            .coerceIn(0f, 1f)
-                        val dur = (450 * frac).toInt().coerceIn(140, 450)
-                        launch {
-                            fullAlpha.animateTo(
-                                0f,
-                                tween(
-                                    durationMillis = (360 * frac).toInt().coerceIn(120, 360),
-                                    easing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
-                                )
-                            )
-                        }
-                        fullOffsetY.animateTo(
-                            screenHPx,
-                            tween(
-                                durationMillis = dur,
-                                easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
-                            )
-                        )
-                        st.lyricsFull = false
-                        fullOffsetY.snapTo(0f)
-                        fullAlpha.snapTo(1f)
-                    }
-                    else -> rebound()
-                }
-            },
-            onDragCancel = { rebound() }
         )
     }
 
@@ -2564,44 +2490,29 @@ fun NativePlayerRoot(
             }
             Spacer(Modifier.height(18.dp + safeBot))
         }
-        // 全屏歌词层：盖在播放页上面的一整层（自己的背景+横条+歌词），
-        // 下拉滑这一层露出下面的播放页，照播放页下拉露出主页同款
+        // 全屏歌词层：盖在播放页上面的一整层，只剩歌词；点任意处
+        // 瞬间退出（同侧边返回），上下留白对称（安全区+56）
         if (st.lyricsFull) {
             Box(
-                Modifier.fillMaxSize().graphicsLayer {
-                    translationY = fullOffsetY.value
-                    alpha = fullAlpha.value
-                }.background(if (darkUi) Color(0xFFFAFAFC) else Color.Black)
+                Modifier.fillMaxSize()
+                    .background(if (darkUi) Color(0xFFFAFAFC) else Color.Black)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
-                    ) {}
+                    ) { st.lyricsFull = false }
             ) {
                 AtmosphereBg()
-                Column(Modifier.fillMaxSize()) {
-                    Spacer(Modifier.height(safeTop + 2.dp))
-                    Box(
-                        Modifier.fillMaxWidth().height(44.dp).then(fullDragMod),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            Modifier.size(width = 36.dp, height = 5.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(wht.copy(alpha = 0.28f))
-                        )
-                    }
-                    Box(
-                        Modifier.fillMaxWidth().weight(1f).padding(
-                            top = 10.dp, bottom = safeBot + 56.dp
-                        )
-                    ) {
-                        LyricsListContent(
-                            shownPosState, st.lyrics, lyOn, wht, darkUi, accent,
-                            st.transOn, st.ktvOn, ktvPosState, w50, w70, onSeek, onTool,
-                            full = true,
-                            onToggleFull = {}
-                        )
-                    }
+                Box(
+                    Modifier.fillMaxSize().padding(
+                        top = safeTop + 56.dp, bottom = safeBot + 56.dp
+                    )
+                ) {
+                    LyricsListContent(
+                        shownPosState, st.lyrics, lyOn, wht, darkUi, accent,
+                        st.transOn, st.ktvOn, ktvPosState, w50, w70, onSeek, onTool,
+                        full = true,
+                        onToggleFull = { st.lyricsFull = false }
+                    )
                 }
             }
         }
