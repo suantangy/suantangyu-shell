@@ -850,35 +850,6 @@ private fun LyricsListContent(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxWidth().weight(1f)
-                        .pointerInput(full) {
-                            if (!full) return@pointerInput
-                            awaitPointerEventScope {
-                                while (true) {
-                                    val down = awaitPointerEvent(
-                                        androidx.compose.ui.input.pointer.PointerEventPass.Initial
-                                    ).changes.firstOrNull() ?: continue
-                                    if (!down.pressed) continue
-                                    val startY = down.position.y
-                                    val startX = down.position.x
-                                    var exited = false
-                                    while (true) {
-                                        val ev = awaitPointerEvent(
-                                            androidx.compose.ui.input.pointer.PointerEventPass.Initial
-                                        )
-                                        val ch = ev.changes.firstOrNull() ?: break
-                                        if (!ch.pressed) break
-                                        val dy = ch.position.y - startY
-                                        val dx = ch.position.x - startX
-                                        if (!exited && dy > 70.dp.toPx() &&
-                                            kotlin.math.abs(dy) > kotlin.math.abs(dx)
-                                        ) {
-                                            exited = true
-                                            onToggleFull()
-                                        }
-                                    }
-                                }
-                            }
-                        }
                         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                         .drawWithContent {
                             drawContent()
@@ -1653,7 +1624,16 @@ fun NativePlayerRoot(
                 val v = tracker.calculateVelocity().y
                 when {
                     v < -1500f -> rebound(v) // 向上甩够快=想留下
-                    offsetY.value > 130.dp.toPx() || v > 1500f -> close(v)
+                    offsetY.value > 130.dp.toPx() || v > 1500f -> {
+                        if (st.lyricsFull) {
+                            // 全屏歌词下拉：只退全屏，不关播放页
+                            st.lyricsFull = false
+                            scope.launch {
+                                offsetY.snapTo(0f)
+                                pageAlpha.snapTo(1f)
+                            }
+                        } else close(v)
+                    }
                     else -> rebound(v)
                 }
             },
@@ -2092,7 +2072,21 @@ fun NativePlayerRoot(
             }
             Spacer(Modifier.height(4.dp))
             }
-            // 歌词(整行;点行 seek;自动跟当前行,手动滚动后 3 秒内不抢)
+            if (st.lyricsFull) {
+                Spacer(Modifier.height(safeTop + 13.dp))
+                Box(
+                    Modifier.fillMaxWidth().then(dragMod)
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        Modifier.size(width = 36.dp, height = 5.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(wht.copy(alpha = 0.28f))
+                    )
+                }
+            }
+            // 歌词(整行;点行进全屏;自动跟当前行,手动滚动后 3 秒内不抢)
             // 歌词区(3.84.33 照网页版结构):网页歌词框 flex:1 直抵
             // 进度区顶,故事/喜欢/评论行(.np-extra-links)是
             // position:absolute;bottom:100% 浮在进度区上方、叠在
