@@ -706,6 +706,7 @@ object NativeSetEngine {
             "segNpStyle" -> {
                 val s = if (v == "immersive") "immersive" else "classic"
                 NativeStorage.set("aq_np_style", s)
+                NativePlayerStore.npStyle = s
                 toast(if (s == "immersive") "播放页：沉浸模式" else "播放页：经典模式")
             }
             "segNpSeek" -> {

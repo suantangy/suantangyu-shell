@@ -704,6 +704,7 @@ class MainActivity : AppCompatActivity() {
                             srcp == "netease" || srcp == "wy" || srcp == "kuwo" || srcp == "kw" ||
                             srcp == "kugou" || srcp == "kg" || srcp == "migu" || srcp == "mg"
                         NativePlayerStore.dmOn = (NativeStorage.get("aq_dm_on") ?: "0") == "1"
+                        NativePlayerStore.npStyle = NativeStorage.get("aq_np_style") ?: "classic"
                         val ktv = (NativeStorage.get("aq_ktv_on") ?: "0") == "1"
                         NativePlayerStore.ktvOn = ktv
                         NativeLyricsEngine.setKtvOn(ktv)

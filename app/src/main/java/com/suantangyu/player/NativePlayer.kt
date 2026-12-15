@@ -77,6 +77,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
@@ -183,6 +184,7 @@ object NativePlayerStore {
     var songKey by mutableStateOf("")
     var ktvOn by mutableStateOf(false)
     var lyricsFull by mutableStateOf(false)
+    var npStyle by mutableStateOf("classic")
     var transOn by mutableStateOf(false)
     var composeBeat by mutableStateOf(0)
     var accent by mutableStateOf(Color(0xFFE4002B))
@@ -384,7 +386,8 @@ private fun PlayerLyricLine(
     darkUi: Boolean, showTr: Boolean, onClick: () -> Unit,
     ktvOn: Boolean = false,
     ktvPos: androidx.compose.runtime.State<Long>? = null,
-    nextT: Long = 0L
+    nextT: Long = 0L,
+    alignLeft: Boolean = false
 ) {
     val targetSize = when (tier) { 2 -> 22f; 1 -> 15f; else -> 14f }
     val animSize by animateFloatAsState(
@@ -411,7 +414,7 @@ private fun PlayerLyricLine(
             .padding(horizontal = 12.dp, vertical = if (tier == 2) 8.dp else 7.dp)
             .graphicsLayer { scaleX = animScale; scaleY = animScale }
             .then(if (tier == 0) Modifier.blur(0.5.dp) else Modifier),
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment = if (alignLeft) Alignment.Start else Alignment.CenterHorizontally
     ) {
         if (tier == 2 && ktvOn && line.w.isNotEmpty()) {
             KtvWordsText(
@@ -432,7 +435,7 @@ private fun PlayerLyricLine(
                 // 网页：高亮行 .ly.on 专项 -0.03em、其余行全局 -0.01em
                 letterSpacing = if (tier == 2) (-0.03f * animSize).sp else (-0.01f * animSize).sp,
                 lineHeight = (animSize * 1.4f).sp,
-                textAlign = TextAlign.Center
+                textAlign = if (alignLeft) TextAlign.Start else TextAlign.Center
             )
         }
         if (showTr && line.tr.isNotEmpty()) {
@@ -442,7 +445,7 @@ private fun PlayerLyricLine(
                 fontSize = 12.sp,
                 letterSpacing = (-0.12).sp,
                 lineHeight = 16.8.sp,
-                textAlign = TextAlign.Center,
+                textAlign = if (alignLeft) TextAlign.Start else TextAlign.Center,
                 modifier = Modifier.padding(top = 1.dp)
             )
         }
@@ -746,7 +749,8 @@ private fun LyricsListContent(
     transOn: Boolean, ktvOn: Boolean,
     ktvPos: State<Long>, emptyFg: Color, dimFg: Color,
     onSeek: (Long) -> Unit, onTool: (String) -> Unit,
-    full: Boolean = false, onToggleFull: () -> Unit = {}
+    full: Boolean = false, onToggleFull: () -> Unit = {},
+    alignLeft: Boolean = false
 ) {
     val curIdx = remember(posState.value, lines) {
         var idx = -1
@@ -874,7 +878,8 @@ private fun LyricsListContent(
                             onClick = { onToggleFull() },
                             ktvOn = ktvOn,
                             ktvPos = ktvPos,
-                            nextT = lines.getOrNull(i + 1)?.t ?: (line.t + 2500)
+                            nextT = lines.getOrNull(i + 1)?.t ?: (line.t + 2500),
+                            alignLeft = alignLeft
                         )
                     }
                 }
@@ -1695,6 +1700,7 @@ fun NativePlayerRoot(
     val w70 = wht.copy(alpha = if (darkUi) 0.62f else 0.72f)
     val w55 = wht.copy(alpha = if (darkUi) 0.48f else 0.55f)
     val w50 = wht.copy(alpha = 0.5f)
+    val immersive = st.npStyle == "immersive"
 
     // 封面取色就绪标记:fullBmp 到手的那次合成里 palette 已同步算出
     var artReady by remember { mutableStateOf(CoverCache.paletteOf(shownCover) != null) }
@@ -1880,8 +1886,37 @@ fun NativePlayerRoot(
         // 拟合(条带均差 8.2,旧栈真机约 14)。浅底走 composeLightBg
         // 离线合成 + npBgSatPaint 绘制;深底仍走旧路径
         @Composable
-        fun AtmosphereBg() {
+        fun AtmosphereBg(fullLayer: Boolean = false) {
         val blurBmp = CoverBitmap(shownCover, blurred = true)
+        if (immersive && !fullLayer) {
+            // 沉浸：纯色底（取色 c1 原色），无模糊图
+            Box(
+                Modifier.fillMaxSize().background(
+                    palette?.c1Raw ?: if (darkUi) Color(0xFFFAFAFC) else Color.Black
+                )
+            )
+            return
+        }
+        if (immersive && fullLayer) {
+            // 沉浸全屏歌词：深色模糊海报 + 黑罩 .35
+            Box(Modifier.fillMaxSize().background(Color(0xFF0C0C0E))) {
+                if (blurBmp != null) {
+                    Image(
+                        blurBmp.asImageBitmap(), null,
+                        Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                        colorFilter = ColorFilter.colorMatrix(
+                            ColorMatrix().apply {
+                                setToSaturation(1.3f)
+                                for (r in 0..2) for (c in 0..2) this[r, c] = this[r, c] * 0.55f
+                            }
+                        )
+                    )
+                }
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
+            }
+            return
+        }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val bw = constraints.maxWidth
             val bh = constraints.maxHeight
@@ -1998,6 +2033,59 @@ fun NativePlayerRoot(
         }
         }
         AtmosphereBg()
+        val safeTop0 = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        if (immersive) {
+            // 顶部清晰海报：贴上沿、高 min(52vh,460)、底部 mask 淡出
+            val posterH = minOf(conf.screenHeightDp * 0.52f, 460f).dp
+            val posterBmp = CoverBitmap(shownCover)
+            if (posterBmp != null) {
+                Box(
+                    Modifier.fillMaxWidth().height(posterH)
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    0f to Color.Black, 0.55f to Color.Black,
+                                    0.78f to Color.Black.copy(alpha = 0.7f),
+                                    1f to Color.Transparent
+                                ),
+                                blendMode = BlendMode.DstIn
+                            )
+                        }
+                ) {
+                    Image(
+                        posterBmp.asImageBitmap(), null,
+                        Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                        alignment = BiasAlignment(0f, -0.56f),
+                        colorFilter = ColorFilter.colorMatrix(
+                            ColorMatrix().apply {
+                                setToSaturation(1.04f)
+                                for (r in 0..2) for (c in 0..2) this[r, c] = this[r, c] * 0.96f
+                            }
+                        )
+                    )
+                    if (st.dmOn) {
+                        DanmakuLayer(
+                            st.songKey, st.playing,
+                            Modifier.fillMaxWidth().height(posterH)
+                        )
+                    }
+                }
+            }
+            // 横条叠海报上
+            Box(
+                Modifier.fillMaxWidth().padding(top = safeTop0 + 8.dp).then(dragMod),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    Modifier.size(width = 36.dp, height = 5.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(Color.White.copy(alpha = 0.35f))
+                )
+            }
+        }
 
         val safeTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val safeBot = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -2007,6 +2095,28 @@ fun NativePlayerRoot(
             // (浏览器 normal 行高约 1.4 倍字号)比 Compose 默认(约
             // 1.29)高约 4dp、安全区约差 3dp;此处补 3dp,余下靠信息
             // 区标题/歌手显式行高(见下)补齐,封面落点与网页一致
+            if (immersive) {
+                // 信息区在海报下方：margin-top min(46vh,400)、左对齐
+                Spacer(Modifier.height(minOf(conf.screenHeightDp * 0.46f, 400f).dp))
+                Column(
+                    Modifier.fillMaxWidth().then(dragMod)
+                        .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 2.dp)
+                ) {
+                    Text(
+                        st.title.ifEmpty { "—" }, color = wht, fontSize = 24.sp,
+                        lineHeight = 34.sp, letterSpacing = (-0.72).sp,
+                        fontWeight = FontWeight.Bold, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        st.artist, color = w70, fontSize = 16.sp, lineHeight = 22.sp,
+                        letterSpacing = (-0.16).sp,
+                        fontWeight = FontWeight.Medium, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+            } else {
             Spacer(Modifier.height(safeTop + 13.dp))
             Box(
                 Modifier.fillMaxWidth().then(dragMod),
@@ -2040,8 +2150,10 @@ fun NativePlayerRoot(
                     modifier = Modifier.padding(top = 4.dp)
                 )
             }
+            }
             // 封面(网页 .np-art-wrap:margin-top 10、padding 8/36/12、
             // margin-bottom 4;.np-art = min(72vw, 320px)、圆角 16;可拖关闭)
+            if (!immersive) {
             Spacer(Modifier.height(10.dp))
             val artSize = minOf(conf.screenWidthDp * 0.72f, 320f).dp
             Box(
@@ -2065,6 +2177,7 @@ fun NativePlayerRoot(
                 }
             }
             Spacer(Modifier.height(4.dp))
+            }
             Column(Modifier.fillMaxWidth().weight(1f)) {
             // 歌词(整行;点行进全屏;自动跟当前行,手动滚动后 3 秒内不抢)
             // 歌词区(3.84.33 照网页版结构):网页歌词框 flex:1 直抵
@@ -2081,7 +2194,8 @@ fun NativePlayerRoot(
                 shownPosState, st.lyrics, lyOn, wht, darkUi, accent,
                 st.transOn, st.ktvOn, ktvPosState, w50, w70, onSeek, onTool,
                 full = false,
-                onToggleFull = { st.lyricsFull = true }
+                onToggleFull = { st.lyricsFull = true },
+                alignLeft = immersive
             )
             // 故事(左)/喜欢+评论(右)浮层:贴歌词框底部(网页
             // .np-extra-links 浮在歌词框底同理,歌词从其下滚过)。
@@ -2223,7 +2337,8 @@ fun NativePlayerRoot(
                         Modifier.fillMaxWidth()
                             .clip(RoundedCornerShape(18.dp))
                             .background(
-                                if (darkUi) Color.White.copy(alpha = 0.55f)
+                                if (immersive) Color.White.copy(alpha = 0.12f)
+                                else if (darkUi) Color.White.copy(alpha = 0.55f)
                                 else Color(0xFF1C1C1E).copy(alpha = 0.55f)
                             )
                             .horizontalScroll(toolScrollState)
@@ -2501,7 +2616,7 @@ fun NativePlayerRoot(
                         indication = null
                     ) { st.lyricsFull = false }
             ) {
-                AtmosphereBg()
+                AtmosphereBg(fullLayer = true)
                 Box(
                     Modifier.fillMaxSize().padding(
                         top = safeTop + 56.dp, bottom = safeBot + 56.dp
