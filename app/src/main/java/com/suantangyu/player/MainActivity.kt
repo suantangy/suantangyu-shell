@@ -515,6 +515,13 @@ class MainActivity : AppCompatActivity() {
                             action = KeepAliveService.ACTION_BRAIN_CMD
                             putExtra("cmd", tool)
                         })
+                    } else if (tool == "ktv") {
+                        // 跟唱原生化：开关归壳（照弹幕同规），存 aq_ktv_on，
+                        // 歌词引擎据此跑逐字升级；逐字扫字渲染壳里已有
+                        val on = !NativePlayerStore.ktvOn
+                        NativePlayerStore.ktvOn = on
+                        NativeStorage.set("aq_ktv_on", if (on) "1" else "0")
+                        NativeLyricsEngine.setKtvOn(on)
                     } else if (tool == "rematch") {
                         NativeLyricsEngine.rematchNow()
                     } else if (tool == "trans" && webDataMode && NativeLyricsEngine.owns()) {
@@ -1205,13 +1212,15 @@ class MainActivity : AppCompatActivity() {
                 NativePlayerStore.storyOn = o.optBoolean("storyOn")
                 NativePlayerStore.commentOn = o.optBoolean("commentOn", true)
                 NativePlayerStore.dmOn = o.optBoolean("dmOn")
-                NativePlayerStore.ktvOn = o.optBoolean("ktvOn")
-                // 3.101.0：歌词引擎接管时 transOn/lyrics 归引擎，推送的只转发 ktvOn
+                // 跟唱原生化：引擎接管时开关归壳存储，网页推送的旧值不覆盖
                 val lyricsOwned = webDataMode && NativeLyricsEngine.owns()
                 if (lyricsOwned) {
-                    try { NativeLyricsEngine.setKtvOn(o.optBoolean("ktvOn")) } catch (_: Exception) {}
+                    val ktv = (NativeStorage.get("aq_ktv_on") ?: "0") == "1"
+                    NativePlayerStore.ktvOn = ktv
+                    try { NativeLyricsEngine.setKtvOn(ktv) } catch (_: Exception) {}
                     NativePlayerStore.transOn = NativeLyricsEngine.transOn
                 } else {
+                    NativePlayerStore.ktvOn = o.optBoolean("ktvOn")
                     NativePlayerStore.transOn = o.optBoolean("transOn")
                 }
                 val arr = if (songMatch && !lyricsOwned) o.optJSONArray("lyrics") else null
