@@ -1953,6 +1953,8 @@ fun NativePlayerRoot(
         // (页面深主题 .32)。参数由 21 首网页版截图离线全栈模拟
         // 拟合(条带均差 8.2,旧栈真机约 14)。浅底走 composeLightBg
         // 离线合成 + npBgSatPaint 绘制;深底仍走旧路径
+        @Composable
+        fun AtmosphereBg() {
         val blurBmp = CoverBitmap(shownCover, blurred = true)
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val bw = constraints.maxWidth
@@ -2068,6 +2070,8 @@ fun NativePlayerRoot(
                 )
             }
         }
+        }
+        AtmosphereBg()
 
         val safeTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val safeBot = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -2077,7 +2081,6 @@ fun NativePlayerRoot(
             // (浏览器 normal 行高约 1.4 倍字号)比 Compose 默认(约
             // 1.29)高约 4dp、安全区约差 3dp;此处补 3dp,余下靠信息
             // 区标题/歌手显式行高(见下)补齐,封面落点与网页一致
-            if (!st.lyricsFull) {
             Spacer(Modifier.height(safeTop + 13.dp))
             Box(
                 Modifier.fillMaxWidth().then(dragMod),
@@ -2136,26 +2139,7 @@ fun NativePlayerRoot(
                 }
             }
             Spacer(Modifier.height(4.dp))
-            }
-            Column(
-                Modifier.fillMaxWidth().weight(1f).graphicsLayer {
-                    translationY = fullOffsetY.value
-                    alpha = fullAlpha.value
-                }
-            ) {
-            if (st.lyricsFull) {
-                Spacer(Modifier.height(safeTop + 2.dp))
-                Box(
-                    Modifier.fillMaxWidth().height(44.dp).then(fullDragMod),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        Modifier.size(width = 36.dp, height = 5.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(wht.copy(alpha = 0.28f))
-                    )
-                }
-            }
+            Column(Modifier.fillMaxWidth().weight(1f)) {
             // 歌词(整行;点行进全屏;自动跟当前行,手动滚动后 3 秒内不抢)
             // 歌词区(3.84.33 照网页版结构):网页歌词框 flex:1 直抵
             // 进度区顶,故事/喜欢/评论行(.np-extra-links)是
@@ -2165,19 +2149,13 @@ fun NativePlayerRoot(
             // 上下第二行被挤到框外渐隐区里看不见(cheng 录屏实锤
             // 只各露一行)。改同构:外 Box 占满弹性区(空态同理,
             // 3.84.26),故事行改浮层贴框底,列表直抵进度区间距
-            Box(
-                Modifier.fillMaxWidth().weight(1f).then(
-                    if (st.lyricsFull) Modifier.padding(
-                        top = 10.dp, bottom = safeBot + 56.dp
-                    ) else Modifier
-                )
-            ) {
+            Box(Modifier.fillMaxWidth().weight(1f)) {
             // -611:当前行在 LyricsListContent 体内读进度 State,200ms 只刷歌词区
             LyricsListContent(
                 shownPosState, st.lyrics, lyOn, wht, darkUi, accent,
                 st.transOn, st.ktvOn, ktvPosState, w50, w70, onSeek, onTool,
-                full = st.lyricsFull,
-                onToggleFull = { st.lyricsFull = !st.lyricsFull }
+                full = false,
+                onToggleFull = { st.lyricsFull = true }
             )
             // 故事(左)/喜欢+评论(右)浮层:贴歌词框底部(网页
             // .np-extra-links 浮在歌词框底同理,歌词从其下滚过)。
@@ -2187,7 +2165,6 @@ fun NativePlayerRoot(
             // 是固定粉 #FA2D48 填充(非主题色)。整行下移量 3.84.37
             // 改 9dp:双截图实测图标底边到进度线网页 60px(≈28dp)、
             // App 74px(≈35dp),差约 7dp,offset 2->9 补掉
-            if (!st.lyricsFull) {
             val label2 = if (darkUi) Color(0xFF3C3C43).copy(alpha = 0.72f)
                 else Color(0xFFEBEBF5).copy(alpha = 0.68f)
             Row(
@@ -2227,8 +2204,6 @@ fun NativePlayerRoot(
             }
             }
             }
-            }
-            if (!st.lyricsFull) {
             Spacer(Modifier.height(6.dp))
             // 进度(四种样式与网页版一致:orbit 星轨/heart 心跳波/
             // bar 线条/glow 流光,跟随网页设置 aq_np_seek)
@@ -2588,6 +2563,46 @@ fun NativePlayerRoot(
                 }
             }
             Spacer(Modifier.height(18.dp + safeBot))
+        }
+        // 全屏歌词层：盖在播放页上面的一整层（自己的背景+横条+歌词），
+        // 下拉滑这一层露出下面的播放页，照播放页下拉露出主页同款
+        if (st.lyricsFull) {
+            Box(
+                Modifier.fillMaxSize().graphicsLayer {
+                    translationY = fullOffsetY.value
+                    alpha = fullAlpha.value
+                }.background(if (darkUi) Color(0xFFFAFAFC) else Color.Black)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {}
+            ) {
+                AtmosphereBg()
+                Column(Modifier.fillMaxSize()) {
+                    Spacer(Modifier.height(safeTop + 2.dp))
+                    Box(
+                        Modifier.fillMaxWidth().height(44.dp).then(fullDragMod),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            Modifier.size(width = 36.dp, height = 5.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(wht.copy(alpha = 0.28f))
+                        )
+                    }
+                    Box(
+                        Modifier.fillMaxWidth().weight(1f).padding(
+                            top = 10.dp, bottom = safeBot + 56.dp
+                        )
+                    ) {
+                        LyricsListContent(
+                            shownPosState, st.lyrics, lyOn, wht, darkUi, accent,
+                            st.transOn, st.ktvOn, ktvPosState, w50, w70, onSeek, onTool,
+                            full = true,
+                            onToggleFull = {}
+                        )
+                    }
+                }
             }
         }
       }
