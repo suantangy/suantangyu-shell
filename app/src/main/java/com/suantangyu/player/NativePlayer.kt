@@ -1859,7 +1859,7 @@ fun NativePlayerRoot(
     ) {
       Box(
         Modifier.fillMaxSize().then(
-            if ((qualityPopOpen || morePopOpen || coverPopOpen || eqPopOpen) && AqHazeEnabled) {
+            if ((qualityPopOpen || morePopOpen || coverPopOpen || eqPopOpen || sleepPopOpen) && AqHazeEnabled) {
                 Modifier.hazeSource(qualityHazeState)
             } else Modifier
         )
