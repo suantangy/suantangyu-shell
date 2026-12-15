@@ -1540,6 +1540,10 @@ fun NativePlayerRoot(
     // 页面淡入淡出(3.84.17 对齐网页版 .np:opacity .36s ease):
     // 打开 0→1、关闭 1→0、拖动跟手溶解,与位移补间并行
     val pageAlpha = remember { Animatable(0f) }
+    // 全屏歌词层自己的位移/淡出：下拉只滑歌词层，播放页背景不动，
+    // 不露出播放页后面的页面（cheng 录屏）
+    val fullOffsetY = remember { Animatable(0f) }
+    val fullAlpha = remember { Animatable(1f) }
     var closing by remember { mutableStateOf(false) }
     // 关闭:定长补间,到点即结束——和网页版收回同一个机制(网页版
     // 实测 3 帧加速出画、无尾巴)。旧版弹簧(ζ0.92、目标=屏高)在最
@@ -1624,41 +1628,81 @@ fun NativePlayerRoot(
                 val v = tracker.calculateVelocity().y
                 when {
                     v < -1500f -> rebound(v) // 向上甩够快=想留下
-                    offsetY.value > 130.dp.toPx() || v > 1500f -> {
-                        if (st.lyricsFull) {
-                            // 全屏歌词下拉：照播放页关闭滑下去淡出，
-                            // 再退全屏复位，不关播放页
-                            scope.launch {
-                                val frac = ((screenHPx - offsetY.value) / screenHPx)
-                                    .coerceIn(0f, 1f)
-                                val dur = (450 * frac).toInt().coerceIn(140, 450)
-                                launch {
-                                    pageAlpha.animateTo(
-                                        0f,
-                                        tween(
-                                            durationMillis = (360 * frac).toInt()
-                                                .coerceIn(120, 360),
-                                            easing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
-                                        )
-                                    )
-                                }
-                                offsetY.animateTo(
-                                    screenHPx,
-                                    tween(
-                                        durationMillis = dur,
-                                        easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
-                                    )
-                                )
-                                st.lyricsFull = false
-                                offsetY.snapTo(0f)
-                                pageAlpha.snapTo(1f)
-                            }
-                        } else close(v)
-                    }
+                    offsetY.value > 130.dp.toPx() || v > 1500f -> close(v)
                     else -> rebound(v)
                 }
             },
             onDragCancel = { rebound(0f) }
+        )
+    }
+
+    val fullDragMod = Modifier.pointerInput(Unit) {
+        val tracker = VelocityTracker()
+        var dragPos = 0f
+        fun rebound() {
+            scope.launch {
+                val frac = (fullOffsetY.value / screenHPx).coerceIn(0f, 1f)
+                val dur = (450 * frac).toInt().coerceIn(120, 450)
+                launch {
+                    fullAlpha.animateTo(
+                        1f,
+                        tween(
+                            durationMillis = (360 * frac).toInt().coerceIn(100, 360),
+                            easing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
+                        )
+                    )
+                }
+                fullOffsetY.animateTo(
+                    0f, tween(durationMillis = dur, easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f))
+                )
+            }
+        }
+        detectVerticalDragGestures(
+            onDragStart = {
+                tracker.resetTracking()
+                dragPos = fullOffsetY.value
+                scope.launch { fullOffsetY.stop() }
+            },
+            onVerticalDrag = { change, dy ->
+                dragPos = (dragPos + dy).coerceAtLeast(0f)
+                tracker.addPosition(change.uptimeMillis, Offset(0f, dragPos))
+                scope.launch {
+                    fullOffsetY.snapTo(dragPos)
+                    fullAlpha.snapTo(1f - (dragPos / screenHPx).coerceIn(0f, 1f))
+                }
+            },
+            onDragEnd = {
+                val v = tracker.calculateVelocity().y
+                when {
+                    v < -1500f -> rebound()
+                    fullOffsetY.value > 130.dp.toPx() || v > 1500f -> scope.launch {
+                        val frac = ((screenHPx - fullOffsetY.value) / screenHPx)
+                            .coerceIn(0f, 1f)
+                        val dur = (450 * frac).toInt().coerceIn(140, 450)
+                        launch {
+                            fullAlpha.animateTo(
+                                0f,
+                                tween(
+                                    durationMillis = (360 * frac).toInt().coerceIn(120, 360),
+                                    easing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
+                                )
+                            )
+                        }
+                        fullOffsetY.animateTo(
+                            screenHPx,
+                            tween(
+                                durationMillis = dur,
+                                easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
+                            )
+                        )
+                        st.lyricsFull = false
+                        fullOffsetY.snapTo(0f)
+                        fullAlpha.snapTo(1f)
+                    }
+                    else -> rebound()
+                }
+            },
+            onDragCancel = { rebound() }
         )
     }
 
@@ -2093,10 +2137,16 @@ fun NativePlayerRoot(
             }
             Spacer(Modifier.height(4.dp))
             }
+            Column(
+                Modifier.fillMaxWidth().weight(1f).graphicsLayer {
+                    translationY = fullOffsetY.value
+                    alpha = fullAlpha.value
+                }
+            ) {
             if (st.lyricsFull) {
                 Spacer(Modifier.height(safeTop + 2.dp))
                 Box(
-                    Modifier.fillMaxWidth().height(44.dp).then(dragMod),
+                    Modifier.fillMaxWidth().height(44.dp).then(fullDragMod),
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
@@ -2174,6 +2224,7 @@ fun NativePlayerRoot(
                         SvgIconStroke(P_COMMENT, 20.dp, label2, 1.8.dp)
                     }
                 }
+            }
             }
             }
             }
