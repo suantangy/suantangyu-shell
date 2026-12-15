@@ -832,8 +832,8 @@ private fun LyricsListContent(
                         }
                     }
                 }
-                // 译(与网页版同位:歌词区上方、右对齐;开时用主题色)
-                Row(
+                // 译(与网页版同位:歌词区上方、右对齐;开时用主题色;全屏藏)
+                if (!full) Row(
                     Modifier.fillMaxWidth().padding(horizontal = 24.dp),
                     horizontalArrangement = Arrangement.End
                 ) {
@@ -1626,9 +1626,30 @@ fun NativePlayerRoot(
                     v < -1500f -> rebound(v) // 向上甩够快=想留下
                     offsetY.value > 130.dp.toPx() || v > 1500f -> {
                         if (st.lyricsFull) {
-                            // 全屏歌词下拉：只退全屏，不关播放页
-                            st.lyricsFull = false
+                            // 全屏歌词下拉：照播放页关闭滑下去淡出，
+                            // 再退全屏复位，不关播放页
                             scope.launch {
+                                val frac = ((screenHPx - offsetY.value) / screenHPx)
+                                    .coerceIn(0f, 1f)
+                                val dur = (450 * frac).toInt().coerceIn(140, 450)
+                                launch {
+                                    pageAlpha.animateTo(
+                                        0f,
+                                        tween(
+                                            durationMillis = (360 * frac).toInt()
+                                                .coerceIn(120, 360),
+                                            easing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
+                                        )
+                                    )
+                                }
+                                offsetY.animateTo(
+                                    screenHPx,
+                                    tween(
+                                        durationMillis = dur,
+                                        easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
+                                    )
+                                )
+                                st.lyricsFull = false
                                 offsetY.snapTo(0f)
                                 pageAlpha.snapTo(1f)
                             }
@@ -2073,10 +2094,9 @@ fun NativePlayerRoot(
             Spacer(Modifier.height(4.dp))
             }
             if (st.lyricsFull) {
-                Spacer(Modifier.height(safeTop + 13.dp))
+                Spacer(Modifier.height(safeTop + 2.dp))
                 Box(
-                    Modifier.fillMaxWidth().then(dragMod)
-                        .padding(vertical = 8.dp),
+                    Modifier.fillMaxWidth().height(44.dp).then(dragMod),
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
@@ -2098,7 +2118,7 @@ fun NativePlayerRoot(
             Box(
                 Modifier.fillMaxWidth().weight(1f).then(
                     if (st.lyricsFull) Modifier.padding(
-                        top = safeTop + 56.dp, bottom = safeBot + 56.dp
+                        top = 10.dp, bottom = safeBot + 56.dp
                     ) else Modifier
                 )
             ) {
