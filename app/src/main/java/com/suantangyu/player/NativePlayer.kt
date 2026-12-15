@@ -745,7 +745,8 @@ private fun LyricsListContent(
     lyOn: Color, base: Color, darkUi: Boolean, accent: Color,
     transOn: Boolean, ktvOn: Boolean,
     ktvPos: State<Long>, emptyFg: Color, dimFg: Color,
-    onSeek: (Long) -> Unit, onTool: (String) -> Unit
+    onSeek: (Long) -> Unit, onTool: (String) -> Unit,
+    full: Boolean = false, onToggleFull: () -> Unit = {}
 ) {
     val curIdx = remember(posState.value, lines) {
         var idx = -1
@@ -781,8 +782,11 @@ private fun LyricsListContent(
                         }
                     }
                 }
-                LaunchedEffect(curIdx) {
-                    if (curIdx >= 0 && SystemClock.elapsedRealtime() > holdUntil) {
+                var prevFull by remember { mutableStateOf(full) }
+                LaunchedEffect(curIdx, full) {
+                    val toggled = prevFull != full
+                    prevFull = full
+                    if (curIdx >= 0 && (toggled || SystemClock.elapsedRealtime() > holdUntil)) {
                         try {
                             // 对齐网页版(3.84.32):网页 syncLyrics 把当前行
                             // 滚到歌词框正中(行中心对框中心、smooth 滚动)。
@@ -846,6 +850,35 @@ private fun LyricsListContent(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxWidth().weight(1f)
+                        .pointerInput(full) {
+                            if (!full) return@pointerInput
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val down = awaitPointerEvent(
+                                        androidx.compose.ui.input.pointer.PointerEventPass.Initial
+                                    ).changes.firstOrNull() ?: continue
+                                    if (!down.pressed) continue
+                                    val startY = down.position.y
+                                    val startX = down.position.x
+                                    var exited = false
+                                    while (true) {
+                                        val ev = awaitPointerEvent(
+                                            androidx.compose.ui.input.pointer.PointerEventPass.Initial
+                                        )
+                                        val ch = ev.changes.firstOrNull() ?: break
+                                        if (!ch.pressed) break
+                                        val dy = ch.position.y - startY
+                                        val dx = ch.position.x - startX
+                                        if (!exited && dy > 70.dp.toPx() &&
+                                            kotlin.math.abs(dy) > kotlin.math.abs(dx)
+                                        ) {
+                                            exited = true
+                                            onToggleFull()
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                         .drawWithContent {
                             drawContent()
@@ -867,7 +900,7 @@ private fun LyricsListContent(
                                 else -> 0
                             },
                             lyOn = lyOn, base = base, darkUi = darkUi, showTr = transOn,
-                            onClick = { onSeek(line.t) },
+                            onClick = { if (!full) onToggleFull() },
                             ktvOn = ktvOn,
                             ktvPos = ktvPos,
                             nextT = lines.getOrNull(i + 1)?.t ?: (line.t + 2500)
@@ -2078,7 +2111,9 @@ fun NativePlayerRoot(
             // -611:当前行在 LyricsListContent 体内读进度 State,200ms 只刷歌词区
             LyricsListContent(
                 shownPosState, st.lyrics, lyOn, wht, darkUi, accent,
-                st.transOn, st.ktvOn, ktvPosState, w50, w70, onSeek, onTool
+                st.transOn, st.ktvOn, ktvPosState, w50, w70, onSeek, onTool,
+                full = st.lyricsFull,
+                onToggleFull = { st.lyricsFull = !st.lyricsFull }
             )
             // 故事(左)/喜欢+评论(右)浮层:贴歌词框底部(网页
             // .np-extra-links 浮在歌词框底同理,歌词从其下滚过)。
