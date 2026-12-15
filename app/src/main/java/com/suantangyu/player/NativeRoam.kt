@@ -555,7 +555,7 @@ fun RoamSheet(dark: Boolean, accent: Color) {
                         var active = false
                         detectVerticalDragGestures(
                             onDragStart = {
-                                active = listAtTop()
+                                active = true // 标题栏下拉无条件关，不受列表位置影响（cheng 定）
                                 dragPos = offsetY.value
                                 if (active) scope.launch { offsetY.stop() }
                             },

@@ -614,7 +614,7 @@ fun NativeQueueRoot(
                         detectVerticalDragGestures(
                             onDragStart = {
                                 // 照网页:标题栏与列表同一手势,列表没到顶拖标题栏不动
-                                active = listAtTop()
+                                active = true // 标题栏下拉无条件关，不受列表位置影响（cheng 定）
                                 dragPos = offsetY.value
                                 if (active) scope.launch { offsetY.stop() }
                             },
