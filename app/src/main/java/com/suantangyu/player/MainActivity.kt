@@ -681,6 +681,9 @@ class MainActivity : AppCompatActivity() {
             NativePlayerStore.durMs = o.optLong("dur")
             // 3.84.38：显示的歌变了（切歌先行展示/真歌落地）→ 上一首的
             // 歌词/喜欢/音质作废，等网页推新歌的来；不然新标题下挂旧歌词
+            // 播放页样式每拍回填：冷启动恢复时 uiKey 可能没变，
+            // 只在切歌分支里读会先显经典、切歌才沉浸（cheng 实锤）
+            NativePlayerStore.npStyle = NativeStorage.get("aq_np_style") ?: "classic"
             val uiKey = o.optString("uiKey")
             if (uiKey.isNotEmpty()) NativePlayerStore.songKey = uiKey
             if (uiKey.isNotEmpty() && uiKey != lastPlayerUiKey) {
