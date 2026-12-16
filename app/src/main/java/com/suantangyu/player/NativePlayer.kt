@@ -2207,7 +2207,7 @@ fun NativePlayerRoot(
                         contentAlignment = Alignment.Center
                     ) {
                         SvgIconStroke(
-                            "M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5",
+                            "M12 2.5l2.1 6.4 6.4 2.1-6.4 2.1L12 19.5l-2.1-6.4-6.4-2.1 6.4-2.1zM19 2v3M17.5 3.5h3M5 17v3M3.5 18.5h3",
                             20.dp, label2, 1.8.dp
                         )
                     }
@@ -2240,6 +2240,15 @@ fun NativePlayerRoot(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
+                    Text(
+                        "译",
+                        color = if (st.transOn) accent else label2,
+                        fontSize = 15.sp, lineHeight = 20.sp,
+                        fontWeight = if (st.transOn) FontWeight.SemiBold else FontWeight.Normal,
+                        modifier = Modifier.clip(CircleShape)
+                            .aqClickable { onTool("trans") }
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    )
                     if (st.storyOn) {
                         Box(
                             Modifier.size(36.dp).clip(CircleShape)
@@ -2247,7 +2256,7 @@ fun NativePlayerRoot(
                             contentAlignment = Alignment.Center
                         ) {
                             SvgIconStroke(
-                                "M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5",
+                                "M12 2.5l2.1 6.4 6.4 2.1-6.4 2.1L12 19.5l-2.1-6.4-6.4-2.1 6.4-2.1zM19 2v3M17.5 3.5h3M5 17v3M3.5 18.5h3",
                                 22.dp, label2, 1.8.dp
                             )
                         }
@@ -2267,15 +2276,6 @@ fun NativePlayerRoot(
                         if (st.fav) SvgIcon(P_HEART, 22.dp, Color(0xFFFA2D48))
                         else SvgIconStroke(P_HEART, 22.dp, label2, 1.8.dp)
                     }
-                    Text(
-                        "译",
-                        color = if (st.transOn) accent else label2,
-                        fontSize = 15.sp, lineHeight = 20.sp,
-                        fontWeight = if (st.transOn) FontWeight.SemiBold else FontWeight.Normal,
-                        modifier = Modifier.clip(CircleShape)
-                            .aqClickable { onTool("trans") }
-                            .padding(horizontal = 10.dp, vertical = 8.dp)
-                    )
                 }
             }
             }
