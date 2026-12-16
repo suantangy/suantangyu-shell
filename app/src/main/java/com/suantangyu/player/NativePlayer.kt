@@ -259,7 +259,8 @@ private fun SvgIconStroke(pathData: String, size: Dp, color: Color, strokeDp: Dp
 // 亮字页 base×0.34、暗字页 base×0.30）
 @Composable
 private fun KtvWordsText(
-    line: PlayerLine, posMs: Long, sizeSp: Float, lyOn: Color, dim: Color
+    line: PlayerLine, posMs: Long, sizeSp: Float, lyOn: Color, dim: Color,
+    alignLeft: Boolean = false
 ) {
     val words = line.w
     val progs = FloatArray(words.size)
@@ -281,7 +282,7 @@ private fun KtvWordsText(
         fontWeight = FontWeight.ExtraBold,
         letterSpacing = (-0.03f * sizeSp).sp,
         lineHeight = (sizeSp * 1.4f).sp,
-        textAlign = TextAlign.Center
+        textAlign = if (alignLeft) TextAlign.Start else TextAlign.Center
     )
     val baseAnn = androidx.compose.ui.text.AnnotatedString.Builder().apply {
         words.forEachIndexed { i, w ->
@@ -338,7 +339,7 @@ private fun KtvWordsText(
 @Composable
 private fun KtvSweepText(
     line: PlayerLine, nextT: Long, posMs: Long, sizeSp: Float,
-    lyOn: Color, dim: Color
+    lyOn: Color, dim: Color, alignLeft: Boolean = false
 ) {
     val span = (nextT - line.t).coerceAtLeast(1L)
     val prog = ((posMs - line.t).toFloat() / span.toFloat()).coerceIn(0f, 1f)
@@ -361,7 +362,7 @@ private fun KtvSweepText(
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = (-0.03f * sizeSp).sp,
             lineHeight = (sizeSp * 1.4f).sp,
-            textAlign = TextAlign.Center
+            textAlign = if (alignLeft) TextAlign.Start else TextAlign.Center
         ),
         modifier = Modifier.fillMaxWidth(),
         onTextLayout = { wPx = it.size.width.toFloat() }
@@ -419,12 +420,12 @@ private fun PlayerLyricLine(
         if (tier == 2 && ktvOn && line.w.isNotEmpty()) {
             KtvWordsText(
                 line, ktvPos?.value ?: line.t, animSize, lyOn,
-                base.copy(alpha = if (darkUi) 0.34f else 0.30f)
+                base.copy(alpha = if (darkUi) 0.34f else 0.30f), alignLeft
             )
         } else if (tier == 2 && ktvOn) {
             KtvSweepText(
                 line, nextT, ktvPos?.value ?: line.t, animSize, lyOn,
-                base.copy(alpha = if (darkUi) 0.34f else 0.30f)
+                base.copy(alpha = if (darkUi) 0.34f else 0.30f), alignLeft
             )
         } else {
             Text(
@@ -837,7 +838,7 @@ private fun LyricsListContent(
                     }
                 }
                 // 译(与网页版同位:歌词区上方、右对齐;开时用主题色;全屏藏)
-                if (!full) Row(
+                if (!full && !alignLeft) Row(
                     Modifier.fillMaxWidth().padding(horizontal = 24.dp),
                     horizontalArrangement = Arrangement.End
                 ) {
@@ -1739,6 +1740,9 @@ fun NativePlayerRoot(
             .split(",").map { it.trim() }.filter { it in defaultToolOrder }
         mutableStateOf(saved + defaultToolOrder.filter { it !in saved })
     }
+    // 沉浸隐藏封面工具（cheng 定）
+    val visibleToolOrder =
+        if (immersive) toolOrder.filter { it != "cover" } else toolOrder
     var toolArranging by remember { mutableStateOf(false) }
     var toolPressedId by remember { mutableStateOf<String?>(null) }
     var toolDraggingId by remember { mutableStateOf<String?>(null) }
@@ -1897,26 +1901,6 @@ fun NativePlayerRoot(
             )
             return
         }
-        if (immersive && fullLayer) {
-            // 沉浸全屏歌词：深色模糊海报 + 黑罩 .35
-            Box(Modifier.fillMaxSize().background(Color(0xFF0C0C0E))) {
-                if (blurBmp != null) {
-                    Image(
-                        blurBmp.asImageBitmap(), null,
-                        Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                        colorFilter = ColorFilter.colorMatrix(
-                            ColorMatrix().apply {
-                                setToSaturation(1.3f)
-                                for (r in 0..2) for (c in 0..2) this[r, c] = this[r, c] * 0.55f
-                            }
-                        )
-                    )
-                }
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
-            }
-            return
-        }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val bw = constraints.maxWidth
             val bh = constraints.maxHeight
@@ -2067,9 +2051,12 @@ fun NativePlayerRoot(
                         )
                     )
                     if (st.dmOn) {
+                        // 弹幕位置对齐经典封面区，不贴顶（cheng 定）
                         DanmakuLayer(
                             st.songKey, st.playing,
-                            Modifier.fillMaxWidth().height(posterH)
+                            Modifier.fillMaxWidth()
+                                .padding(top = safeTop0 + 106.dp)
+                                .height(minOf(conf.screenWidthDp * 0.72f, 320f).dp)
                         )
                     }
                 }
@@ -2213,17 +2200,20 @@ fun NativePlayerRoot(
                     .padding(horizontal = 24.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (st.storyOn) {
-                    Text(
-                        "歌曲故事", color = w70, fontSize = 13.sp,
-                        letterSpacing = (-0.13).sp,
-                        modifier = Modifier.clip(RoundedCornerShape(8.dp))
-                            .aqClickable { onTool("story") }
-                            .padding(horizontal = 4.dp, vertical = 6.dp)
-                    )
+                if (st.storyOn && !immersive) {
+                    Box(
+                        Modifier.size(width = 30.dp, height = 28.dp).clip(CircleShape)
+                            .aqClickable(0.88f, 1f) { onTool("story") },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        SvgIconStroke(
+                            "M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5",
+                            20.dp, label2, 1.8.dp
+                        )
+                    }
                 }
                 Spacer(Modifier.weight(1f))
-                Box(
+                if (!immersive) Box(
                     Modifier.size(width = 30.dp, height = 28.dp).clip(CircleShape)
                         .aqClickable(0.88f, 1f) { onFav() },
                     contentAlignment = Alignment.Center
@@ -2231,7 +2221,7 @@ fun NativePlayerRoot(
                     if (st.fav) SvgIcon(P_HEART, 20.dp, Color(0xFFFA2D48))
                     else SvgIconStroke(P_HEART, 20.dp, label2, 1.8.dp)
                 }
-                if (st.commentOn) {
+                if (st.commentOn && !immersive) {
                     Spacer(Modifier.width(8.dp))
                     Box(
                         Modifier.size(width = 30.dp, height = 28.dp).clip(CircleShape)
@@ -2240,6 +2230,52 @@ fun NativePlayerRoot(
                     ) {
                         SvgIconStroke(P_COMMENT, 20.dp, label2, 1.8.dp)
                     }
+                }
+            }
+            if (immersive) {
+                // 右侧竖排：故事/评论/喜欢/译（cheng 定，治歌词重叠）
+                Column(
+                    Modifier.align(Alignment.BottomEnd)
+                        .padding(end = 16.dp, bottom = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    if (st.storyOn) {
+                        Box(
+                            Modifier.size(36.dp).clip(CircleShape)
+                                .aqClickable(0.88f, 1f) { onTool("story") },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            SvgIconStroke(
+                                "M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5",
+                                22.dp, label2, 1.8.dp
+                            )
+                        }
+                    }
+                    if (st.commentOn) {
+                        Box(
+                            Modifier.size(36.dp).clip(CircleShape)
+                                .aqClickable(0.88f, 1f) { onTool("comment") },
+                            contentAlignment = Alignment.Center
+                        ) { SvgIconStroke(P_COMMENT, 22.dp, label2, 1.8.dp) }
+                    }
+                    Box(
+                        Modifier.size(36.dp).clip(CircleShape)
+                            .aqClickable(0.88f, 1f) { onFav() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (st.fav) SvgIcon(P_HEART, 22.dp, Color(0xFFFA2D48))
+                        else SvgIconStroke(P_HEART, 22.dp, label2, 1.8.dp)
+                    }
+                    Text(
+                        "译",
+                        color = if (st.transOn) accent else label2,
+                        fontSize = 15.sp, lineHeight = 20.sp,
+                        fontWeight = if (st.transOn) FontWeight.SemiBold else FontWeight.Normal,
+                        modifier = Modifier.clip(CircleShape)
+                            .aqClickable { onTool("trans") }
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    )
                 }
             }
             }
@@ -2345,7 +2381,7 @@ fun NativePlayerRoot(
                             .padding(horizontal = 6.dp, vertical = 3.5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        toolOrder.forEachIndexed { index, id ->
+                        visibleToolOrder.forEachIndexed { index, id ->
                             val label: String
                             val on: Boolean
                             val action: () -> Unit
@@ -2477,9 +2513,18 @@ fun NativePlayerRoot(
                                                             if (toolDragTarget >= 0 &&
                                                                 toolDragTarget != toolDragStart
                                                             ) {
-                                                                val order = toolOrder.toMutableList()
-                                                                val movedId = order.removeAt(toolDragStart)
-                                                                order.add(toolDragTarget, movedId)
+                                                                val vis = visibleToolOrder.toMutableList()
+                                                                val movedId = vis.removeAt(toolDragStart)
+                                                                vis.add(toolDragTarget, movedId)
+                                                                val order = if (immersive && "cover" in toolOrder) {
+                                                                    vis.toMutableList().apply {
+                                                                        add(
+                                                                            toolOrder.indexOf("cover")
+                                                                                .coerceIn(0, size),
+                                                                            "cover"
+                                                                        )
+                                                                    }
+                                                                } else vis
                                                                 toolOrder = order
                                                                 NativeStorage.set(
                                                                     "aq_tools_order",
@@ -2642,7 +2687,7 @@ fun NativePlayerRoot(
                     indication = null
                 ) { qualityPopOpen = false }
             )
-            val qIdx = toolOrder.indexOf("quality").coerceAtLeast(0)
+            val qIdx = visibleToolOrder.indexOf("quality").coerceAtLeast(0)
             val anchorCenterPx = toolBarLeftPx + with(density) { 6.dp.toPx() } +
                 qIdx * toolCellPx - toolScrollState.value + toolCellPx / 2f
             val popWPx = with(density) { 168.dp.toPx() }
@@ -2769,7 +2814,7 @@ fun NativePlayerRoot(
                     indication = null
                 ) { sleepPopOpen = false }
             )
-            val sIdx = toolOrder.indexOf("sleep").coerceAtLeast(0)
+            val sIdx = visibleToolOrder.indexOf("sleep").coerceAtLeast(0)
             val sAnchorCenterPx = toolBarLeftPx + with(density) { 6.dp.toPx() } +
                 sIdx * toolCellPx - toolScrollState.value + toolCellPx / 2f
             val sPopWPx = with(density) { 180.dp.toPx() }
@@ -2909,7 +2954,7 @@ fun NativePlayerRoot(
                     indication = null
                 ) { morePopOpen = false }
             )
-            val mIdx = toolOrder.indexOf("more").coerceAtLeast(0)
+            val mIdx = visibleToolOrder.indexOf("more").coerceAtLeast(0)
             val mAnchorPx = toolBarLeftPx + with(density) { 6.dp.toPx() } +
                 mIdx * toolCellPx - toolScrollState.value + toolCellPx / 2f
             val mPopWPx = with(density) { 94.dp.toPx() }
@@ -3092,7 +3137,7 @@ fun NativePlayerRoot(
                     indication = null
                 ) { eqPopOpen = false }
             )
-            val eIdx = toolOrder.indexOf("eq").coerceAtLeast(0)
+            val eIdx = visibleToolOrder.indexOf("eq").coerceAtLeast(0)
             val eAnchorPx = toolBarLeftPx + with(density) { 6.dp.toPx() } +
                 eIdx * toolCellPx - toolScrollState.value + toolCellPx / 2f
             val ePopWPx = with(density) { 180.dp.toPx() }
