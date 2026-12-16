@@ -1290,7 +1290,8 @@ private fun fmtTime(ms: Long): String {
 // c1/c2 是提亮后的氛围色对(未过 sat14),lum>88 → 深字浅底
 class CoverPalette(
     val darkUi: Boolean, val lyOn: Color, val c1: Color, val c2: Color,
-    val c1Raw: Color, val c2Raw: Color
+    val c1Raw: Color, val c2Raw: Color,
+    val immC1: Color, val immDarkUi: Boolean
 )
 
 private class PalBucket { var n = 0; var r = 0L; var g = 0L; var b = 0L; var sat = 0.0 }
@@ -1392,7 +1393,30 @@ fun sampleCoverPalette(bmp: Bitmap): CoverPalette? {
         // 整叠合成后的统一 saturate(1.4) 施加(网页 backdrop 同序)
         val c1Raw = Color(c1ri, c1gi, c1bi)
         val c2Raw = Color(c2ri, c2gi, c2bi)
-        return CoverPalette(darkUi, lyOn, c1, c2, c1Raw, c2Raw)
+        // 沉浸取色照网页 vividBoost：压暗保鲜艳，判定线 155（cheng 定）
+        fun vividBoost(r0: Double, g0: Double, b0: Double): Triple<Double, Double, Double> {
+            var r = r0; var g = g0; var b = b0
+            val mx = maxOf(r, g, b); val mn = minOf(r, g, b); val mid = (mx + mn) / 2
+            if (mx > mn) {
+                val k = 1.05
+                r = mid + (r - mid) * k; g = mid + (g - mid) * k; b = mid + (b - mid) * k
+            }
+            r *= 0.88; g *= 0.88; b *= 0.88
+            val l = 0.299 * r + 0.587 * g + 0.114 * b
+            if (l < 48) { val lift = (48 - l) * 0.7; r += lift; g += lift; b += lift }
+            if (l > 175) { val cut = (l - 175) * 0.55; r -= cut; g -= cut; b -= cut }
+            return Triple(r, g, b)
+        }
+        val (vr, vg, vb) = vividBoost(fr, fg2, fb)
+        val immC1 = Color(
+            vr.toInt().coerceIn(0, 255), vg.toInt().coerceIn(0, 255),
+            vb.toInt().coerceIn(0, 255)
+        )
+        val immLum = (0.299 * vr + 0.587 * vg + 0.114 * vb) * 0.65 +
+            (0.299 * minOf(255.0, vr * 0.75 + 20) +
+                0.587 * minOf(255.0, vg * 0.75 + 20) +
+                0.114 * minOf(255.0, vb * 0.75 + 20)) * 0.35
+        return CoverPalette(darkUi, lyOn, c1, c2, c1Raw, c2Raw, immC1, immLum > 155)
     } catch (e: Exception) {
         return null
     }
@@ -1695,13 +1719,18 @@ fun NativePlayerRoot(
     // 切歌时已预合成取色(postTrack → CoverCache.precompute):命中
     // 缓存时首帧即有取色,不必等封面异步加载(3.84.18)
     val palette = CoverCache.paletteOf(shownCover) ?: asyncPalette
-    val darkUi = palette?.darkUi ?: false
+    val immersive = st.npStyle == "immersive"
+    val darkUi = if (immersive) palette?.immDarkUi ?: false
+        else palette?.darkUi ?: false
     val lyOn = if (darkUi) mixColor(st.npAccent, Color.Black, 0.28f) else st.npAccent
+    // 全屏歌词恒经典浅底一套（cheng 定），不受沉浸字色影响
+    val fullDarkUi = palette?.darkUi ?: false
+    val fullLyOn = if (fullDarkUi) mixColor(st.npAccent, Color.Black, 0.28f) else st.npAccent
+    val fullWht = if (fullDarkUi) Color(0xFF1C1C1E) else Color.White
     val wht = if (darkUi) Color(0xFF1C1C1E) else Color.White
     val w70 = wht.copy(alpha = if (darkUi) 0.62f else 0.72f)
     val w55 = wht.copy(alpha = if (darkUi) 0.48f else 0.55f)
     val w50 = wht.copy(alpha = 0.5f)
-    val immersive = st.npStyle == "immersive"
 
     // 封面取色就绪标记:fullBmp 到手的那次合成里 palette 已同步算出
     var artReady by remember { mutableStateOf(CoverCache.paletteOf(shownCover) != null) }
@@ -1891,12 +1920,13 @@ fun NativePlayerRoot(
         // 离线合成 + npBgSatPaint 绘制;深底仍走旧路径
         @Composable
         fun AtmosphereBg(fullLayer: Boolean = false) {
+        val bgDarkUi = if (fullLayer) palette?.darkUi ?: darkUi else darkUi
         val blurBmp = CoverBitmap(shownCover, blurred = true)
         if (immersive && !fullLayer) {
             // 沉浸：纯色底（取色 c1 原色），无模糊图
             Box(
                 Modifier.fillMaxSize().background(
-                    palette?.c1Raw ?: if (darkUi) Color(0xFFFAFAFC) else Color.Black
+                    palette?.immC1 ?: if (bgDarkUi) Color(0xFFFAFAFC) else Color.Black
                 )
             )
             return
@@ -1909,7 +1939,7 @@ fun NativePlayerRoot(
             // 绝大多数歌)一直走下面的旧路径,composeLightBg 只在深底页
             // 跑过——3.84.10/3.84.11 调的扩散对浅底页全程没生效,真机
             // 剖面逐点不变就是这个原因。3.84.12 改回 darkUi。
-            if (darkUi && pa != null && blurBmp != null) {
+            if (bgDarkUi && pa != null && blurBmp != null) {
                 // 合成背景优先读切歌时预合成的缓存;未命中才后台现算
                 // (3.84.18:此前在 remember 里同步现算,stackBlur 在主
                 //  线程阻塞滑动帧——真机表现为迟滞+闪屏)
@@ -1959,12 +1989,12 @@ fun NativePlayerRoot(
             } else {
                 Box(Modifier.fillMaxSize()) {
                     Canvas(Modifier.fillMaxSize()) {
-                        drawRect(if (darkUi) Color(0xFFFAFAFC) else Color.Black)
+                        drawRect(if (bgDarkUi) Color(0xFFFAFAFC) else Color.Black)
                         if (pa != null) {
                             drawRect(
                                 brush = Brush.radialGradient(
                                     colors = listOf(
-                                        pa.c1.copy(alpha = if (darkUi) 0.28f else 0.36f),
+                                        pa.c1.copy(alpha = if (bgDarkUi) 0.28f else 0.36f),
                                         Color.Transparent
                                     ),
                                     center = Offset(bw * 0.5f, -bh * 0.10f),
@@ -1974,7 +2004,7 @@ fun NativePlayerRoot(
                             drawRect(
                                 brush = Brush.radialGradient(
                                     colors = listOf(
-                                        pa.c2.copy(alpha = if (darkUi) 0.22f else 0.23f),
+                                        pa.c2.copy(alpha = if (bgDarkUi) 0.22f else 0.23f),
                                         Color.Transparent
                                     ),
                                     center = Offset(bw.toFloat(), bh * 0.40f),
@@ -1984,10 +2014,10 @@ fun NativePlayerRoot(
                         }
                     }
                     if (blurBmp != null) {
-                        val imgMatrix = remember(darkUi) {
+                        val imgMatrix = remember(bgDarkUi) {
                             ColorMatrix().apply {
-                                setToSaturation(if (darkUi) 1.4f else 1.45f)
-                                val b = if (darkUi) 1.16f else 0.7f
+                                setToSaturation(if (bgDarkUi) 1.4f else 1.45f)
+                                val b = if (bgDarkUi) 1.16f else 0.7f
                                 for (r in 0..2) {
                                     for (c in 0..2) {
                                         this[r, c] = this[r, c] * b
@@ -1999,14 +2029,14 @@ fun NativePlayerRoot(
                             blurBmp.asImageBitmap(), null,
                             Modifier.fillMaxSize(),
                             contentScale = ContentScale.FillBounds,
-                            alpha = if (darkUi) 0.9f else 0.85f,
+                            alpha = if (bgDarkUi) 0.9f else 0.85f,
                             colorFilter = ColorFilter.colorMatrix(imgMatrix)
                         )
                     }
                 }
                 Box(
                     Modifier.fillMaxSize().background(
-                        if (darkUi) {
+                        if (bgDarkUi) {
                             Color.White.copy(alpha = if (st.pageDark) 0.32f else 0.48f)
                         } else {
                             Color.Black.copy(alpha = 0.35f)
@@ -2655,7 +2685,7 @@ fun NativePlayerRoot(
         if (st.lyricsFull) {
             Box(
                 Modifier.fillMaxSize()
-                    .background(if (darkUi) Color(0xFFFAFAFC) else Color.Black)
+                    .background(if (fullDarkUi) Color(0xFFFAFAFC) else Color.Black)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
@@ -2668,8 +2698,11 @@ fun NativePlayerRoot(
                     )
                 ) {
                     LyricsListContent(
-                        shownPosState, st.lyrics, lyOn, wht, darkUi, accent,
-                        st.transOn, st.ktvOn, ktvPosState, w50, w70, onSeek, onTool,
+                        shownPosState, st.lyrics, fullLyOn, fullWht, fullDarkUi, accent,
+                        st.transOn, st.ktvOn, ktvPosState,
+                        fullWht.copy(alpha = 0.5f),
+                        fullWht.copy(alpha = if (fullDarkUi) 0.62f else 0.72f),
+                        onSeek, onTool,
                         full = true,
                         onToggleFull = { st.lyricsFull = false }
                     )
