@@ -1720,11 +1720,11 @@ fun NativePlayerRoot(
     // 缓存时首帧即有取色,不必等封面异步加载(3.84.18)
     val palette = CoverCache.paletteOf(shownCover) ?: asyncPalette
     val immersive = st.npStyle == "immersive"
-    val darkUi = if (immersive) palette?.immDarkUi ?: false
-        else palette?.darkUi ?: false
+    // 经典恒深字、沉浸恒白字，彻底区分（cheng 定）
+    val darkUi = !immersive
     val lyOn = if (darkUi) mixColor(st.npAccent, Color.Black, 0.28f) else st.npAccent
     // 全屏歌词恒经典浅底一套（cheng 定），不受沉浸字色影响
-    val fullDarkUi = palette?.darkUi ?: false
+    val fullDarkUi = true
     val fullLyOn = if (fullDarkUi) mixColor(st.npAccent, Color.Black, 0.28f) else st.npAccent
     val fullWht = if (fullDarkUi) Color(0xFF1C1C1E) else Color.White
     val wht = if (darkUi) Color(0xFF1C1C1E) else Color.White
@@ -1920,7 +1920,7 @@ fun NativePlayerRoot(
         // 离线合成 + npBgSatPaint 绘制;深底仍走旧路径
         @Composable
         fun AtmosphereBg(fullLayer: Boolean = false) {
-        val bgDarkUi = if (fullLayer) palette?.darkUi ?: darkUi else darkUi
+        val bgDarkUi = if (fullLayer) true else darkUi
         val blurBmp = CoverBitmap(shownCover, blurred = true)
         if (immersive && !fullLayer) {
             // 沉浸：纯色底（取色 c1 原色），无模糊图
