@@ -684,6 +684,29 @@ class MainActivity : AppCompatActivity() {
             // 播放页样式每拍回填：冷启动恢复时 uiKey 可能没变，
             // 只在切歌分支里读会先显经典、切歌才沉浸（cheng 实锤）
             NativePlayerStore.npStyle = NativeStorage.get("aq_np_style") ?: "classic"
+            // 杂项标记同样每拍回填：故事/评论/弹幕/跟唱/喜欢/进度样式
+            // 只在切歌分支读，冷启动会缺图标、切歌才出现（cheng 实锤）
+            if (webDataMode) {
+                try {
+                    val sj0 = svc.currentSongJson()
+                    NativePlayerStore.fav = sj0 != null &&
+                        AqData.favKeys.contains(AqData.keyOf(sj0))
+                    NativePlayerStore.seekStyle = (NativeStorage.get("aq_np_seek") ?: "orbit").let { if (it == "glow") "wave" else it }
+                    NativePlayerStore.storyOn = NativeAi.storyOn()
+                    val srcp0 = (sj0?.optString("source") ?: "").lowercase()
+                    NativePlayerStore.commentOn = srcp0 == "qq" || srcp0 == "tx" ||
+                        srcp0 == "netease" || srcp0 == "wy" || srcp0 == "kuwo" || srcp0 == "kw" ||
+                        srcp0 == "kugou" || srcp0 == "kg" || srcp0 == "migu" || srcp0 == "mg"
+                    NativePlayerStore.dmOn = (NativeStorage.get("aq_dm_on") ?: "0") == "1"
+                    val ktv0 = (NativeStorage.get("aq_ktv_on") ?: "0") == "1"
+                    NativePlayerStore.ktvOn = ktv0
+                    NativeLyricsEngine.setKtvOn(ktv0)
+                    NativePlayerStore.npAccent =
+                        androidx.compose.ui.graphics.Color(
+                            android.graphics.Color.parseColor(NativeTheme.npAccentHex())
+                        )
+                } catch (_: Exception) {}
+            }
             val uiKey = o.optString("uiKey")
             if (uiKey.isNotEmpty()) NativePlayerStore.songKey = uiKey
             if (uiKey.isNotEmpty() && uiKey != lastPlayerUiKey) {
