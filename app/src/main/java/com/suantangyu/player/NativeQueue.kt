@@ -72,7 +72,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -248,7 +250,13 @@ object CoverCache {
         val key = "$url|blur"
         cache.get(key)?.let { return it }
         val full = load(url) ?: return null
-        val blurred = try {
+        val blurred = blurFrom(full)
+        cache.put(key, blurred)
+        return blurred
+    }
+
+    private fun blurFrom(full: Bitmap): Bitmap {
+        return try {
             val wx0 = (full.width * 0.285f).toInt()
             val wx1 = (full.width * 0.715f).toInt()
             val wy0 = (full.height * 0.095f).toInt()
@@ -292,8 +300,6 @@ object CoverCache {
         } catch (_: Exception) {
             full
         }
-        cache.put(key, blurred)
-        return blurred
     }
 
     /** 海报墙瓷砖版（四期）：单独缓存按字节计（32MB），不挤共用 100 条；
@@ -306,6 +312,36 @@ object CoverCache {
 
     fun tileOf(url: String): Bitmap? = tileCache.get("$url|tile")
     fun cardOf(url: String): Bitmap? = tileCache.get("$url|card")
+    fun posterBlurOf(url: String): Bitmap? = tileCache.get("$url|pblur")
+
+    /** 六期：同一封面只下一次——同 key 并发请求（预取/瓷砖多份拷贝/
+     *  焦点卡）合并到同一个 Deferred，先到者执行、后来者等结果。
+     *  执行段 NonCancellable：先到者所在组合先退场也不掐断下载，
+     *  等结果的人和缓存都拿到图 */
+    private val inFlight = HashMap<String, CompletableDeferred<Bitmap?>>()
+
+    private suspend fun merged(key: String, block: suspend () -> Bitmap?): Bitmap? {
+        val (deferred, owner) = synchronized(inFlight) {
+            val existing = inFlight[key]
+            if (existing != null) existing to false
+            else {
+                val d = CompletableDeferred<Bitmap?>()
+                inFlight[key] = d
+                d to true
+            }
+        }
+        if (!owner) return deferred.await()
+        try {
+            val bmp = withContext(NonCancellable) { block() }
+            deferred.complete(bmp)
+            return bmp
+        } catch (e: Exception) {
+            deferred.complete(null)
+            return null
+        } finally {
+            synchronized(inFlight) { inFlight.remove(key) }
+        }
+    }
 
     /** 海报墙磁盘缓存（五期）：cacheDir/poster_covers，文件名=取图地址
      *  SHA-256，存原始字节；上限 64MB，超了按修改时间删最旧的。
@@ -362,9 +398,14 @@ object CoverCache {
         if (bytes == null && tierUrl != url) bytes = fetchBytes(url)
         if (bytes != null && file != null) {
             try {
-                val tmp = java.io.File(file.parentFile, file.name + ".tmp")
+                // 六期：临时文件名带纳秒+线程 id，同图并发写不撞名
+                val tmp = java.io.File(
+                    file.parentFile,
+                    file.name + "." + System.nanoTime() + "." +
+                        Thread.currentThread().id + ".tmp"
+                )
                 tmp.writeBytes(bytes)
-                tmp.renameTo(file)
+                if (!tmp.renameTo(file)) tmp.delete()
                 diskTrim(file.parentFile!!)
             } catch (_: Exception) {
             }
@@ -397,11 +438,11 @@ object CoverCache {
         if (url.isEmpty() || !url.startsWith("http")) return null
         val key = "$url|tile"
         tileCache.get(key)?.let { return it }
-        val bmp = withContext(Dispatchers.IO) {
-            fetchCoverBytes(url, 480)?.let { decodeCapped(it, 400) }
+        return merged(key) {
+            tileCache.get(key) ?: withContext(Dispatchers.IO) {
+                fetchCoverBytes(url, 480)?.let { decodeCapped(it, 400) }
+            }?.also { tileCache.put(key, it) }
         }
-        if (bmp != null) tileCache.put(key, bmp)
-        return bmp
     }
 
     /** 焦点卡大图：800 档，解码封顶 800px，同走磁盘缓存 */
@@ -409,11 +450,26 @@ object CoverCache {
         if (url.isEmpty() || !url.startsWith("http")) return null
         val key = "$url|card"
         tileCache.get(key)?.let { return it }
-        val bmp = withContext(Dispatchers.IO) {
-            fetchCoverBytes(url, 800)?.let { decodeCapped(it, 800) }
+        return merged(key) {
+            tileCache.get(key) ?: withContext(Dispatchers.IO) {
+                fetchCoverBytes(url, 800)?.let { decodeCapped(it, 800) }
+            }?.also { tileCache.put(key, it) }
         }
-        if (bmp != null) tileCache.put(key, bmp)
-        return bmp
+    }
+
+    /** 海报墙模糊图（六期）：放大卡底 + 墙氛围底。结果只有 7x6 左右，
+     *  源图取 240 小档走磁盘缓存即可，不再下原图（播放页 loadBlurred
+     *  不动）；几何与 loadBlurred 同一套 blurFrom */
+    suspend fun loadPosterBlurred(url: String): Bitmap? {
+        if (url.isEmpty() || !url.startsWith("http")) return null
+        val key = "$url|pblur"
+        tileCache.get(key)?.let { return it }
+        return merged(key) {
+            tileCache.get(key) ?: withContext(Dispatchers.IO) {
+                fetchCoverBytes(url, 240)?.let { decodeCapped(it, 320) }
+                    ?.let { blurFrom(it) }
+            }?.also { tileCache.put(key, it) }
+        }
     }
 
     // ===== 3.84.18 切歌预合成:取色与浅底合成背景 =====
@@ -457,9 +513,12 @@ fun CoverBitmap(
     blurred: Boolean = false,
     full: Boolean = false,
     tile: Boolean = false,
-    card: Boolean = false
+    card: Boolean = false,
+    posterBlur: Boolean = false,
+    enabled: Boolean = true
 ): Bitmap? {
     val key = when {
+        posterBlur -> "$url|pblur"
         blurred -> "$url|blur"
         tiny -> "$url|tiny"
         full -> "$url|full"
@@ -468,11 +527,13 @@ fun CoverBitmap(
         else -> url
     }
     var bmp by remember(key) {
-        mutableStateOf(when { tile -> CoverCache.tileOf(url); card -> CoverCache.cardOf(url); else -> CoverCache.get(key) })
+        mutableStateOf(when { tile -> CoverCache.tileOf(url); card -> CoverCache.cardOf(url); posterBlur -> CoverCache.posterBlurOf(url); else -> CoverCache.get(key) })
     }
-    LaunchedEffect(key) {
-        if (bmp == null && url.isNotEmpty()) {
+    // enabled=false 时不触发下载（海报卡暂停/预览不用模糊图，六期懒加载）
+    LaunchedEffect(key, enabled) {
+        if (enabled && bmp == null && url.isNotEmpty()) {
             bmp = when {
+                posterBlur -> CoverCache.loadPosterBlurred(url)
                 blurred -> CoverCache.loadBlurred(url)
                 tiny -> CoverCache.loadTiny(url)
                 full -> CoverCache.loadFull(url)

@@ -72,8 +72,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -294,7 +292,7 @@ fun NativePosterRoot(
         val vh = maxHeight.value
         // 氛围底：当前封面模糊 + 压暗 + 径向罩（网页 .pw-amb）
         val curCover = items.getOrNull(curIdx)?.cover ?: NativePlayerStore.cover
-        val ambBmp = CoverBitmap(curCover, blurred = true)
+        val ambBmp = CoverBitmap(curCover, posterBlur = true)
         if (ambBmp != null) {
             Image(
                 bitmap = ambBmp.asImageBitmap(), contentDescription = null,
@@ -491,14 +489,45 @@ private fun PosterWallBody(
         }
     }
 
-    // 四期：开墙批量预取队列全部瓷砖图（5 路并发限流），滑时只显示不等待
-    LaunchedEffect(st.openSeq, items) {
-        val urls = items.map { it.cover }.filter { it.isNotEmpty() }.distinct()
-        if (urls.isNotEmpty()) {
-            val sem = Semaphore(5)
+    // 预取（六期优先级）：先当前歌（瓷砖/氛围模糊/卡大图）和屏幕内
+    // 瓷砖，再按离中心瓷砖的周期距离补队列其余；5 路工人按序取活，
+    // 眼前的图不跟队列前排的图抢。滑时只显示不等待
+    LaunchedEffect(st.openSeq, items, layout) {
+        val center = layout.tiles.firstOrNull { it.place == layout.centerPlace }
+        val cx = center?.let { it.x + it.w / 2 } ?: layout.baseW / 2
+        val cy = center?.let { it.y + it.h / 2 } ?: layout.baseH / 2
+        val orderedUrls = layout.tiles
+            .sortedBy { t ->
+                var dx = t.x + t.w / 2 - cx
+                var dy = t.y + t.h / 2 - cy
+                dx -= kotlin.math.round(dx / layout.baseW) * layout.baseW
+                dy -= kotlin.math.round(dy / layout.baseH) * layout.baseH
+                dx * dx + dy * dy
+            }
+            .mapNotNull { items.getOrNull(it.i)?.cover }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        val curCover = items.getOrNull(curIdx)?.cover ?: ""
+        val ops = mutableListOf<suspend () -> Unit>()
+        if (curCover.isNotEmpty()) {
+            ops += { CoverCache.loadTile(curCover) }
+            ops += { CoverCache.loadPosterBlurred(curCover) }
+            ops += { CoverCache.loadCard(curCover) }
+        }
+        for (u in orderedUrls) {
+            if (u != curCover) ops += { CoverCache.loadTile(u) }
+        }
+        if (ops.isNotEmpty()) {
+            val next = java.util.concurrent.atomic.AtomicInteger(0)
             coroutineScope {
-                urls.map { u ->
-                    async { sem.withPermit { CoverCache.loadTile(u) } }
+                List(5) {
+                    async {
+                        while (true) {
+                            val i = next.getAndIncrement()
+                            if (i >= ops.size) break
+                            ops[i]()
+                        }
+                    }
                 }.awaitAll()
             }
         }
@@ -881,7 +910,7 @@ private fun PosterFocusCard(
                 .border(2.dp, accent.copy(alpha = 0.9f), RoundedCornerShape(14.dp))
         ) {
             // 底：live 模糊封面，预览/暂停清晰封面
-            val bmp = CoverBitmap(item.cover, blurred = showLive)
+            val bmp = CoverBitmap(item.cover, posterBlur = true, enabled = showLive)
             val clearBmp = CoverBitmap(item.cover, card = true)
             val bgBmp = if (showLive) bmp ?: clearBmp else clearBmp
             if (bgBmp != null) {
