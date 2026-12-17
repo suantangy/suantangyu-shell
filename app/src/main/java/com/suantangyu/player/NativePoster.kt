@@ -11,9 +11,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculateCentroid
-import androidx.compose.foundation.gestures.calculatePan
-import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -62,7 +59,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
@@ -170,7 +166,9 @@ private data class PwVis(val l: Float, val t: Float, val r: Float, val b: Float)
 /** 九期瓷砖摆放条目（照 myMusic TileAnim）：墙面坐标 + 预建 layerBlock
  *  经 layoutId 交给测量策略；equals 只比位置/藏露，layerBlock 不参与，
  *  父级重组时瓷砖可跳过。layerBlock 里设圆角裁剪，焦点锚定拷贝
- *  另在图层阶段读镜头算藏露 alpha。 */
+ *  另在图层阶段读镜头算藏露 alpha。
+ *  十期条目 remember 复用：跨格重组时条目同实例/相等，
+ *  强跳过下瓷砖本体可跳过。 */
 private class PwPlace(
     val place: Int, val bx: Int, val by: Int,
     val x: Float, val y: Float, val w: Float, val h: Float,
@@ -667,11 +665,6 @@ private fun PosterWallBody(
 
     val focusTile = layout.tiles.firstOrNull { it.place == st.focusPlace }
     val focusItem = items.getOrNull(st.focusIdx)
-    // 焦点瓷砖锚定那份拷贝的周期下标（锚点只在 setFocus/归一化时变，不随滑动变）
-    val focusBx = if (focusTile != null)
-        kotlin.math.round((cam.anchorX - (focusTile.x + focusTile.w / 2)) / layout.baseW) else Int.MIN_VALUE
-    val focusBy = if (focusTile != null)
-        kotlin.math.round((cam.anchorY - (focusTile.y + focusTile.h / 2)) / layout.baseH) else Int.MIN_VALUE
     val cardTarget = if (vw > vh * 1.15f) {
         min(280f, max(200f, min(vw * 0.26f, vh * 0.5f)))
     } else {
@@ -680,36 +673,24 @@ private fun PosterWallBody(
 
     CompositionLocalProvider(LocalPwCamera provides cam) {
     Box(Modifier.fillMaxSize()) {
-        // 墙面：graphicsLayer 平移缩放；只组合视口内瓷砖（裁剪）。
-        // 七期：视口范围量化到格，derivedStateOf 跨格才变——滑动逐帧
-        // 只平移图层，瓷砖集合跨格才换，不再逐帧重组全部瓷砖
-        val vis by remember(layout, vw, vh, cam) {
-            derivedStateOf {
-                val margin = layout.cell * 1.2f // 八期：余量砍半（2.5→1.2 cell，组合数约100→60；封面已预取，滑入不黑）
-                val step = layout.cell
-                PwVis(
-                    kotlin.math.floor(((-cam.offX) / cam.scale - margin) / step) * step,
-                    kotlin.math.floor(((-cam.offY) / cam.scale - margin) / step) * step,
-                    kotlin.math.ceil(((vw - cam.offX) / cam.scale + margin) / step) * step,
-                    kotlin.math.ceil(((vh - cam.offY) / cam.scale + margin) / step) * step
-                )
-            }
-        }
-        val visL = vis.l; val visT = vis.t; val visR = vis.r; val visB = vis.b
         Box(
             Modifier.fillMaxSize()
                 .pointerInput(layout) {
-                    val touchSlopPx = 10.dp.toPx()
+                    // 十期跟手：手写手势，起拖死区 8dp→2.5dp，按按下点
+                    // 绝对定位（offset=按下时 offset+手指总位移），死区
+                    // 那段位移补回，墙不落后手指；点按仍按松手总位移
+                    // ≤10dp 且 ≤500ms 判定（规矩不变）
+                    val dragSlopPx = 2.5.dp.toPx()
+                    val tapSlopPx = 10.dp.toPx()
                     awaitPointerEventScope {
                         while (true) {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             animJob?.cancel()
                             val tracker = VelocityTracker()
                             tracker.addPosition(down.uptimeMillis, down.position)
-                            var totalPan = Offset.Zero
                             var pinching = false
+                            var pinchActive = false
                             var up: PointerInputChange? = null
-                            var cancelled = false
                             val downTime = down.uptimeMillis
                             // 焦点卡区域：点按归卡片控件，墙面不判定；底控制带拖动也不拖墙
                             val downDpX = down.position.x / density.density
@@ -722,48 +703,95 @@ private fun PosterWallBody(
                             val inCardCtrl = inCard &&
                                 downDpY > ccy + cardTarget / 2 - 64f
                             var lastCentroid = down.position
-                            drag(down.id) { change ->
-                                tracker.addPosition(change.uptimeMillis, change.position)
-                                val event = currentEvent
+                            // 单指绝对定位基：按下点 + 按下时 offset
+                            var basePos = down.position
+                            var baseOffX = cam.offX
+                            var baseOffY = cam.offY
+                            var dragging = false
+                            var primaryId = down.id
+                            // 双指绝对定位基：起始中点/指距/scale/offset
+                            var pinchBaseDist = 0f
+                            var pinchBaseScale = cam.scale
+                            var pinchBaseCentroid = Offset.Zero
+                            var pinchBaseOffX = cam.offX
+                            var pinchBaseOffY = cam.offY
+                            while (true) {
+                                val event = awaitPointerEvent()
                                 val pressed = event.changes.filter { it.pressed }
+                                if (pressed.isEmpty()) {
+                                    up = event.changes.firstOrNull { it.id == primaryId }
+                                        ?: event.changes.firstOrNull()
+                                    break
+                                }
                                 if (pressed.size >= 2) {
-                                    pinching = true
-                                    userSliding = true
-                                    val zoom = event.calculateZoom()
-                                    val centroid = event.calculateCentroid()
-                                    if (zoom != 1f && centroid != Offset.Unspecified) {
-                                        val oldS = cam.scale
-                                        val newS = (oldS * zoom).coerceIn(0.75f, 1.45f)
-                                        val realZoom = newS / oldS
-                                        // 支点钉在双指中点下
-                                        val cxDp = centroid.x / density.density
-                                        val cyDp = centroid.y / density.density
-                                        cam.offX = cxDp - (cxDp - cam.offX) * realZoom
-                                        cam.offY = cyDp - (cyDp - cam.offY) * realZoom
+                                    val p0 = pressed[0].position
+                                    val p1 = pressed[1].position
+                                    val centroid = Offset(
+                                        (p0.x + p1.x) / 2f, (p0.y + p1.y) / 2f
+                                    )
+                                    val dist = (p1 - p0).getDistance()
+                                    if (!pinchActive) {
+                                        pinchActive = true
+                                        pinching = true
+                                        userSliding = true
+                                        pinchBaseDist = dist
+                                        pinchBaseScale = cam.scale
+                                        pinchBaseCentroid = centroid
+                                        pinchBaseOffX = cam.offX
+                                        pinchBaseOffY = cam.offY
+                                    } else if (pinchBaseDist > 0f) {
+                                        val newS = (pinchBaseScale * dist / pinchBaseDist)
+                                            .coerceIn(0.75f, 1.45f)
+                                        val ratio = newS / pinchBaseScale
+                                        // 起始中点下的墙面点钉到当前中点下
+                                        val bcx = pinchBaseCentroid.x / density.density
+                                        val bcy = pinchBaseCentroid.y / density.density
+                                        val mcx = centroid.x / density.density
+                                        val mcy = centroid.y / density.density
+                                        cam.offX = mcx - (bcx - pinchBaseOffX) * ratio
+                                        cam.offY = mcy - (bcy - pinchBaseOffY) * ratio
                                         cam.scale = newS
                                     }
-                                    val pan = event.calculatePan()
-                                    cam.offX += pan.x / density.density
-                                    cam.offY += pan.y / density.density
                                     lastCentroid = centroid
                                     event.changes.forEach { it.consume() }
-                                } else if (inCardCtrl) {
-                                    change.consume()
+                                    up = pressed[0]
                                 } else {
-                                    val d = change.positionChange()
-                                    totalPan += d
-                                    cam.offX += d.x / density.density
-                                    cam.offY += d.y / density.density
-                                    if (totalPan.getDistance() > touchSlopPx) {
-                                        userSliding = true
-                                        change.consume()
+                                    val change = pressed[0]
+                                    if (pinchActive) {
+                                        // 一指抬起剩一指：以剩余指重定基接着拖，不跳位
+                                        pinchActive = false
+                                        primaryId = change.id
+                                        basePos = change.position
+                                        baseOffX = cam.offX
+                                        baseOffY = cam.offY
+                                        dragging = true
+                                        tracker.resetTracking()
                                     }
+                                    tracker.addPosition(change.uptimeMillis, change.position)
+                                    if (inCardCtrl) {
+                                        // 底控制带单指不拖墙（捏合后剩一指同规）
+                                        change.consume()
+                                    } else {
+                                        val d = change.position - basePos
+                                        if (!dragging && d.getDistance() > dragSlopPx) {
+                                            dragging = true
+                                            userSliding = true
+                                        }
+                                        if (dragging) {
+                                            // 绝对定位：死区位移一并补回，墙贴手指
+                                            cam.offX = baseOffX + d.x / density.density
+                                            cam.offY = baseOffY + d.y / density.density
+                                            change.consume()
+                                        }
+                                    }
+                                    up = change
                                 }
-                                up = change
                             }
-                            val moved = totalPan.getDistance()
+                            val moved = if (pinching || inCardCtrl) 0f
+                                else ((up?.position ?: down.position) - down.position)
+                                    .getDistance()
                             val dt = (up?.uptimeMillis ?: downTime) - downTime
-                            if (!pinching && moved <= touchSlopPx) userSliding = false
+                            if (!pinching && moved <= tapSlopPx) userSliding = false
                             if (pinching) {
                                 // 松手回弹到 1（网页 pwResetZoomHard 180ms）
                                 val sx = cam.offX; val sy = cam.offY; val ss = cam.scale
@@ -780,11 +808,14 @@ private fun PosterWallBody(
                                     }
                                     userSliding = false
                                 }
-                            } else if (moved <= touchSlopPx && dt <= 500 && inCard && !inCardCtrl) {
+                            } else if (inCardCtrl) {
+                                // 底控制带：按钮/进度归卡片，墙面不判定不惯性
+                                userSliding = false
+                            } else if (moved <= tapSlopPx && dt <= 500 && inCard) {
                                 // 点焦点卡身收卡（照网页）；底控制带按钮/进度不误伤
                                 st.focusPlace = -1
                                 st.focusIdx = -1
-                            } else if (moved <= touchSlopPx && dt <= 500 && !inCard) {
+                            } else if (moved <= tapSlopPx && dt <= 500 && !inCard) {
                                 // 点按：命中瓷砖（循环坐标取模）
                                 val px = ((down.position.x / density.density - cam.offX) / cam.scale)
                                     .mod(layout.baseW)
@@ -812,7 +843,9 @@ private fun PosterWallBody(
                                 // 旧版衰减率约 6.3 且 24dp/s 硬停，滑行短而顿
                                 if (sqrt(vx * vx + vy * vy) > 8f) {
                                     animJob = scope.launch {
-                                        var last = withFrameMillisSafe()
+                                        // 十期：基准用松手时刻，第一帧就走，
+                                        // 不再白等一帧记基准
+                                        var last = up?.uptimeMillis ?: downTime
                                         while (true) {
                                             val now = withFrameMillisSafe()
                                             val dtSec = ((now - last) / 1000.0)
@@ -852,57 +885,11 @@ private fun PosterWallBody(
                         scaleY = cam.scale
                     }
             ) {
-                val wallPolicy = remember(cam) { PwWallPolicy(cam) }
-                Layout(
-                    content = {
-                        // 无限铺贴：只组合覆盖视口的周期块（裁剪保持）
-                        val bx0 = kotlin.math.floor(visL / layout.baseW).toInt()
-                        val bx1 = kotlin.math.floor(visR / layout.baseW).toInt()
-                        val by0 = kotlin.math.floor(visT / layout.baseH).toInt()
-                        val by1 = kotlin.math.floor(visB / layout.baseH).toInt()
-                        for (by in by0..by1) for (bx in bx0..bx1) {
-                            val ox = bx * layout.baseW
-                            val oy = by * layout.baseH
-                            for (tile in layout.tiles) {
-                                val tx = tile.x + ox
-                                val ty = tile.y + oy
-                                if (tx + tile.w < visL || tx > visR ||
-                                    ty + tile.h < visT || ty > visB
-                                ) continue
-                                val item = items.getOrNull(tile.i) ?: continue
-                                key(tile.place, bx, by) {
-                                    // 焦点锚定拷贝：完全被卡盖住才藏（图层
-                                    // 阶段算 alpha，滑出卡边正常显示）
-                                    val hide = tile.place == st.focusPlace &&
-                                        bx == focusBx && by == focusBy
-                                    val shape = RoundedCornerShape(tile.rad.dp)
-                                    val entry = PwPlace(
-                                        tile.place, bx, by, tx, ty,
-                                        tile.w, tile.h, tile.rad, hide
-                                    ) {
-                                        clip = true
-                                        this.shape = shape
-                                        alpha = if (!hide) 1f else {
-                                            val ccx = cam.anchorX * cam.scale + cam.offX
-                                            val ccy = cam.anchorY * cam.scale + cam.offY
-                                            val sl = tx * cam.scale + cam.offX
-                                            val stp = ty * cam.scale + cam.offY
-                                            val sr = (tx + tile.w) * cam.scale + cam.offX
-                                            val sb = (ty + tile.h) * cam.scale + cam.offY
-                                            if (sl >= ccx - cardTarget / 2 &&
-                                                sr <= ccx + cardTarget / 2 &&
-                                                stp >= ccy - cardTarget / 2 &&
-                                                sb <= ccy + cardTarget / 2
-                                            ) 0f else 1f
-                                        }
-                                    }
-                                    PosterTile(item.cover, entry)
-                                }
-                            }
-                        }
-                    },
-                    measurePolicy = wallPolicy,
-                    modifier = Modifier.fillMaxSize()
+                // 十期：vis 读取下沉 PosterTiles，跨格只重组瓷砖层，
+                // 卡/顶栏/定位钮不跟重组
+                PosterTiles(
+                    layout = layout, items = items, vw = vw, vh = vh,
+                    cam = cam, focusTile = focusTile, cardTarget = cardTarget
                 )
             }
             // 四角暗角恒定（cheng 四期定版）：打开墙时什么亮度一直那个亮度，
@@ -985,6 +972,95 @@ private fun PosterWallBody(
 
 private suspend fun withFrameMillisSafe(): Long =
     androidx.compose.runtime.withFrameMillis { it }
+
+/** 十期瓷砖层：vis（量化视口）只在这里读，跨格重组只波及瓷砖层，
+ *  焦点卡/顶栏/定位钮不跟。条目与圆角 Shape 按 key remember 复用，
+ *  PwPlace equals 只比位置/藏露——跨格时未变的瓷砖本体可跳过，
+ *  不再整墙重组（跨格顿挫治理）。 */
+@Composable
+private fun PosterTiles(
+    layout: PwLayout, items: List<QItem>, vw: Float, vh: Float,
+    cam: PwCamera, focusTile: PwTile?, cardTarget: Float,
+) {
+    val st = NativePosterStore
+    // 视口范围量化到格，derivedStateOf 跨格才变——滑动逐帧只平移
+    // 图层/重新摆放，瓷砖集合跨格才换
+    val vis by remember(layout, vw, vh, cam) {
+        derivedStateOf {
+            val margin = layout.cell * 1.2f // 八期：余量砍半（2.5→1.2 cell，组合数约100→60；封面已预取，滑入不黑）
+            val step = layout.cell
+            PwVis(
+                kotlin.math.floor(((-cam.offX) / cam.scale - margin) / step) * step,
+                kotlin.math.floor(((-cam.offY) / cam.scale - margin) / step) * step,
+                kotlin.math.ceil(((vw - cam.offX) / cam.scale + margin) / step) * step,
+                kotlin.math.ceil(((vh - cam.offY) / cam.scale + margin) / step) * step
+            )
+        }
+    }
+    // 焦点瓷砖锚定那份拷贝的周期下标（锚点只在 setFocus/归一化时变，不随滑动变）
+    val focusBx = if (focusTile != null)
+        kotlin.math.round((cam.anchorX - (focusTile.x + focusTile.w / 2)) / layout.baseW)
+        else Int.MIN_VALUE
+    val focusBy = if (focusTile != null)
+        kotlin.math.round((cam.anchorY - (focusTile.y + focusTile.h / 2)) / layout.baseH)
+        else Int.MIN_VALUE
+    val wallPolicy = remember(cam) { PwWallPolicy(cam) }
+    Layout(
+        content = {
+            // 无限铺贴：只组合覆盖视口的周期块（裁剪保持）
+            val bx0 = kotlin.math.floor(vis.l / layout.baseW).toInt()
+            val bx1 = kotlin.math.floor(vis.r / layout.baseW).toInt()
+            val by0 = kotlin.math.floor(vis.t / layout.baseH).toInt()
+            val by1 = kotlin.math.floor(vis.b / layout.baseH).toInt()
+            for (by in by0..by1) for (bx in bx0..bx1) {
+                val ox = bx * layout.baseW
+                val oy = by * layout.baseH
+                for (tile in layout.tiles) {
+                    val tx = tile.x + ox
+                    val ty = tile.y + oy
+                    if (tx + tile.w < vis.l || tx > vis.r ||
+                        ty + tile.h < vis.t || ty > vis.b
+                    ) continue
+                    val item = items.getOrNull(tile.i) ?: continue
+                    key(tile.place, bx, by) {
+                        // 焦点锚定拷贝：完全被卡盖住才藏（图层
+                        // 阶段算 alpha，滑出卡边正常显示）
+                        val hide = tile.place == st.focusPlace &&
+                            bx == focusBx && by == focusBy
+                        val shape = remember(tile.rad) {
+                            RoundedCornerShape(tile.rad.dp)
+                        }
+                        val entry = remember(layout, tile.place, bx, by, hide, cardTarget) {
+                            PwPlace(
+                                tile.place, bx, by, tx, ty,
+                                tile.w, tile.h, tile.rad, hide
+                            ) {
+                                clip = true
+                                this.shape = shape
+                                alpha = if (!hide) 1f else {
+                                    val ccx = cam.anchorX * cam.scale + cam.offX
+                                    val ccy = cam.anchorY * cam.scale + cam.offY
+                                    val sl = tx * cam.scale + cam.offX
+                                    val stp = ty * cam.scale + cam.offY
+                                    val sr = (tx + tile.w) * cam.scale + cam.offX
+                                    val sb = (ty + tile.h) * cam.scale + cam.offY
+                                    if (sl >= ccx - cardTarget / 2 &&
+                                        sr <= ccx + cardTarget / 2 &&
+                                        stp >= ccy - cardTarget / 2 &&
+                                        sb <= ccy + cardTarget / 2
+                                    ) 0f else 1f
+                                }
+                            }
+                        }
+                        PosterTile(item.cover, entry)
+                    }
+                }
+            }
+        },
+        measurePolicy = wallPolicy,
+        modifier = Modifier.fillMaxSize()
+    )
+}
 
 @Composable
 private fun PosterTile(cover: String, entry: PwPlace) {

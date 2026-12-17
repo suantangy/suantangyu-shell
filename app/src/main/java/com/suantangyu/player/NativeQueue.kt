@@ -624,6 +624,26 @@ private fun CoverImage(url: String) {
 
 @Composable
 private fun PlayingWave(accent: Color, playing: Boolean) {
+    // 十期：开海报墙（下层不可见）期间不组合无限动画，静态高度；
+    // 关墙 opaque 翻回即恢复跳动
+    if (NativePosterStore.opaque) {
+        Row(
+            modifier = Modifier.padding(end = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            for (i in 0 until 5) {
+                Box(
+                    Modifier
+                        .padding(horizontal = 1.2.dp)
+                        .width(3.dp)
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(accent)
+                )
+            }
+        }
+        return
+    }
     val transition = rememberInfiniteTransition(label = "qwave")
     Row(
         modifier = Modifier.padding(end = 2.dp),

@@ -44,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -1091,9 +1092,23 @@ private fun NsNameText(name: String, color: Color) {
             )
             val anim = remember(name) { Animatable(0f) }
             LaunchedEffect(name, textW) {
+                // 十期：逐帧推进替代 animateTo，开海报墙（下层不可见）
+                // 期间冻结在当前位置，关墙重置基准接着滚不跳
                 while (true) {
+                    awaitPosterUnderVisible()
                     anim.snapTo(0f)
-                    anim.animateTo(-cyclePx, tween(durMs, easing = LinearEasing))
+                    var last = 0L
+                    while (anim.value > -cyclePx) {
+                        if (awaitPosterUnderVisible()) last = 0L
+                        val now = withFrameMillis { it }
+                        if (last != 0L) {
+                            val dt = (now - last).coerceIn(0L, 50L)
+                            anim.snapTo(
+                                maxOf(-cyclePx, anim.value - cyclePx * dt / durMs)
+                            )
+                        }
+                        last = now
+                    }
                 }
             }
             Row(

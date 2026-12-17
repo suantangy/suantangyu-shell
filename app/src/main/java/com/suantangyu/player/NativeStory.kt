@@ -392,14 +392,19 @@ fun StorySheet(dark: Boolean) {
                 )
             }
             if (store.loading) {
-                val pulse = rememberInfiniteTransition(label = "storyPulse")
-                val a by pulse.animateFloat(
-                    initialValue = 0.45f, targetValue = 1f,
-                    animationSpec = infiniteRepeatable(
-                        tween(durationMillis = 700), RepeatMode.Reverse
-                    ),
-                    label = "storyPulseA"
-                )
+                // 十期：开海报墙（下层不可见）期间不组合无限动画，
+                // 静态透明度；关墙 opaque 翻回即恢复呼吸
+                val a = if (NativePosterStore.opaque) 0.7f else {
+                    val pulse = rememberInfiniteTransition(label = "storyPulse")
+                    val av by pulse.animateFloat(
+                        initialValue = 0.45f, targetValue = 1f,
+                        animationSpec = infiniteRepeatable(
+                            tween(durationMillis = 700), RepeatMode.Reverse
+                        ),
+                        label = "storyPulseA"
+                    )
+                    av
+                }
                 Box(
                     Modifier.fillMaxWidth().padding(top = 26.dp, bottom = 24.dp),
                     contentAlignment = Alignment.Center

@@ -411,9 +411,21 @@ private fun DockLyricLine(text: String, color: Color) {
             anim.snapTo(0f)
             val over = textW - boxW
             if (over > 0 && boxW > 0) {
-                delay(550)
                 val dur = (over / density.density / 55f * 1000).toInt().coerceIn(1500, 9000)
-                anim.animateTo(-over.toFloat(), tween(dur, easing = LinearEasing))
+                // 十期：逐帧推进（含 550ms 起滚延迟），开海报墙期间
+                // 冻结，关墙接着滚；速度/时长与旧 tween 一致
+                var elapsed = 0L
+                var last = 0L
+                while (elapsed < 550L + dur) {
+                    if (awaitPosterUnderVisible()) last = 0L
+                    val now = withFrameMillis { it }
+                    if (last != 0L) {
+                        elapsed += (now - last).coerceIn(0L, 50L)
+                    }
+                    last = now
+                    val f = ((elapsed - 550L).toFloat() / dur).coerceIn(0f, 1f)
+                    anim.snapTo(-over.toFloat() * f)
+                }
             }
         }
         Box(
