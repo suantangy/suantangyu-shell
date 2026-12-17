@@ -599,6 +599,11 @@ private fun PosterWallBody(
     // 瓷砖，再按离中心瓷砖的周期距离补队列其余；5 路工人按序取活，
     // 眼前的图不跟队列前排的图抢。滑时只显示不等待
     LaunchedEffect(st.openSeq, items, layout) {
+        // 闪烁修复：预取前先按队列去重封面数定瓷砖缓存容量，
+        // 预取全量装得下，跨格 remount 同步命中不黑一帧
+        CoverCache.resizeTileCacheForQueue(
+            items.map { it.cover }.filter { it.isNotEmpty() }.distinct().size
+        )
         val center = layout.tiles.firstOrNull { it.place == layout.centerPlace }
         val cx = center?.let { it.x + it.w / 2 } ?: layout.baseW / 2
         val cy = center?.let { it.y + it.h / 2 } ?: layout.baseH / 2

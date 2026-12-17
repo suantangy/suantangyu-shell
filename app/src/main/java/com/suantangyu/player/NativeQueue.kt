@@ -302,13 +302,30 @@ object CoverCache {
         }
     }
 
-    /** 海报墙瓷砖版（四期）：单独缓存按字节计（32MB），不挤共用 100 条；
+    /** 海报墙瓷砖版（四期）：单独缓存按 KB 计，不挤共用 100 条；
      *  瓷砖约 96–200dp，目标边长约 320px，先读尺寸算 inSampleSize
-     *  再精确缩，不拉原图全解码；键加 |tile 后缀，不影响播放页清晰度 */
+     *  再精确缩，不拉原图全解码；键加 |tile 后缀，不影响播放页清晰度。
+     *  容量下限 32MB，开墙预取前按队列去重封面数动态调整（见下） */
     private val tileCache = object : LruCache<String, Bitmap>(32 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int =
             // 九期硬件位图 byteCount 可能少报，按 w*h*4 兜底计账
             maxOf(1, maxOf(value.byteCount, value.width * value.height * 4) / 1024)
+    }
+
+    /** 闪烁修复：跨格瓷砖 remount 同步查 tileCache，查不到先画深色底
+     *  黑一帧。旧固定 32MB 装不下 75 首瓷砖图（400px 约 625KB/张，
+     *  合计约 47MB），预取完即淘汰。开墙预取前按当前队列去重封面数
+     *  定容量：每封面 700KB（瓷砖 625KB + 模糊/氛围小图余量）
+     *  + 16MB 焦点卡大图余量（800px 约 2.5MB/张，约 6 张），
+     *  下限 32MB、上限 128MB（约装 163 张去重封面）。
+     *  LruCache.resize 扩容不丢现有命中；缩容只按 LRU 淘汰最旧
+     *  （旧歌单图自然淘汰），最近用过的保留。瓷砖图是硬件位图
+     *  （GPU 侧、不占 Java 堆），卡图/模糊为软件位图但总量被
+     *  128MB 上限封顶，且只在预取/点选时按需分配，OOM 风险可控 */
+    fun resizeTileCacheForQueue(distinctCovers: Int) {
+        val wantKb = (distinctCovers * 700 + 16 * 1024)
+            .coerceIn(32 * 1024, 128 * 1024)
+        if (tileCache.maxSize() != wantKb) tileCache.resize(wantKb)
     }
 
     fun tileOf(url: String): Bitmap? = tileCache.get("$url|tile")
