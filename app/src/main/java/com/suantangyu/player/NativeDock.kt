@@ -759,7 +759,7 @@ private fun DockMiniBar(
                 // 网页 .mini-fill：固定 --pink #fa2d48（不随主题色），渐变
                 // 26/18/8/2 还要再乘 mask（72% 前全显、88% 处 .45、末端 0），
                 // 旧版漏了 mask、前沿偏硬（3.85.17 补齐为等效止点）
-                val pink = Color(0xFFFA2D48)
+                val pink = st.accent
                 val stops = if (dark) arrayOf(
                     0f to pink.copy(0.32f), 0.55f to pink.copy(0.20f),
                     0.72f to pink.copy(0.124f), 0.82f to pink.copy(0.052f),
@@ -799,8 +799,8 @@ private fun DockMiniBar(
                         else 0.85f * (1f - (prog - 0.12f) / 0.88f)
                         val s = p.s0 + (0.35f - p.s0) * prog
                         val base = if (dark) androidx.compose.ui.graphics.lerp(
-                            Color(0xFFFA2D48), Color.White, 0.30f
-                        ) else Color(0xFFFA2D48)
+                            st.accent, Color.White, 0.30f
+                        ) else st.accent
                         val alphaBase = if (dark) 1f else 0.75f
                         drawCircle(
                             base.copy(alpha = alphaBase * a.coerceIn(0f, 1f)),
@@ -1200,7 +1200,7 @@ private fun DockRootContent(
     val tabScale = lerpF(0.88f, 1f, tabGrow.value)
     val tabTyDp = lerpF(18f, 0f, tabGrow.value)
     val lyricColor = if (st.dark) androidx.compose.ui.graphics.lerp(
-        Color(0xFFFA2D48), Color.White, 0.35f
+        st.npAccent, Color.White, 0.35f
     ) else st.npAccent
     val bmp = DockStickyCover(st.cover)
     val dens = LocalDensity.current.density

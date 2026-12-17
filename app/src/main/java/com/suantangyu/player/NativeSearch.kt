@@ -710,7 +710,7 @@ fun NativeSearchRoot(onAction: (String, String, String) -> Unit) {
                                             Modifier.align(Alignment.BottomCenter)
                                                 .width(18.dp).height(3.dp)
                                                 .clip(RoundedCornerShape(2.dp))
-                                                .background(SEARCH_PINK)
+                                                .background(NativeDockStore.accent)
                                         )
                                     }
                                 }
@@ -774,7 +774,7 @@ fun NativeSearchRoot(onAction: (String, String, String) -> Unit) {
                             ) {
                                 Text(
                                     sp.moreText, maxLines = 1,
-                                    style = searchTextStyle(14f, 18.5f, SEARCH_PINK, FontWeight.W600)
+                                    style = searchTextStyle(14f, 18.5f, NativeDockStore.accent, FontWeight.W600)
                                 )
                             }
                         }

@@ -1745,7 +1745,7 @@ fun HomePlatMenu(onSelect: (String) -> Unit, onDismiss: () -> Unit) {
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
                         .background(
-                            if (p.on) Color(0x14FA2D48) else Color.Transparent
+                            if (p.on) NativeDockStore.accent.copy(alpha = 0.08f) else Color.Transparent
                         )
                         .clickable { onSelect(p.id) }
                         .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1754,7 +1754,7 @@ fun HomePlatMenu(onSelect: (String) -> Unit, onDismiss: () -> Unit) {
                 ) {
                     androidx.compose.material3.Text(
                         p.name,
-                        color = if (p.on) Color(0xFFFA2D48) else pal.label,
+                        color = if (p.on) NativeDockStore.accent else pal.label,
                         fontSize = 14.sp, letterSpacing = (-0.14).sp,
                         fontWeight = if (p.on) FontWeight(700) else FontWeight(500)
                     )
