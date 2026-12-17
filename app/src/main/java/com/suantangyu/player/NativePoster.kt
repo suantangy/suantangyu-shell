@@ -397,10 +397,12 @@ fun NativePosterRoot(
     }
 
     BoxWithConstraints(
+        // 十五期：alpha 图层必须包住黑底（graphicsLayer 在 background 外层），
+        // 旧顺序黑底不淡：开墙黑底一帧盖满、关墙黑底最后一下消失，闪进闪出
         Modifier.fillMaxSize()
-            .background(Color(0xFF050608))
             .then(if (st.opaque) Modifier
                   else Modifier.graphicsLayer { this.alpha = alpha.value })
+            .background(Color(0xFF050608))
     ) {
         val vw = maxWidth.value
         val vh = maxHeight.value

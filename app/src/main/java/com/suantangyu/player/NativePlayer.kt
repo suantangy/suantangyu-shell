@@ -1029,7 +1029,8 @@ private fun SeekVisual(
                 marginScale = ((maxWidth - 114.dp) / 233.dp).coerceAtLeast(0f)
             }
             Row(
-                Modifier.fillMaxWidth().height(if (compact) 28.dp else 36.dp),
+                // 十五期 compact 心率盒高 28→24，与其它三套齐平（cheng 真机试）
+                Modifier.fillMaxWidth().height(if (compact) 24.dp else 36.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 WAVE_BARS.forEachIndexed { i, bar ->
