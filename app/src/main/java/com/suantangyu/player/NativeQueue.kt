@@ -307,7 +307,8 @@ object CoverCache {
      *  再精确缩，不拉原图全解码；键加 |tile 后缀，不影响播放页清晰度 */
     private val tileCache = object : LruCache<String, Bitmap>(32 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int =
-            maxOf(1, value.byteCount / 1024)
+            // 九期硬件位图 byteCount 可能少报，按 w*h*4 兜底计账
+            maxOf(1, maxOf(value.byteCount, value.width * value.height * 4) / 1024)
     }
 
     fun tileOf(url: String): Bitmap? = tileCache.get("$url|tile")
@@ -414,23 +415,40 @@ object CoverCache {
         return bytes
     }
 
-    private fun decodeCapped(bytes: ByteArray, cap: Int): Bitmap? {
+    /** hardware=true 只给瓷砖图（九期）：解码成硬件位图，绘制走 GPU
+     *  纹理不占软件堆；瓷砖图只进 Image，无读像素路径（卡图/模糊/
+     *  取色仍软件位图）。需精确缩小时先软件解码缩放再 copy 成硬件
+     *  （硬件位图不能作软件 Canvas 的源）。minSdk 26，HARDWARE 可用 */
+    private fun decodeCapped(
+        bytes: ByteArray, cap: Int, hardware: Boolean = false
+    ): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         var sample = 1
         while (bounds.outWidth / (sample * 2) >= cap &&
             bounds.outHeight / (sample * 2) >= cap
         ) sample *= 2
-        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val needScale = maxOf(bounds.outWidth, bounds.outHeight) / sample > cap + 40
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            if (hardware && !needScale) {
+                inPreferredConfig = Bitmap.Config.HARDWARE
+            }
+        }
         val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-        return if (decoded != null && maxOf(decoded.width, decoded.height) > cap + 40) {
+            ?: return null
+        if (maxOf(decoded.width, decoded.height) > cap + 40) {
             val f = cap.toFloat() / maxOf(decoded.width, decoded.height)
-            Bitmap.createScaledBitmap(
+            val scaled = Bitmap.createScaledBitmap(
                 decoded,
                 maxOf(1, (decoded.width * f).toInt()),
                 maxOf(1, (decoded.height * f).toInt()), true
             )
-        } else decoded
+            return if (hardware) {
+                scaled.copy(Bitmap.Config.HARDWARE, false) ?: scaled
+            } else scaled
+        }
+        return decoded
     }
 
     /** 瓷砖图：480 档小图（瓷砖 96–200dp，物理像素约 340–700，
@@ -441,7 +459,7 @@ object CoverCache {
         tileCache.get(key)?.let { return it }
         return merged(key) {
             tileCache.get(key) ?: withContext(Dispatchers.IO) {
-                fetchCoverBytes(url, 480)?.let { decodeCapped(it, 400) }
+                fetchCoverBytes(url, 480)?.let { decodeCapped(it, 400, hardware = true) }
             }?.also { tileCache.put(key, it) }
         }
     }

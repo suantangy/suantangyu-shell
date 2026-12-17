@@ -65,6 +65,14 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -158,6 +166,77 @@ private val LocalPwCamera = staticCompositionLocalOf<PwCamera> { error("no camer
 
 /** 量化后的视口墙面范围：跨格才变，瓷砖集合粗粒度更新。 */
 private data class PwVis(val l: Float, val t: Float, val r: Float, val b: Float)
+
+/** 九期瓷砖摆放条目（照 myMusic TileAnim）：墙面坐标 + 预建 layerBlock
+ *  经 layoutId 交给测量策略；equals 只比位置/藏露，layerBlock 不参与，
+ *  父级重组时瓷砖可跳过。layerBlock 里设圆角裁剪，焦点锚定拷贝
+ *  另在图层阶段读镜头算藏露 alpha。 */
+private class PwPlace(
+    val place: Int, val bx: Int, val by: Int,
+    val x: Float, val y: Float, val w: Float, val h: Float,
+    val rad: Float, val hide: Boolean,
+    val layerBlock: androidx.compose.ui.graphics.GraphicsLayerScope.() -> Unit
+) {
+    override fun equals(other: Any?): Boolean =
+        other is PwPlace && place == other.place && bx == other.bx &&
+            by == other.by && x == other.x && y == other.y &&
+            w == other.w && h == other.h && rad == other.rad &&
+            hide == other.hide
+    override fun hashCode(): Int {
+        var r = place; r = r * 31 + bx; r = r * 31 + by
+        r = r * 31 + hide.hashCode(); return r
+    }
+}
+
+/** 九期墙面测量策略（照 myMusic WallMeasurePolicy）：瓷砖按墙面矩形
+ *  整像素量、摆；镜头 offset 只在摆放阶段读，滑动只重新摆放，
+ *  不重组、不重测（宽高由墙面坐标定，整像素平移不改尺寸）。
+ *  缓冲区复用，摆放阶段零分配。捏合缩放仍走外层一层 graphicsLayer，
+ *  避免缩放逐帧重测全部瓷砖（myMusic wallZoomLayer 同理）。 */
+private class PwWallPolicy(private val cam: PwCamera) : MeasurePolicy {
+    private val placeables = ArrayList<Placeable>()
+    private val entries = ArrayList<PwPlace>()
+    private var xs = IntArray(64)
+    private var ys = IntArray(64)
+
+    override fun MeasureScope.measure(
+        measurables: List<Measurable>, constraints: Constraints
+    ): MeasureResult {
+        val d = density
+        placeables.clear()
+        entries.clear()
+        if (xs.size < measurables.size) {
+            xs = IntArray(measurables.size * 2)
+            ys = IntArray(measurables.size * 2)
+        }
+        for (m in measurables) {
+            val e = m.layoutId as? PwPlace ?: continue
+            val l = (e.x * d).roundToInt()
+            val t = (e.y * d).roundToInt()
+            val w = max(0, ((e.x + e.w) * d).roundToInt() - l)
+            val h = max(0, ((e.y + e.h) * d).roundToInt() - t)
+            xs[entries.size] = l
+            ys[entries.size] = t
+            placeables += m.measure(Constraints.fixed(w, h))
+            entries += e
+        }
+        val width = if (constraints.hasBoundedWidth) constraints.maxWidth
+            else constraints.minWidth
+        val height = if (constraints.hasBoundedHeight) constraints.maxHeight
+            else constraints.minHeight
+        return layout(width, height) {
+            // 外层缩放图层原点在左上：屏幕=(墙面)*scale+off，
+            // 摆放平移除以 scale 补偿（scale=1 时即整像素平移）
+            val ox = (cam.offX / cam.scale * d).roundToInt()
+            val oy = (cam.offY / cam.scale * d).roundToInt()
+            for (i in placeables.indices) {
+                placeables[i].placeWithLayer(
+                    xs[i] + ox, ys[i] + oy, 0f, entries[i].layerBlock
+                )
+            }
+        }
+    }
+}
 
 private fun pwHash(i: Int, salt: Int): Double {
     val x = ((i + 1).toLong() * 2654435761L) xor ((salt.toLong()) * 40503L)
@@ -762,44 +841,69 @@ private fun PosterWallBody(
                     }
                 }
         ) {
+            // 九期：缩放一层图层（捏合/回弹/居中动画），平移交给
+            // Layout 摆放阶段读镜头（照 myMusic WallTiles+wallZoomLayer）
             Box(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
                         transformOrigin = TransformOrigin(0f, 0f)
-                        translationX = cam.offX * density.density
-                        translationY = cam.offY * density.density
                         scaleX = cam.scale
                         scaleY = cam.scale
                     }
             ) {
-                // 无限铺贴：只组合覆盖视口的周期块（裁剪保持）
-                val bx0 = kotlin.math.floor(visL / layout.baseW).toInt()
-                val bx1 = kotlin.math.floor(visR / layout.baseW).toInt()
-                val by0 = kotlin.math.floor(visT / layout.baseH).toInt()
-                val by1 = kotlin.math.floor(visB / layout.baseH).toInt()
-                for (by in by0..by1) for (bx in bx0..bx1) {
-                    val ox = bx * layout.baseW
-                    val oy = by * layout.baseH
-                    for (tile in layout.tiles) {
-                        val tx = tile.x + ox
-                        val ty = tile.y + oy
-                        if (tx + tile.w < visL || tx > visR ||
-                            ty + tile.h < visT || ty > visB
-                        ) continue
-                        val item = items.getOrNull(tile.i) ?: continue
-                        key(tile.place, bx, by) {
-                            // 焦点锚定拷贝：完全被卡盖住才藏（图层阶段算
-                            // alpha，滑出卡边正常显示）；其它拷贝照常显示
-                            PosterTile(
-                                item.cover, tile, tx, ty,
-                                hideUnderCard = tile.place == st.focusPlace &&
-                                    bx == focusBx && by == focusBy,
-                                cardTarget = cardTarget
-                            )
+                val wallPolicy = remember(cam) { PwWallPolicy(cam) }
+                Layout(
+                    content = {
+                        // 无限铺贴：只组合覆盖视口的周期块（裁剪保持）
+                        val bx0 = kotlin.math.floor(visL / layout.baseW).toInt()
+                        val bx1 = kotlin.math.floor(visR / layout.baseW).toInt()
+                        val by0 = kotlin.math.floor(visT / layout.baseH).toInt()
+                        val by1 = kotlin.math.floor(visB / layout.baseH).toInt()
+                        for (by in by0..by1) for (bx in bx0..bx1) {
+                            val ox = bx * layout.baseW
+                            val oy = by * layout.baseH
+                            for (tile in layout.tiles) {
+                                val tx = tile.x + ox
+                                val ty = tile.y + oy
+                                if (tx + tile.w < visL || tx > visR ||
+                                    ty + tile.h < visT || ty > visB
+                                ) continue
+                                val item = items.getOrNull(tile.i) ?: continue
+                                key(tile.place, bx, by) {
+                                    // 焦点锚定拷贝：完全被卡盖住才藏（图层
+                                    // 阶段算 alpha，滑出卡边正常显示）
+                                    val hide = tile.place == st.focusPlace &&
+                                        bx == focusBx && by == focusBy
+                                    val shape = RoundedCornerShape(tile.rad.dp)
+                                    val entry = PwPlace(
+                                        tile.place, bx, by, tx, ty,
+                                        tile.w, tile.h, tile.rad, hide
+                                    ) {
+                                        clip = true
+                                        this.shape = shape
+                                        alpha = if (!hide) 1f else {
+                                            val ccx = cam.anchorX * cam.scale + cam.offX
+                                            val ccy = cam.anchorY * cam.scale + cam.offY
+                                            val sl = tx * cam.scale + cam.offX
+                                            val stp = ty * cam.scale + cam.offY
+                                            val sr = (tx + tile.w) * cam.scale + cam.offX
+                                            val sb = (ty + tile.h) * cam.scale + cam.offY
+                                            if (sl >= ccx - cardTarget / 2 &&
+                                                sr <= ccx + cardTarget / 2 &&
+                                                stp >= ccy - cardTarget / 2 &&
+                                                sb <= ccy + cardTarget / 2
+                                            ) 0f else 1f
+                                        }
+                                    }
+                                    PosterTile(item.cover, entry)
+                                }
+                            }
                         }
-                    }
-                }
+                    },
+                    measurePolicy = wallPolicy,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
             // 四角暗角恒定（cheng 四期定版）：打开墙时什么亮度一直那个亮度，
             // 中心钉屏幕中间、强度恒定，不随卡位置/收卡/滑动变化
@@ -883,42 +987,29 @@ private suspend fun withFrameMillisSafe(): Long =
     androidx.compose.runtime.withFrameMillis { it }
 
 @Composable
-private fun PosterTile(
-    cover: String, tile: PwTile, x: Float = tile.x, y: Float = tile.y,
-    hideUnderCard: Boolean = false, cardTarget: Float = 0f
-) {
+private fun PosterTile(cover: String, entry: PwPlace) {
     val bmp = CoverBitmap(cover, tile = true)
-    val cam = if (hideUnderCard) LocalPwCamera.current else null
-    Box(
-        Modifier
-            .offset { IntOffset(x.dp.roundToPx(), y.dp.roundToPx()) }
-            .then(
-                if (cam == null) Modifier else Modifier.graphicsLayer {
-                    // 只在图层阶段读镜头：瓷砖完全被卡盖住才藏
-                    val ccx = cam.anchorX * cam.scale + cam.offX
-                    val ccy = cam.anchorY * cam.scale + cam.offY
-                    val sl = x * cam.scale + cam.offX
-                    val stp = y * cam.scale + cam.offY
-                    val sr = (x + tile.w) * cam.scale + cam.offX
-                    val sb = (y + tile.h) * cam.scale + cam.offY
-                    alpha = if (sl >= ccx - cardTarget / 2 &&
-                        sr <= ccx + cardTarget / 2 &&
-                        stp >= ccy - cardTarget / 2 &&
-                        sb <= ccy + cardTarget / 2
-                    ) 0f else 1f
-                }
-            )
-            .size(tile.w.dp, tile.h.dp)
-            .clip(RoundedCornerShape(tile.rad.dp))
-            .background(Color(0xFF1A1A1E))
-    ) {
-        if (bmp != null) {
-            Image(
-                bitmap = bmp.asImageBitmap(), contentDescription = null,
-                modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop
-            )
-        }
+    // 尺寸/位置/圆角裁剪全由 Layout 摆放 + layerBlock 定，
+    // 瓷砖本体只剩底色 + 图（九期，照 myMusic PosterTile 瘦身）
+    if (bmp != null) {
+        Image(
+            bitmap = bmp.asImageBitmap(), contentDescription = null,
+            modifier = Modifier.layoutId(entry).fillMaxSize()
+                .background(Color(0xFF1A1A1E)),
+            contentScale = ContentScale.Crop
+        )
+    } else {
+        Box(
+            Modifier.layoutId(entry).fillMaxSize()
+                .background(Color(0xFF1A1A1E))
+        )
     }
+}
+
+/** 九期进度 tick holder：卡只写不读，歌词/进度叶子读——
+ *  400ms tick 只重组叶子，不重组整卡。 */
+private class PwPosHolder {
+    var posMs by mutableLongStateOf(0L)
 }
 
 @Composable
@@ -947,15 +1038,15 @@ private fun PosterFocusCard(
     val playing = NativePlayerStore.playing
     val showLive = isLive && playing // 暂停/预览：清晰封面、无歌词无进度（网页 is-paused/is-preview）
 
-    // 进度 tick
-    var posMs by remember { mutableLongStateOf(0L) }
+    // 进度 tick（九期下沉）：只写 holder，卡本身不读，
+    // tick 只重组读它的歌词/进度叶子
+    val posHolder = remember { PwPosHolder() }
     LaunchedEffect(isLive) {
         while (true) {
-            posMs = NativePlayerStore.livePosMs()
+            posHolder.posMs = NativePlayerStore.livePosMs()
             delay(400)
         }
     }
-    val durMs = NativePlayerStore.durMs
 
     Box(
         Modifier.fillMaxSize(),
@@ -1068,7 +1159,7 @@ private fun PosterFocusCard(
                 }
                 if (showLive) {
                     Spacer(Modifier.height(2.dp))
-                    PosterLyrics3(posMs, accent)
+                    PosterLyrics3(posHolder, accent)
                 }
                 Spacer(Modifier.weight(1f))
                 // 控制行：播放 / 进度 / 展开
@@ -1107,7 +1198,7 @@ private fun PosterFocusCard(
                     }
                     if (showLive) { // 暂停/预览藏进度（照网页）
                         PosterSeek(
-                            posMs = posMs, durMs = durMs, accent = accent,
+                            posHolder = posHolder, accent = accent,
                             modifier = Modifier.weight(1f),
                             onSeek = onSeek
                         )
@@ -1142,7 +1233,8 @@ private fun PosterFocusCard(
 }
 
 @Composable
-private fun PosterLyrics3(posMs: Long, accent: Color) {
+private fun PosterLyrics3(posHolder: PwPosHolder, accent: Color) {
+    val posMs = posHolder.posMs
     val lines = NativePlayerStore.lyrics
     if (lines.isEmpty()) return
     var cur = -1
@@ -1172,9 +1264,11 @@ private fun PosterLyrics3(posMs: Long, accent: Color) {
 
 @Composable
 private fun PosterSeek(
-    posMs: Long, durMs: Long, accent: Color,
+    posHolder: PwPosHolder, accent: Color,
     modifier: Modifier = Modifier, onSeek: (Long) -> Unit,
 ) {
+    val posMs = posHolder.posMs
+    val durMs = NativePlayerStore.durMs
     var dragFrac by remember { mutableStateOf<Float?>(null) }
     val frac = dragFrac ?: if (durMs > 0) (posMs.toFloat() / durMs).coerceIn(0f, 1f) else 0f
     Column(modifier) {
