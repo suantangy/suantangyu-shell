@@ -882,7 +882,7 @@ private fun PosterFocusCard(
         ) {
             // 底：live 模糊封面，预览/暂停清晰封面
             val bmp = CoverBitmap(item.cover, blurred = showLive)
-            val clearBmp = CoverBitmap(item.cover)
+            val clearBmp = CoverBitmap(item.cover, card = true)
             val bgBmp = if (showLive) bmp ?: clearBmp else clearBmp
             if (bgBmp != null) {
                 Image(

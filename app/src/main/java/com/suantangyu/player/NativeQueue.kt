@@ -100,6 +100,72 @@ object NativeQueueStore {
     var hideSignal by mutableStateOf(0)
 }
 
+/** 海报墙封面小档位（五期，移植 myMusic CoverSizes.coverUrlAt，档位
+ *  240/480/800）：各平台尺寸段规则为 myMusic 2026-10-29 真实封面逐档
+ *  实测结论——酷狗 /尺寸/日期/ 三档都有；QQ 只有 150/300/500/800 按
+ *  300/500/800 取；网易原图几 MB，加 param=240y240 类参数三档都有；
+ *  酷我 120–1000 各档都有；JOOX 只有 100/300/500/640/1000 按
+ *  300/500/1000 取；汽水任意尺寸、tplv png 换 jpg；Apple 任意尺寸。
+ *  适配：咱们 QQ 封面有 T001（歌手）/T002（专辑）两种，规则扩到
+ *  T00[12]；其余平台（咪咕等）无统一尺寸段，原样返回 */
+fun coverUrlAt(url: String, px: Int): String {
+    if (url.isBlank()) return url
+    val tier = intArrayOf(240, 480, 800).firstOrNull { it >= px } ?: 800
+    if (url.contains("{size}") && KUGOU_HOST.containsMatchIn(url))
+        return url.replace("{size}", tier.toString())
+    QQ_SIZE.find(url)?.let { m ->
+        val size = when (tier) { 240 -> 300; 480 -> 500; else -> 800 }
+        return url.replaceRange(m.groups[1]!!.range, "${size}x$size")
+    }
+    if (KUGOU_HOST.containsMatchIn(url)) {
+        val m = KUGOU_SIZE.find(url) ?: return url
+        return url.replaceRange(m.groups[1]!!.range, tier.toString())
+    }
+    KUWO_SIZE.find(url)?.let { m ->
+        return url.replaceRange(m.groups[1]!!.range, tier.toString())
+    }
+    if (NETEASE_HOST.containsMatchIn(url)) {
+        val param = "param=${tier}y$tier"
+        NETEASE_PARAM.find(url)?.let { m ->
+            return url.replaceRange(m.groups[1]!!.range, param)
+        }
+        val hash = url.indexOf('#')
+        val head = if (hash >= 0) url.substring(0, hash) else url
+        val tail = if (hash >= 0) url.substring(hash) else ""
+        val joiner = when {
+            !head.contains('?') -> "?"
+            head.endsWith('?') || head.endsWith('&') -> ""
+            else -> "&"
+        }
+        return head + joiner + param + tail
+    }
+    JOOX_SIZE.find(url)?.let { m ->
+        val size = when (tier) { 240 -> 300; 480 -> 500; else -> 1000 }
+        return url.replaceRange(m.groups[1]!!.range, size.toString())
+    }
+    SODA_TPLV.find(url)?.let { m ->
+        return url.replaceRange(m.range, "${m.groupValues[1]}-resize:$tier:$tier.jpg")
+    }
+    SODA_C5.find(url)?.let { m ->
+        return url.replaceRange(m.groups[1]!!.range, "${tier}x$tier")
+    }
+    APPLE_SIZE.find(url)?.let { m ->
+        return url.replaceRange(m.groups[1]!!.range, "${tier}x$tier")
+    }
+    return url
+}
+
+private val KUGOU_HOST = Regex("""^https?://[^/]*(kugou\.com|kgimg\.com)/""", RegexOption.IGNORE_CASE)
+private val KUGOU_SIZE = Regex("""/(\d{2,4})/\d{8}/""")
+private val QQ_SIZE = Regex("""y\.gtimg\.cn/music/photo_new/T00[12]R(\d+x\d+)M000""", RegexOption.IGNORE_CASE)
+private val KUWO_SIZE = Regex("""kuwo\.cn/star/albumcover/(\d+)/""", RegexOption.IGNORE_CASE)
+private val NETEASE_HOST = Regex("""^https?://[^/]*music\.126\.net/""", RegexOption.IGNORE_CASE)
+private val NETEASE_PARAM = Regex("""[?&](param=\d+y\d+)""")
+private val JOOX_SIZE = Regex("""image\.joox\.com/JOOXcover/.+/(\d+)$""", RegexOption.IGNORE_CASE)
+private val SODA_TPLV = Regex("""(~tplv-[\w-]+?)-resize:\d+:\d+\.(png|jpe?g|webp)$""")
+private val SODA_C5 = Regex("""~c5_(\d+x\d+)\.(png|jpe?g|webp)$""")
+private val APPLE_SIZE = Regex("""mzstatic\.com/image/thumb/.+/(\d+x\d+)bb\.(jpg|png|webp)$""", RegexOption.IGNORE_CASE)
+
 object CoverCache {
     private val cache = LruCache<String, Bitmap>(100)
 
@@ -239,38 +305,112 @@ object CoverCache {
     }
 
     fun tileOf(url: String): Bitmap? = tileCache.get("$url|tile")
+    fun cardOf(url: String): Bitmap? = tileCache.get("$url|card")
 
+    /** 海报墙磁盘缓存（五期）：cacheDir/poster_covers，文件名=取图地址
+     *  SHA-256，存原始字节；上限 64MB，超了按修改时间删最旧的。
+     *  冷启动开墙直接读本地，不再全量重拉；只给瓷砖/焦点卡用，
+     *  不碰播放页/详情共用缓存 */
+    private fun diskFile(fetchUrl: String): java.io.File? {
+        val ctx = MainActivity.instance ?: return null
+        val dir = java.io.File(ctx.cacheDir, "poster_covers")
+        if (!dir.exists()) dir.mkdirs()
+        val hash = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(fetchUrl.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        return java.io.File(dir, hash)
+    }
+
+    private fun diskTrim(dir: java.io.File) {
+        try {
+            val files = dir.listFiles() ?: return
+            var total = files.sumOf { it.length() }
+            if (total <= 64L * 1024 * 1024) return
+            for (f in files.sortedBy { it.lastModified() }) {
+                if (total <= 48L * 1024 * 1024) break
+                total -= f.length()
+                f.delete()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun fetchBytes(fetchUrl: String): ByteArray? = try {
+        val conn = URL(fetchUrl).openConnection() as HttpURLConnection
+        conn.connectTimeout = 6000
+        conn.readTimeout = 6000
+        conn.instanceFollowRedirects = true
+        conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36")
+        conn.inputStream.use { it.readBytes() }
+    } catch (_: Exception) {
+        null
+    }
+
+    /** 取图：先磁盘、后网络；小档位地址失败回退原地址（规则对不上
+     *  的平台不至于黑图）；下到写磁盘 */
+    private fun fetchCoverBytes(url: String, px: Int): ByteArray? {
+        val tierUrl = coverUrlAt(url, px)
+        val file = diskFile(tierUrl)
+        if (file != null && file.exists() && file.length() > 0) {
+            try {
+                file.setLastModified(System.currentTimeMillis())
+                return file.readBytes()
+            } catch (_: Exception) {
+            }
+        }
+        var bytes = fetchBytes(tierUrl)
+        if (bytes == null && tierUrl != url) bytes = fetchBytes(url)
+        if (bytes != null && file != null) {
+            try {
+                val tmp = java.io.File(file.parentFile, file.name + ".tmp")
+                tmp.writeBytes(bytes)
+                tmp.renameTo(file)
+                diskTrim(file.parentFile!!)
+            } catch (_: Exception) {
+            }
+        }
+        return bytes
+    }
+
+    private fun decodeCapped(bytes: ByteArray, cap: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= cap &&
+            bounds.outHeight / (sample * 2) >= cap
+        ) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        return if (decoded != null && maxOf(decoded.width, decoded.height) > cap + 40) {
+            val f = cap.toFloat() / maxOf(decoded.width, decoded.height)
+            Bitmap.createScaledBitmap(
+                decoded,
+                maxOf(1, (decoded.width * f).toInt()),
+                maxOf(1, (decoded.height * f).toInt()), true
+            )
+        } else decoded
+    }
+
+    /** 瓷砖图：480 档小图（瓷砖 96–200dp，物理像素约 340–700，
+     *  480 档够清晰且只有几十 KB），解码封顶 400px */
     suspend fun loadTile(url: String): Bitmap? {
         if (url.isEmpty() || !url.startsWith("http")) return null
         val key = "$url|tile"
         tileCache.get(key)?.let { return it }
         val bmp = withContext(Dispatchers.IO) {
-            try {
-                val conn = URL(url).openConnection() as HttpURLConnection
-                conn.connectTimeout = 6000
-                conn.readTimeout = 6000
-                conn.instanceFollowRedirects = true
-                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36")
-                val bytes = conn.inputStream.use { it.readBytes() }
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                var sample = 1
-                while (bounds.outWidth / (sample * 2) >= 320 &&
-                    bounds.outHeight / (sample * 2) >= 320
-                ) sample *= 2
-                val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-                val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-                if (decoded != null && maxOf(decoded.width, decoded.height) > 360) {
-                    val f = 320f / maxOf(decoded.width, decoded.height)
-                    Bitmap.createScaledBitmap(
-                        decoded,
-                        maxOf(1, (decoded.width * f).toInt()),
-                        maxOf(1, (decoded.height * f).toInt()), true
-                    )
-                } else decoded
-            } catch (e: Exception) {
-                null
-            }
+            fetchCoverBytes(url, 480)?.let { decodeCapped(it, 400) }
+        }
+        if (bmp != null) tileCache.put(key, bmp)
+        return bmp
+    }
+
+    /** 焦点卡大图：800 档，解码封顶 800px，同走磁盘缓存 */
+    suspend fun loadCard(url: String): Bitmap? {
+        if (url.isEmpty() || !url.startsWith("http")) return null
+        val key = "$url|card"
+        tileCache.get(key)?.let { return it }
+        val bmp = withContext(Dispatchers.IO) {
+            fetchCoverBytes(url, 800)?.let { decodeCapped(it, 800) }
         }
         if (bmp != null) tileCache.put(key, bmp)
         return bmp
@@ -316,17 +456,19 @@ fun CoverBitmap(
     tiny: Boolean = false,
     blurred: Boolean = false,
     full: Boolean = false,
-    tile: Boolean = false
+    tile: Boolean = false,
+    card: Boolean = false
 ): Bitmap? {
     val key = when {
         blurred -> "$url|blur"
         tiny -> "$url|tiny"
         full -> "$url|full"
         tile -> "$url|tile"
+        card -> "$url|card"
         else -> url
     }
     var bmp by remember(key) {
-        mutableStateOf(if (tile) CoverCache.tileOf(url) else CoverCache.get(key))
+        mutableStateOf(when { tile -> CoverCache.tileOf(url); card -> CoverCache.cardOf(url); else -> CoverCache.get(key) })
     }
     LaunchedEffect(key) {
         if (bmp == null && url.isNotEmpty()) {
@@ -335,6 +477,7 @@ fun CoverBitmap(
                 tiny -> CoverCache.loadTiny(url)
                 full -> CoverCache.loadFull(url)
                 tile -> CoverCache.loadTile(url)
+                card -> CoverCache.loadCard(url)
                 else -> CoverCache.load(url)
             }
         }
