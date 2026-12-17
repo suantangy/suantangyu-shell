@@ -87,7 +87,7 @@ import kotlin.math.roundToInt
 
 /** 3.80.0 原生队列（一期试点）：数据由 MainActivity 从脑快照灌入，
  * 命令经 MainActivity 的回调出去（播歌走脑、编辑走网页钩子）。 */
-data class QItem(val key: String, val name: String, val artist: String, val cover: String)
+data class QItem(val key: String, val name: String, val artist: String, val cover: String, val album: String = "")
 
 object NativeQueueStore {
     var visible by mutableStateOf(false)

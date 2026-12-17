@@ -1,0 +1,1062 @@
+package com.suantangyu.player
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+/**
+ * 海报墙原生化一期（照网页 #posterWall 样子与规矩，原生手势）。
+ * 布局：pwBuildLayout 移植——瀑布流大小瓷砖 + 3×3 重复铺贴，当前歌放中心块。
+ * 规矩：点瓷砖预览（不切歌）、点播放才播、再点同一张收卡、返回先收卡再关墙、
+ * 开墙只淡墙、关墙淡出 200ms、捏合 0.75~1.45 松手回弹。
+ */
+object NativePosterStore {
+    var visible by mutableStateOf(false)
+    var closing by mutableStateOf(false)
+    var focusPlace by mutableIntStateOf(-1)
+    var focusIdx by mutableIntStateOf(-1)
+    var openSeq by mutableIntStateOf(0)
+
+    fun open() {
+        closing = false
+        focusPlace = -1
+        focusIdx = -1
+        openSeq++
+        visible = true
+    }
+
+    fun requestClose() {
+        if (visible && !closing) closing = true
+    }
+
+    /** 返回键：有焦点卡先收卡，否则关墙。返回是否消费。 */
+    fun handleBack(): Boolean {
+        if (!visible) return false
+        if (focusPlace >= 0) {
+            focusPlace = -1
+            focusIdx = -1
+        } else requestClose()
+        return true
+    }
+}
+
+private data class PwTile(
+    val i: Int, val x: Float, val y: Float, val w: Float, val h: Float,
+    val place: Int, val rad: Float, val block: Int
+)
+
+private data class PwLayout(
+    val tiles: List<PwTile>, val width: Float, val height: Float,
+    val cell: Float, val centerPlace: Int, val baseW: Float, val baseH: Float
+)
+
+private fun pwHash(i: Int, salt: Int): Double {
+    val x = ((i + 1).toLong() * 2654435761L) xor ((salt.toLong()) * 40503L)
+    return ((x and 0xFFFFFFFFL) % 10000) / 10000.0
+}
+
+/** 网页 pwBuildLayout 移植（单位 dp≈px）。简化：省逐列补洞扫描，保留双宽填洞+底边抹平。 */
+private fun pwBuildLayout(realCountIn: Int, vw: Float, vh: Float, curIdxIn: Int): PwLayout {
+    val realCount = max(1, realCountIn)
+    val isLand = vw > vh * 1.15f
+    val gap = if (isLand) 5f else 4f
+    val pad = if (isLand) 6f else 4f
+    val viewCols = if (isLand) when {
+        vw >= 1200 -> 10; vw >= 1000 -> 9; vw >= 800 -> 8; vw >= 640 -> 7; else -> 6
+    } else when {
+        vw >= 900 -> 7; vw >= 700 -> 6; vw >= 420 -> 5; else -> 4
+    }
+    var cell = ((vw - pad * 2 - gap * (viewCols - 1)) / viewCols).toInt().toFloat()
+    cell = if (isLand) cell.coerceIn(72f, 140f) else cell.coerceIn(58f, 96f)
+    val totalCols = (viewCols + 2).coerceIn(viewCols + 1, if (isLand) 14 else 9)
+    val targetH = ceil(vh * (if (isLand) 1.35f else 1.7f))
+    val sizeTypes = arrayOf(
+        1 to 0.72f, 1 to 0.88f, 1 to 1.00f, 1 to 1.18f,
+        1 to 1.42f, 2 to 0.78f, 2 to 1.00f, 2 to 1.28f
+    )
+    val order = (0 until realCount).toMutableList()
+    for (sh in order.size - 1 downTo 1) {
+        val rj = (pwHash(sh, 404) * (sh + 1)).toInt()
+        val tmp = order[sh]; order[sh] = order[rj]; order[rj] = tmp
+    }
+    val curIdx = curIdxIn.coerceIn(0, realCount - 1)
+    order.remove(curIdx)
+    if (order.isEmpty()) order.add(curIdx)
+    else order.add(min(order.size, (totalCols * 0.7).toInt()), curIdx)
+
+    val colH = FloatArray(totalCols) { pad + (pwHash(it, 7) * gap * 3).toInt() }
+    val tiles = ArrayList<PwTile>()
+    var place = 0
+    val maxPlace = min(
+        if (isLand) 72 else 54,
+        max(realCount, ceil((totalCols * targetH) / (cell * 1.05f)).toInt())
+    )
+    while (place < maxPlace) {
+        var col = 0
+        for (k in 1 until totalCols) if (colH[k] < colH[col]) col = k
+        if (colH.all { it >= targetH } && tiles.size >= realCount) break
+        var idx = order[place % order.size]
+        val sz = sizeTypes[(pwHash(place, 17) * sizeTypes.size).toInt() % sizeTypes.size]
+        var span = sz.first
+        var hMul = sz.second
+        if (span == 2 && (col >= totalCols - 1 || abs(colH[col] - colH[col + 1]) > cell * 0.7f)) {
+            span = 1
+            hMul = 0.9f + (pwHash(place, 3) * 0.35).toFloat()
+        }
+        val w = cell * span + gap * (span - 1)
+        var h = (cell * hMul).roundToInt().toFloat()
+        h = h.coerceIn((cell * 0.65f).roundToInt().toFloat(), (cell * 1.55f).roundToInt().toFloat())
+        val x = pad + col * (cell + gap)
+        var y = colH[col]
+        if (span == 2) {
+            y = max(colH[col], colH[col + 1])
+            val shortC = if (colH[col] < colH[col + 1]) col else col + 1
+            val gapH = y - colH[shortC]
+            if (gapH >= 8f) {
+                tiles.add(PwTile(idx, pad + shortC * (cell + gap), colH[shortC], cell, gapH, place, 11f, 4))
+                place++
+                idx = order[place % order.size]
+                colH[shortC] = y
+            }
+        }
+        val rad = if (span == 2) 12f else if (hMul > 1.25f) 10f else 11f
+        tiles.add(PwTile(idx, x, y, w, h, place, rad, 4))
+        val ny = y + h + gap
+        colH[col] = ny
+        if (span == 2) colH[col + 1] = ny
+        place++
+    }
+    // 底边抹平：逐列补到最高列
+    val topH = colH.max()
+    for (fc in 0 until totalCols) {
+        while (topH - colH[fc] > gap) {
+            val rem = topH - colH[fc] - gap
+            val fh = min(rem, cell)
+            if (fh < 8f) break
+            tiles.add(
+                PwTile(order[place % order.size], pad + fc * (cell + gap), colH[fc], cell, fh, place, 11f, 4)
+            )
+            place++
+            colH[fc] += fh + gap
+        }
+    }
+    if (tiles.isEmpty()) {
+        return PwLayout(emptyList(), vw, vh, cell, -1, vw, vh)
+    }
+    var minX = Float.MAX_VALUE; var minY = Float.MAX_VALUE
+    var maxX = 0f; var maxY = 0f
+    for (t in tiles) {
+        minX = min(minX, t.x); minY = min(minY, t.y)
+        maxX = max(maxX, t.x + t.w); maxY = max(maxY, t.y + t.h)
+    }
+    val base = tiles.map { it.copy(x = it.x - minX, y = it.y - minY) }
+    val baseW = ceil(maxX - minX + gap)
+    val baseH = ceil(maxY - minY + gap)
+    // 当前歌换到靠近中心的格子
+    val cx0 = baseW * 0.5f; val cy0 = baseH * 0.42f
+    var best = 0; var bestD = Float.MAX_VALUE
+    for (ti in base.indices) {
+        val t = base[ti]
+        val dx = t.x + t.w / 2 - cx0; val dy = t.y + t.h / 2 - cy0
+        val d = dx * dx + dy * dy
+        if (d < bestD) { bestD = d; best = ti }
+    }
+    val centerLocal = base[best].place
+    val prevI = base[best].i
+    val swapped = base.toMutableList()
+    swapped[best] = swapped[best].copy(i = curIdx)
+    if (prevI != curIdx) {
+        for (tj in swapped.indices) {
+            if (tj != best && swapped[tj].i == curIdx) {
+                swapped[tj] = swapped[tj].copy(i = prevI)
+                break
+            }
+        }
+    }
+    // 3×3 重复铺贴
+    val all = ArrayList<PwTile>(swapped.size * 9)
+    var placeId = 0
+    var centerPlace = -1
+    var block = 0
+    for (dy in -1..1) for (dx in -1..1) {
+        val ox = (dx + 1) * baseW
+        val oy = (dy + 1) * baseH
+        for (src in swapped) {
+            val np = placeId++
+            if (dx == 0 && dy == 0 && src.place == centerLocal) centerPlace = np
+            all.add(src.copy(x = src.x + ox, y = src.y + oy, place = np, block = block))
+        }
+        block++
+    }
+    return PwLayout(all, baseW * 3, baseH * 3, cell, centerPlace, baseW, baseH)
+}
+
+@Composable
+fun NativePosterRoot(
+    onToggle: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onPlayKey: (String) -> Unit,
+) {
+    val st = NativePosterStore
+    if (!st.visible) return
+    val accent = NativeDockStore.accent
+    val items = NativeQueueStore.items
+    val curKey = NativeQueueStore.curKey
+    val curIdx = items.indexOfFirst { it.key == curKey }.coerceAtLeast(0)
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+
+    // 开墙淡入 / 关墙淡出 200ms（只淡墙，播放页在底下不露主页）
+    val alpha = remember { Animatable(0f) }
+    LaunchedEffect(st.openSeq) {
+        alpha.snapTo(0f)
+        alpha.animateTo(1f, tween(200))
+    }
+    LaunchedEffect(st.closing) {
+        if (st.closing) {
+            alpha.animateTo(0f, tween(200))
+            st.visible = false
+            st.closing = false
+            st.focusPlace = -1
+            st.focusIdx = -1
+        }
+    }
+
+    BoxWithConstraints(
+        Modifier.fillMaxSize()
+            .background(Color(0xFF050608))
+            .graphicsLayer { this.alpha = alpha.value }
+    ) {
+        val vw = maxWidth.value
+        val vh = maxHeight.value
+        // 氛围底：当前封面模糊 + 压暗 + 径向罩（网页 .pw-amb）
+        val curCover = items.getOrNull(curIdx)?.cover ?: NativePlayerStore.cover
+        val ambBmp = CoverBitmap(curCover, blurred = true)
+        if (ambBmp != null) {
+            Image(
+                bitmap = ambBmp.asImageBitmap(), contentDescription = null,
+                modifier = Modifier.fillMaxSize()
+                    .graphicsLayer { scaleX = 1.4f; scaleY = 1.4f },
+                contentScale = ContentScale.Crop,
+                colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(
+                    androidx.compose.ui.graphics.ColorMatrix().apply {
+                        setToSaturation(1.2f)
+                        // brightness(0.4)
+                        val m = floatArrayOf(
+                            0.4f, 0f, 0f, 0f, 0f,
+                            0f, 0.4f, 0f, 0f, 0f,
+                            0f, 0f, 0.4f, 0f, 0f,
+                            0f, 0f, 0f, 1f, 0f
+                        )
+                        timesAssign(androidx.compose.ui.graphics.ColorMatrix(m))
+                    }
+                )
+            )
+        }
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.radialGradient(
+                    colors = listOf(
+                        Color(0x26050608), Color(0x8C050608), Color(0xC7050608)
+                    ),
+                    center = Offset(vw * density.density * 0.5f, vh * density.density * 0.4f),
+                    radius = max(vw, vh) * density.density * 0.75f
+                )
+            )
+        )
+
+        if (items.isEmpty()) {
+            Text(
+                "队列为空", color = Color.White.copy(alpha = 0.5f), fontSize = 15.sp,
+                modifier = Modifier.align(Alignment.Center)
+            )
+        } else {
+            PosterWallBody(
+                vw = vw, vh = vh, items = items, curIdx = curIdx, accent = accent,
+                onToggle = onToggle, onSeek = onSeek, onPlayKey = onPlayKey
+            )
+        }
+
+        // 顶栏：返回 + 播放队列胶囊（网页 .pw-top）
+        val safeTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        Row(
+            Modifier.align(Alignment.TopStart)
+                .padding(start = 12.dp, top = safeTop + 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier.size(40.dp).clip(CircleShape)
+                    .background(Color(0xD11C1C1E))
+                    .border(0.5.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { st.requestClose() },
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(Modifier.size(20.dp)) {
+                    val p = Path().apply {
+                        moveTo(size.width * 0.625f, size.height * 0.75f)
+                        lineTo(size.width * 0.375f, size.height * 0.5f)
+                        lineTo(size.width * 0.625f, size.height * 0.25f)
+                    }
+                    drawPath(
+                        p, Color.White,
+                        style = Stroke(width = 2.2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                            join = androidx.compose.ui.graphics.StrokeJoin.Round)
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Column(
+                Modifier.height(40.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xD11C1C1E))
+                    .border(0.5.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 14.dp),
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center
+            ) {
+                Text(
+                    "播放队列", color = Color(0xFFF5F5F7), fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Bold, lineHeight = 15.5.sp, maxLines = 1
+                )
+                Text(
+                    "${items.size} 首 · 正在播放第 ${if (items.isEmpty()) 0 else curIdx + 1} 首",
+                    color = Color.White.copy(alpha = 0.62f), fontSize = 10.5.sp,
+                    lineHeight = 12.sp, maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PosterWallBody(
+    vw: Float, vh: Float, items: List<QItem>, curIdx: Int, accent: Color,
+    onToggle: () -> Unit, onSeek: (Long) -> Unit, onPlayKey: (String) -> Unit,
+) {
+    val st = NativePosterStore
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val layout = remember(items.size, items.firstOrNull()?.key, vw, vh, st.openSeq) {
+        pwBuildLayout(items.size, vw, vh, curIdx)
+    }
+    // 镜头：offset(dp) + scale；offset 钳在画布内
+    var offX by remember(st.openSeq) { mutableFloatStateOf(0f) }
+    var offY by remember(st.openSeq) { mutableFloatStateOf(0f) }
+    var scale by remember(st.openSeq) { mutableFloatStateOf(1f) }
+    var animJob by remember { mutableStateOf<Job?>(null) }
+
+    fun clampOff(x: Float, y: Float, s: Float): Pair<Float, Float> {
+        val minX = min(0f, vw - layout.width * s)
+        val minY = min(0f, vh - layout.height * s)
+        return x.coerceIn(minX, 0f) to y.coerceIn(minY, 0f)
+    }
+
+    fun centerOn(tile: PwTile, animate: Boolean) {
+        val tx = vw / 2 - (tile.x + tile.w / 2)
+        val ty = vh * 0.48f - (tile.y + tile.h / 2)
+        val (cx, cy) = clampOff(tx, ty, 1f)
+        animJob?.cancel()
+        if (!animate) {
+            offX = cx; offY = cy; scale = 1f
+        } else {
+            val sx = offX; val sy = offY; val ss = scale
+            animJob = scope.launch {
+                val a = Animatable(0f)
+                a.animateTo(1f, spring(dampingRatio = 0.9f, stiffness = 220f)) {
+                    val f = value
+                    offX = sx + (cx - sx) * f
+                    offY = sy + (cy - sy) * f
+                    scale = ss + (1f - ss) * f
+                }
+            }
+        }
+    }
+
+    // 开墙：定位当前歌并展开焦点卡（网页 openPosterWall reveal）
+    LaunchedEffect(layout, st.openSeq) {
+        val center = layout.tiles.firstOrNull { it.place == layout.centerPlace }
+        if (center != null) {
+            centerOn(center, animate = false)
+            st.focusPlace = center.place
+            st.focusIdx = center.i
+        }
+    }
+    // 切歌时焦点若在旧当前歌上，跟随到新当前（网页 pwSyncTop/氛围更新的简化）
+    var lastCur by remember(st.openSeq) { mutableIntStateOf(curIdx) }
+    LaunchedEffect(curIdx) {
+        if (curIdx != lastCur) {
+            val wasLive = st.focusIdx == lastCur
+            lastCur = curIdx
+            if (wasLive) {
+                val t = layout.tiles
+                    .filter { it.i == curIdx }
+                    .minByOrNull {
+                        val dx = it.x + it.w / 2 + offX - vw / 2
+                        val dy = it.y + it.h / 2 + offY - vh / 2
+                        dx * dx + dy * dy
+                    }
+                if (t != null) {
+                    st.focusPlace = t.place
+                    st.focusIdx = t.i
+                    centerOn(t, animate = true)
+                }
+            }
+        }
+    }
+
+    // 预览态 3 秒无操作自动回当前播放（网页 pwScheduleReturnToPlaying）
+    LaunchedEffect(st.focusIdx, curIdx) {
+        if (st.focusIdx >= 0 && st.focusIdx != curIdx) {
+            delay(3000)
+            if (st.focusIdx >= 0 && st.focusIdx != curIdx) {
+                val t = layout.tiles
+                    .filter { it.i == curIdx }
+                    .minByOrNull {
+                        val dx = it.x + it.w / 2 + offX - vw / 2
+                        val dy = it.y + it.h / 2 + offY - vh / 2
+                        dx * dx + dy * dy
+                    }
+                if (t != null) {
+                    st.focusPlace = t.place
+                    st.focusIdx = t.i
+                    centerOn(t, animate = true)
+                }
+            }
+        }
+    }
+
+    val focusTile = layout.tiles.firstOrNull { it.place == st.focusPlace }
+    val focusItem = items.getOrNull(st.focusIdx)
+
+    Box(Modifier.fillMaxSize()) {
+        // 墙面：graphicsLayer 平移缩放；只组合视口内瓷砖（裁剪）
+        val margin = layout.cell * 1.6f
+        val visL = (-offX) / scale - margin
+        val visT = (-offY) / scale - margin
+        val visR = (vw - offX) / scale + margin
+        val visB = (vh - offY) / scale + margin
+        Box(
+            Modifier.fillMaxSize()
+                .pointerInput(layout) {
+                    val touchSlopPx = 10.dp.toPx()
+                    awaitPointerEventScope {
+                        while (true) {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            animJob?.cancel()
+                            val tracker = VelocityTracker()
+                            tracker.addPosition(down.uptimeMillis, down.position)
+                            var totalPan = Offset.Zero
+                            var pinching = false
+                            var up: PointerInputChange? = null
+                            var cancelled = false
+                            val downTime = down.uptimeMillis
+                            // 焦点卡区域：点按归卡片控件，墙面不判定；底控制带拖动也不拖墙
+                            val cardTarget = if (vw > vh * 1.15f) {
+                                min(280f, max(200f, min(vw * 0.26f, vh * 0.5f)))
+                            } else {
+                                min(250f, max(190f, min(vw * 0.58f, vh * 0.32f)))
+                            }
+                            val downDpX = down.position.x / density.density
+                            val downDpY = down.position.y / density.density
+                            val inCard = st.focusPlace >= 0 &&
+                                abs(downDpX - vw / 2) <= cardTarget / 2 &&
+                                abs(downDpY - vh * 0.48f) <= cardTarget / 2
+                            val inCardCtrl = inCard &&
+                                downDpY > vh * 0.48f + cardTarget / 2 - 64f
+                            var lastCentroid = down.position
+                            drag(down.id) { change ->
+                                tracker.addPosition(change.uptimeMillis, change.position)
+                                val event = currentEvent
+                                val pressed = event.changes.filter { it.pressed }
+                                if (pressed.size >= 2) {
+                                    pinching = true
+                                    val zoom = event.calculateZoom()
+                                    val centroid = event.calculateCentroid()
+                                    if (zoom != 1f && centroid != Offset.Unspecified) {
+                                        val oldS = scale
+                                        val newS = (oldS * zoom).coerceIn(0.75f, 1.45f)
+                                        val realZoom = newS / oldS
+                                        // 支点钉在双指中点下
+                                        val cxDp = centroid.x / density.density
+                                        val cyDp = centroid.y / density.density
+                                        offX = cxDp - (cxDp - offX) * realZoom
+                                        offY = cyDp - (cyDp - offY) * realZoom
+                                        scale = newS
+                                    }
+                                    val pan = event.calculatePan()
+                                    offX += pan.x / density.density
+                                    offY += pan.y / density.density
+                                    lastCentroid = centroid
+                                    event.changes.forEach { it.consume() }
+                                } else if (inCardCtrl) {
+                                    change.consume()
+                                } else {
+                                    val d = change.positionChange()
+                                    totalPan += d
+                                    offX += d.x / density.density
+                                    offY += d.y / density.density
+                                    val (cx, cy) = clampOff(offX, offY, scale)
+                                    offX = cx; offY = cy
+                                    if (totalPan.getDistance() > touchSlopPx) change.consume()
+                                }
+                                up = change
+                            }
+                            val moved = totalPan.getDistance()
+                            val dt = (up?.uptimeMillis ?: downTime) - downTime
+                            if (pinching) {
+                                // 松手回弹到 1（网页 pwResetZoomHard 180ms）
+                                val sx = offX; val sy = offY; val ss = scale
+                                val cxDp = lastCentroid.x / density.density
+                                val cyDp = lastCentroid.y / density.density
+                                val tx = cxDp - (cxDp - sx) / ss
+                                val ty = cyDp - (cyDp - sy) / ss
+                                val (clx, cly) = clampOff(tx, ty, 1f)
+                                animJob = scope.launch {
+                                    val a = Animatable(0f)
+                                    a.animateTo(1f, tween(180)) {
+                                        offX = sx + (clx - sx) * value
+                                        offY = sy + (cly - sy) * value
+                                        scale = ss + (1f - ss) * value
+                                    }
+                                }
+                            } else if (moved <= touchSlopPx && dt <= 500 && !inCard) {
+                                // 点按：命中瓷砖（焦点卡控件在上层先吃事件）
+                                val px = (down.position.x / density.density - offX) / scale
+                                val py = (down.position.y / density.density - offY) / scale
+                                val hit = layout.tiles
+                                    .filter { px >= it.x && px <= it.x + it.w && py >= it.y && py <= it.y + it.h }
+                                    .maxByOrNull { it.place }
+                                if (hit != null) {
+                                    if (st.focusPlace == hit.place) {
+                                        st.focusPlace = -1
+                                        st.focusIdx = -1
+                                    } else {
+                                        st.focusPlace = hit.place
+                                        st.focusIdx = hit.i
+                                        centerOn(hit, animate = true)
+                                    }
+                                }
+                            } else {
+                                // 惯性滑行
+                                val v = tracker.calculateVelocity()
+                                var vx = v.x / density.density
+                                var vy = v.y / density.density
+                                if (sqrt(vx * vx + vy * vy) > 60f) {
+                                    animJob = scope.launch {
+                                        var last = withFrameMillisSafe()
+                                        while (true) {
+                                            val now = withFrameMillisSafe()
+                                            val dtSec = ((now - last) / 1000f).coerceIn(0.001f, 0.05f)
+                                            last = now
+                                            val decay = Math.pow(0.0018, dtSec.toDouble()).toFloat()
+                                            vx *= decay; vy *= decay
+                                            if (sqrt(vx * vx + vy * vy) < 24f) break
+                                            val (cx, cy) = clampOff(offX + vx * dtSec, offY + vy * dtSec, scale)
+                                            val hitEdge = (cx == offX && vx != 0f) || (cy == offY && vy != 0f)
+                                            offX = cx; offY = cy
+                                            if (hitEdge) break
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+        ) {
+            Box(
+                Modifier
+                    .size(layout.width.dp, layout.height.dp)
+                    .graphicsLayer {
+                        transformOrigin = TransformOrigin(0f, 0f)
+                        translationX = offX * density.density
+                        translationY = offY * density.density
+                        scaleX = scale
+                        scaleY = scale
+                    }
+            ) {
+                for (tile in layout.tiles) {
+                    if (tile.x + tile.w < visL || tile.x > visR ||
+                        tile.y + tile.h < visT || tile.y > visB
+                    ) continue
+                    if (tile.place == st.focusPlace) continue // 焦点卡单独画
+                    val item = items.getOrNull(tile.i) ?: continue
+                    PosterTile(item.cover, tile)
+                }
+            }
+            // 焦点态四角暗角（网页 is-focus::after）
+            if (focusTile != null) {
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                Color.Transparent, Color.Transparent,
+                                Color.Black.copy(alpha = 0.12f),
+                                Color.Black.copy(alpha = 0.38f),
+                                Color.Black.copy(alpha = 0.62f)
+                            ),
+                            center = Offset(vw * density.density * 0.5f, vh * density.density * 0.48f),
+                            radius = max(vw, vh) * density.density * 0.72f
+                        )
+                    )
+                )
+            }
+        }
+
+        // 焦点卡（居中 overlay，展开动画）
+        if (focusTile != null && focusItem != null) {
+            PosterFocusCard(
+                vw = vw, vh = vh, item = focusItem, idx = st.focusIdx,
+                isLive = st.focusIdx == curIdx, accent = accent,
+                tileW = focusTile.w,
+                onToggle = onToggle, onSeek = onSeek,
+                onPlayThis = { onPlayKey(focusItem.key) },
+                onGoPlayer = { st.requestClose() }
+            )
+        }
+
+        // 右下定位按钮（网页 .pw-fab-locate）
+        val safeBot = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        Box(
+            Modifier.align(Alignment.BottomEnd)
+                .padding(end = 12.dp, bottom = safeBot + 28.dp)
+                .size(38.dp).clip(CircleShape)
+                .background(Color(0xEB1C1C1E))
+                .border(1.dp, accent.copy(alpha = 0.5f), CircleShape)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {
+                    val t = layout.tiles
+                        .filter { it.i == curIdx }
+                        .minByOrNull {
+                            val dx = it.x + it.w / 2 + offX - vw / 2
+                            val dy = it.y + it.h / 2 + offY - vh / 2
+                            dx * dx + dy * dy
+                        }
+                    if (t != null) {
+                        st.focusPlace = t.place
+                        st.focusIdx = t.i
+                        centerOn(t, animate = true)
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(Modifier.size(17.dp)) {
+                val c = accent.copy(alpha = 0.85f)
+                val sw = 2.1.dp.toPx()
+                drawCircle(c, radius = size.minDimension * 0.1f, style = Stroke(sw))
+                drawCircle(c, radius = size.minDimension * 0.26f, style = Stroke(sw))
+                val cx = size.width / 2; val cy = size.height / 2
+                val r1 = size.minDimension * 0.5f
+                val r2 = size.minDimension * 0.38f
+                drawLine(c, Offset(cx, cy - r1), Offset(cx, cy - r2), sw)
+                drawLine(c, Offset(cx, cy + r2), Offset(cx, cy + r1), sw)
+                drawLine(c, Offset(cx - r1, cy), Offset(cx - r2, cy), sw)
+                drawLine(c, Offset(cx + r2, cy), Offset(cx + r1, cy), sw)
+            }
+        }
+    }
+}
+
+private suspend fun withFrameMillisSafe(): Long =
+    androidx.compose.runtime.withFrameMillis { it }
+
+@Composable
+private fun PosterTile(cover: String, tile: PwTile) {
+    val bmp = CoverBitmap(cover)
+    Box(
+        Modifier
+            .offset { IntOffset(tile.x.dp.roundToPx(), tile.y.dp.roundToPx()) }
+            .size(tile.w.dp, tile.h.dp)
+            .clip(RoundedCornerShape(tile.rad.dp))
+            .background(Color(0xFF1A1A1E))
+    ) {
+        if (bmp != null) {
+            Image(
+                bitmap = bmp.asImageBitmap(), contentDescription = null,
+                modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop
+            )
+        }
+    }
+}
+
+@Composable
+private fun PosterFocusCard(
+    vw: Float, vh: Float, item: QItem, idx: Int, isLive: Boolean, accent: Color,
+    tileW: Float,
+    onToggle: () -> Unit, onSeek: (Long) -> Unit,
+    onPlayThis: () -> Unit, onGoPlayer: () -> Unit,
+) {
+    val isLand = vw > vh * 1.15f
+    // 网页 target：竖版 min(250, max(190, min(vw*.58, vh*.32)))，正方形
+    val target = if (isLand) {
+        min(280f, max(200f, min(vw * 0.26f, vh * 0.5f)))
+    } else {
+        min(250f, max(190f, min(vw * 0.58f, vh * 0.32f)))
+    }
+    var shown by remember(idx, item.key) { mutableStateOf(false) }
+    LaunchedEffect(idx, item.key) { shown = true }
+    val cardScale by animateFloatAsState(
+        targetValue = if (shown) 1f else (tileW / target).coerceIn(0.2f, 1f),
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = 380f),
+        label = "pwCardScale"
+    )
+    val playing = NativePlayerStore.playing
+    val showLive = isLive && playing // 暂停/预览：清晰封面、无歌词无进度（网页 is-paused/is-preview）
+
+    // 进度 tick
+    var posMs by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(isLive) {
+        while (true) {
+            posMs = NativePlayerStore.livePosMs()
+            delay(400)
+        }
+    }
+    val durMs = NativePlayerStore.durMs
+
+    Box(
+        Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            Modifier
+                .offset(y = ((vh * 0.48f - vh * 0.5f)).dp)
+                .size(target.dp)
+                .graphicsLayer { scaleX = cardScale; scaleY = cardScale }
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF1A1A1E))
+                .border(2.dp, accent.copy(alpha = 0.9f), RoundedCornerShape(14.dp))
+        ) {
+            // 底：live 模糊封面，预览/暂停清晰封面
+            val bmp = CoverBitmap(item.cover, blurred = showLive)
+            val clearBmp = CoverBitmap(item.cover)
+            val bgBmp = if (showLive) bmp ?: clearBmp else clearBmp
+            if (bgBmp != null) {
+                Image(
+                    bitmap = bgBmp.asImageBitmap(), contentDescription = null,
+                    modifier = Modifier.fillMaxSize()
+                        .graphicsLayer { if (showLive) { scaleX = 1.12f; scaleY = 1.12f } },
+                    contentScale = ContentScale.Crop,
+                    colorFilter = if (showLive) {
+                        androidx.compose.ui.graphics.ColorFilter.colorMatrix(
+                            androidx.compose.ui.graphics.ColorMatrix().apply {
+                                setToSaturation(1.12f)
+                                val m = floatArrayOf(
+                                    0.82f, 0f, 0f, 0f, 0f,
+                                    0f, 0.82f, 0f, 0f, 0f,
+                                    0f, 0f, 0.82f, 0f, 0f,
+                                    0f, 0f, 0f, 1f, 0f
+                                )
+                                timesAssign(androidx.compose.ui.graphics.ColorMatrix(m))
+                            }
+                        )
+                    } else null
+                )
+            }
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(
+                        if (showLive) listOf(
+                            Color(0x47080C12), Color(0x380A0C10), Color(0x6B080A0E)
+                        ) else listOf(
+                            Color(0x26000000), Color(0x14000000), Color(0xB8000000)
+                        )
+                    )
+                )
+            )
+            Column(
+                Modifier.fillMaxSize().padding(12.dp)
+            ) {
+                // 徽标右上
+                Row(Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.weight(1f))
+                    Row(
+                        Modifier.clip(RoundedCornerShape(999.dp))
+                            .background(accent.copy(alpha = 0.42f))
+                            .border(0.5.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (isLive) {
+                            // EQ 三柱（静态高低，网页 pwEq 动画简化）
+                            Row(
+                                verticalAlignment = Alignment.Bottom,
+                                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(1.5.dp)
+                            ) {
+                                listOf(4f, 9f, 6f).forEach { h ->
+                                    Box(
+                                        Modifier.width(2.dp)
+                                            .height((if (playing) h else 3f).dp)
+                                            .clip(RoundedCornerShape(1.dp))
+                                            .background(Color.White.copy(alpha = 0.85f))
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(5.dp))
+                        }
+                        Text(
+                            if (isLive) "正在播放 · ${idx + 1}" else "预览 · ${idx + 1}",
+                            color = Color.White, fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold, maxLines = 1
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    item.name, color = Color.White, fontSize = 17.sp,
+                    fontWeight = FontWeight(750), lineHeight = 21.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    item.artist, color = Color.White.copy(alpha = 0.82f),
+                    fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                if (item.album.isNotEmpty()) {
+                    Text(
+                        "专辑：${item.album}",
+                        color = Color.White.copy(alpha = 0.55f), fontSize = 11.sp,
+                        lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (showLive) {
+                    Spacer(Modifier.height(2.dp))
+                    PosterLyrics3(posMs, accent)
+                }
+                Spacer(Modifier.weight(1f))
+                // 控制行：播放 / 进度 / 展开
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape)
+                            .background(accent.copy(alpha = 0.95f))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { if (isLive) onToggle() else onPlayThis() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(Modifier.size(18.dp)) {
+                            if (isLive && playing) {
+                                val w = size.width * 0.16f
+                                val h = size.height * 0.58f
+                                val y = (size.height - h) / 2
+                                drawRect(Color.White, Offset(size.width * 0.28f, y),
+                                    androidx.compose.ui.geometry.Size(w, h))
+                                drawRect(Color.White, Offset(size.width * 0.56f, y),
+                                    androidx.compose.ui.geometry.Size(w, h))
+                            } else {
+                                val p = Path().apply {
+                                    moveTo(size.width * 0.33f, size.height * 0.21f)
+                                    lineTo(size.width * 0.33f, size.height * 0.79f)
+                                    lineTo(size.width * 0.79f, size.height * 0.5f)
+                                    close()
+                                }
+                                drawPath(p, Color.White)
+                            }
+                        }
+                    }
+                    if (showLive || (isLive && durMs > 0)) {
+                        PosterSeek(
+                            posMs = posMs, durMs = durMs, accent = accent,
+                            modifier = Modifier.weight(1f),
+                            onSeek = onSeek
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.12f))
+                            .border(0.5.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { onGoPlayer() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(Modifier.size(18.dp)) {
+                            val sw = 2.dp.toPx()
+                            val cap = androidx.compose.ui.graphics.StrokeCap.Round
+                            drawLine(Color.White, Offset(size.width * 0.29f, size.height * 0.71f),
+                                Offset(size.width * 0.71f, size.height * 0.29f), sw, cap)
+                            drawLine(Color.White, Offset(size.width * 0.29f, size.height * 0.29f),
+                                Offset(size.width * 0.71f, size.height * 0.29f), sw, cap)
+                            drawLine(Color.White, Offset(size.width * 0.71f, size.height * 0.29f),
+                                Offset(size.width * 0.71f, size.height * 0.71f), sw, cap)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PosterLyrics3(posMs: Long, accent: Color) {
+    val lines = NativePlayerStore.lyrics
+    if (lines.isEmpty()) return
+    var cur = -1
+    for (i in lines.indices) {
+        if (lines[i].t <= posMs) cur = i else break
+    }
+    Column {
+        for (d in -1..1) {
+            val i = cur + d
+            val text = if (i in lines.indices) lines[i].x else ""
+            Text(
+                text.ifEmpty { " " },
+                color = when (d) {
+                    0 -> accent
+                    -1 -> Color.White.copy(alpha = 0.28f)
+                    else -> Color.White.copy(alpha = 0.5f)
+                },
+                fontSize = if (d == 0) 16.sp else 13.sp,
+                fontWeight = if (d == 0) FontWeight.Bold else FontWeight.Medium,
+                lineHeight = if (d == 0) 22.sp else 18.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(vertical = 2.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun PosterSeek(
+    posMs: Long, durMs: Long, accent: Color,
+    modifier: Modifier = Modifier, onSeek: (Long) -> Unit,
+) {
+    var dragFrac by remember { mutableStateOf<Float?>(null) }
+    val frac = dragFrac ?: if (durMs > 0) (posMs.toFloat() / durMs).coerceIn(0f, 1f) else 0f
+    Column(modifier) {
+        Box(
+            Modifier.fillMaxWidth().height(20.dp)
+                .pointerInput(durMs) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            if (durMs <= 0) continue
+                            dragFrac = (down.position.x / size.width).coerceIn(0f, 1f)
+                            drag(down.id) { change ->
+                                dragFrac = (change.position.x / size.width).coerceIn(0f, 1f)
+                                change.consume()
+                            }
+                            dragFrac?.let { onSeek((it * durMs).toLong()) }
+                            dragFrac = null
+                        }
+                    }
+                },
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Box(
+                Modifier.fillMaxWidth().height(3.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Color.White.copy(alpha = 0.22f))
+            )
+            Box(
+                Modifier.fillMaxWidth(frac).height(3.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(accent)
+            )
+            SeekDot(frac, accent)
+        }
+        Row(Modifier.fillMaxWidth()) {
+            Text(fmtMs((frac * durMs).toLong()), color = Color.White.copy(alpha = 0.55f), fontSize = 9.5.sp)
+            Spacer(Modifier.weight(1f))
+            Text(fmtMs(durMs), color = Color.White.copy(alpha = 0.55f), fontSize = 9.5.sp)
+        }
+    }
+}
+
+
+@Composable
+private fun SeekDot(frac: Float, accent: Color) {
+    BoxWithConstraints(Modifier.fillMaxWidth().height(20.dp)) {
+        val x = (maxWidth.value * frac - 5f).coerceAtLeast(0f)
+        Box(
+            Modifier.offset(x = x.dp).align(Alignment.CenterStart)
+                .size(10.dp).clip(CircleShape).background(accent)
+        )
+    }
+}
+
+private fun fmtMs(ms: Long): String {
+    val s = (ms / 1000).coerceAtLeast(0)
+    return "${s / 60}:${(s % 60).toString().padStart(2, '0')}"
+}

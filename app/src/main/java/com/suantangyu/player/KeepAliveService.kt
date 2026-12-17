@@ -2982,6 +2982,10 @@ class KeepAliveService : Service() {
                         o.optString("artist").ifEmpty { o.optString("singer", "—") }
                     )
                     .put("cover", cover)
+                    .put(
+                        "album",
+                        o.optString("albumname").ifEmpty { o.optString("album") }
+                    )
             )
         }
         return JSONObject()

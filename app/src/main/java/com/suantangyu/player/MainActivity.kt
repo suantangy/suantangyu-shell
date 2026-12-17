@@ -209,7 +209,9 @@ class MainActivity : AppCompatActivity() {
         // 这一支——3.87.0 漏了它，返回落到 WebView 历史上不可靠、实测直接
         // 退出 App）；再网页能后退就后退，否则退出
         onBackPressedDispatcher.addCallback(this) {
-            if (NativeQueueStore.visible) {
+            if (NativePosterStore.visible) {
+                NativePosterStore.handleBack()
+            } else if (NativeQueueStore.visible) {
                 NativeQueueStore.hideSignal++
             } else if (NativeStoryStore.open) {
                 NativeStoryStore.hideSignal++
@@ -481,7 +483,10 @@ class MainActivity : AppCompatActivity() {
                     runJsOnPage("window.__aqOpenWebPlayer&&window.__aqOpenWebPlayer()")
                 },
                 onPlayerTool = { tool ->
-                    if (tool == "danmaku") {
+                    if (tool == "poster") {
+                        refreshNativeQueue()
+                        NativePosterStore.open()
+                    } else if (tool == "danmaku") {
                         val on = !NativePlayerStore.dmOn
                         NativePlayerStore.dmOn = on
                         NativeStorage.set("aq_dm_on", if (on) "1" else "0")
@@ -552,6 +557,16 @@ class MainActivity : AppCompatActivity() {
                 onQueueLoadMore = { nativeQueueEdit("loadmore", "", 0) },
                 onQueueHidden = { syncNativeComposeVisibility() },
                 onSetPopupAction = { act, a, b -> setAction(act, a, b) },
+                onPosterToggle = { nativePlayerToggle() },
+                onPosterSeek = { pos -> nativePlayerSeek(pos) },
+                onPosterPlayKey = { key ->
+                    NativeQueueStore.curKey = key
+                    startService(Intent(this, KeepAliveService::class.java).apply {
+                        action = KeepAliveService.ACTION_BRAIN_CMD
+                        putExtra("cmd", "playkey")
+                        putExtra("key", key)
+                    })
+                },
                 showWebBtn = !webDataMode,
             )
         }
@@ -1350,7 +1365,8 @@ class MainActivity : AppCompatActivity() {
                         key = o.optString("key"),
                         name = o.optString("name", "未知"),
                         artist = o.optString("artist", "—"),
-                        cover = o.optString("cover")
+                        cover = o.optString("cover"),
+                        album = o.optString("album")
                     )
                 )
             }

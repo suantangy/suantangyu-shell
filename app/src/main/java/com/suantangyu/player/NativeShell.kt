@@ -69,6 +69,9 @@ fun ShellRoot(
     onQueueLoadMore: () -> Unit,
     onQueueHidden: () -> Unit,
     onSetPopupAction: (String, String, String) -> Unit,
+    onPosterToggle: () -> Unit,
+    onPosterSeek: (Long) -> Unit,
+    onPosterPlayKey: (String) -> Unit,
     showWebBtn: Boolean,
 ) {
     val hazeState = remember { HazeState() }
@@ -172,6 +175,15 @@ fun ShellRoot(
             onLoadMore = onQueueLoadMore,
             onHidden = onQueueHidden,
         )
+        }
+
+        // 海报墙：盖在播放页之上（网页 z-index 12000 同规），只淡墙不露主页
+        Box(Modifier.fillMaxSize().zIndex(6f)) {
+            NativePosterRoot(
+                onToggle = onPosterToggle,
+                onSeek = onPosterSeek,
+                onPlayKey = onPosterPlayKey,
+            )
         }
 
         // 3.89.0：全 App 共用歌曲操作卡——盖层最末，压住 Dock 与标题行，同网页遮罩语义
