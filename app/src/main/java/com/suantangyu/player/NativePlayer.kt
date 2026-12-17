@@ -1829,7 +1829,7 @@ fun NativePlayerRoot(
     fun updateToolDragTarget() {
         if (toolDragStart < 0 || toolCellPx <= 0f) return
         toolDragTarget = (toolDragStart + (toolDragOffsetPx / toolCellPx).roundToInt())
-            .coerceIn(0, toolOrder.lastIndex)
+            .coerceIn(0, visibleToolOrder.lastIndex)
     }
     // 抖动时钟：网页 aqJiggle .25s alternate，拖动中全停（drag-on）
     val toolJiggleState = remember { mutableStateOf(0L) }
