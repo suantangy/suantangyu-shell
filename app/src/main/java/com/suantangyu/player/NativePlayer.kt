@@ -961,13 +961,18 @@ private fun ElapsedTimeText(posState: State<Long>, color: Color) {
 fun AnimatedSeekVisual(
     style: String, frac: Float, playing: Boolean,
     darkUi: Boolean, npAccent: Color, fg: Color,
-    gateUnderWall: Boolean = true, compact: Boolean = false
+    gateUnderWall: Boolean = true, compact: Boolean = false,
+    animateEnabled: Boolean = true
 ) {
     var orbitPhase by remember { mutableStateOf(0f) }
     var orbitAmp by remember { mutableStateOf(0f) }
     var heartTime by remember { mutableStateOf(0f) }
     val animated = style == "orbit" || style == "heart" || style == "wave"
-    LaunchedEffect(playing, style) {
+    // 十四期 animateEnabled=false（海报卡离屏超一屏）：逐帧循环停转，
+    // phase/amp/heartTime 保留在 remember 里，回来接着走不跳变；
+    // 视觉 amp 传 0 让 wave 组件内部动画也停（离屏看不见）
+    LaunchedEffect(playing, style, animateEnabled) {
+        if (!animateEnabled) return@LaunchedEffect
         var last = 0L
         while (true) {
             if (gateUnderWall && awaitPosterUnderVisible()) last = 0L
@@ -996,7 +1001,7 @@ fun AnimatedSeekVisual(
             if (settled) break
         }
     }
-    SeekVisual(style, frac, orbitPhase, orbitAmp, heartTime, darkUi, npAccent, fg, compact)
+    SeekVisual(style, frac, orbitPhase, if (animateEnabled) orbitAmp else 0f, heartTime, darkUi, npAccent, fg, compact)
 }
 
 @Composable
@@ -1008,7 +1013,21 @@ private fun SeekVisual(
         "heart" -> {
             val onN = (frac * WAVE_BARS.size).roundToInt().coerceIn(0, WAVE_BARS.size)
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val marginScale = ((maxWidth - 114.dp) / 233.dp).coerceAtLeast(0f)
+            // 十四期 compact（海报卡约 114dp 宽）：48 柱固定宽合计 114dp、
+            // 间距合计 233dp、设计总宽 347dp。旧版只缩间距不缩柱宽，
+            // 卡里间距压到零柱子贴成一片。compact 柱宽与间距都按可用宽
+            // 等比缩放（柱:距比略抬柱宽，免得柱子细成头发丝），
+            // 总宽恒等于可用宽，任何屏宽不溢出；播放页非 compact 不变
+            val barScale: Float
+            val marginScale: Float
+            if (compact) {
+                val s = maxWidth.value / 347f
+                barScale = s * 1.6f
+                marginScale = s * 0.706f
+            } else {
+                barScale = 1f
+                marginScale = ((maxWidth - 114.dp) / 233.dp).coerceAtLeast(0f)
+            }
             Row(
                 Modifier.fillMaxWidth().height(if (compact) 28.dp else 36.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -1034,7 +1053,7 @@ private fun SeekVisual(
                         1f + (v - 1f) * (amp / 2.4f)
                     } else 1f
                     Box(
-                        Modifier.padding(start = if (i == 0) 0.dp else bar[1].dp * marginScale).width(if (gapBar) 1.5.dp else 2.5.dp)
+                        Modifier.padding(start = if (i == 0) 0.dp else bar[1].dp * marginScale).width((if (gapBar) 1.5f else 2.5f).dp * barScale)
                             .fillMaxHeight((hp * pulse).coerceIn(0.05f, 1f))
                             .clip(RoundedCornerShape(999.dp))
                             .background(

@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
@@ -1119,12 +1120,25 @@ private fun PosterFocusCard(
     val playing = NativePlayerStore.playing
     val showLive = isLive && playing // 暂停/预览：清晰封面、无歌词无进度（网页 is-paused/is-preview）
 
+    // 十四期离屏停转：卡中心滑出屏幕超一屏（任一方向）时，三处逐帧动画
+    // （EQ/跟唱扫字/进度动画）停转省帧，滑回来接着走。derivedStateOf
+    // 只在布尔翻转时通知读它的叶子，镜头逐帧变化不重组整卡；卡本身不读。
+    // 可见/近屏时恒 false，一点不动——不是滑墙冻结（cheng 否过冻结）
+    val farOffState = remember(cam, vw, vh) {
+        derivedStateOf {
+            val cx = cam.anchorX * cam.scale + cam.offX
+            val cy = cam.anchorY * cam.scale + cam.offY
+            cx < -vw || cx > vw * 2f || cy < -vh || cy > vh * 2f
+        }
+    }
+
     // 进度 tick（九期下沉）：只写 holder，卡本身不读，
-    // tick 只重组读它的歌词/进度叶子
+    // tick 只重组读它的歌词/进度叶子。离屏超一屏时跳过写入，
+    // 歌词/进度叶子也不再每 200ms 空重组，回来下一拍即对齐
     val posHolder = remember { PwPosHolder() }
     LaunchedEffect(isLive) {
         while (true) {
-            posHolder.posMs = NativePlayerStore.livePosMs()
+            if (!farOffState.value) posHolder.posMs = NativePlayerStore.livePosMs()
             delay(200)
         }
     }
@@ -1199,7 +1213,7 @@ private fun PosterFocusCard(
                     ) {
                         if (isLive) {
                             // 十三期：EQ 三柱跳动（播放跳、暂停停住压低）
-                            PosterEqBars(playing)
+                            PosterEqBars(playing, farOffState)
                             Spacer(Modifier.width(5.dp))
                         }
                         Text(
@@ -1228,7 +1242,7 @@ private fun PosterFocusCard(
                 }
                 if (showLive) {
                     Spacer(Modifier.height(2.dp))
-                    PosterLyrics3(posHolder, accent)
+                    PosterLyrics3(posHolder, accent, farOffState)
                 }
                 Spacer(Modifier.weight(1f))
                 // 控制行：播放 / 进度 / 展开
@@ -1268,6 +1282,7 @@ private fun PosterFocusCard(
                     if (showLive) { // 暂停/预览藏进度（照网页）
                         PosterSeek(
                             posHolder = posHolder, accent = accent,
+                            farOffState = farOffState,
                             modifier = Modifier.weight(1f),
                             onSeek = onSeek
                         )
@@ -1303,12 +1318,14 @@ private fun PosterFocusCard(
 
 /** 十三期徽标 EQ 三柱：播放时逐帧跳动（三柱不同频率/相位，节奏不整齐），
  *  暂停停住压到 3dp。逐帧 state 收在本叶子内，只重组三根柱子。
- *  不冻结滑墙（cheng 否了冻结：轻滑看得出）。 */
+ *  不冻结滑墙（cheng 否了冻结：轻滑看得出）；十四期卡离屏超一屏停转，
+ *  tSec 保留、回来接着跳。频率十四期约减半（cheng：跳太快）。 */
 @Composable
-private fun PosterEqBars(playing: Boolean) {
+private fun PosterEqBars(playing: Boolean, farOffState: State<Boolean>) {
+    val farOff = farOffState.value
     var tSec by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(playing) {
-        if (!playing) return@LaunchedEffect
+    LaunchedEffect(playing, farOff) {
+        if (!playing || farOff) return@LaunchedEffect
         var last = 0L
         while (true) {
             val ts = withFrameMillisSafe()
@@ -1326,7 +1343,7 @@ private fun PosterEqBars(playing: Boolean) {
         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(1.5.dp)
     ) {
         // 频率/相位错开；双正弦叠加避免机械感，高度约 3~10dp
-        val freqs = floatArrayOf(2.6f, 3.7f, 3.1f)
+        val freqs = floatArrayOf(1.3f, 1.8f, 1.5f)
         val phases = floatArrayOf(0f, 1.9f, 3.8f)
         for (i in 0..2) {
             val h = if (!playing) 3f else {
@@ -1345,7 +1362,7 @@ private fun PosterEqBars(playing: Boolean) {
 }
 
 @Composable
-private fun PosterLyrics3(posHolder: PwPosHolder, accent: Color) {
+private fun PosterLyrics3(posHolder: PwPosHolder, accent: Color, farOffState: State<Boolean>) {
     val posMs = posHolder.posMs
     val lines = NativePlayerStore.lyrics
     if (lines.isEmpty()) return
@@ -1363,7 +1380,8 @@ private fun PosterLyrics3(posHolder: PwPosHolder, accent: Color) {
                     PosterKtvLine(
                         line = lines[i],
                         nextT = lines.getOrNull(i + 1)?.t ?: NativePlayerStore.durMs,
-                        accent = accent
+                        accent = accent,
+                        farOffState = farOffState
                     )
                 }
             } else {
@@ -1389,11 +1407,14 @@ private fun PosterLyrics3(posHolder: PwPosHolder, accent: Color) {
 /** 十三期卡里跟唱当前行：自起逐帧位置驱动（不带 awaitPosterUnderVisible
  *  下层门控——卡在墙上，带了会被自己的墙冻住），逐帧 state 只喂本行。
  *  只在 showLive（live 播放）时组合，暂停/预览整块歌词本就不显示。
- *  不冻结滑墙（cheng 否了冻结）。 */
+ *  不冻结滑墙（cheng 否了冻结）；十四期卡离屏超一屏停转，
+ *  回来逐帧位置按实时播放位置立刻对齐。 */
 @Composable
-private fun PosterKtvLine(line: PlayerLine, nextT: Long, accent: Color) {
+private fun PosterKtvLine(line: PlayerLine, nextT: Long, accent: Color, farOffState: State<Boolean>) {
+    val farOff = farOffState.value
     var ktvPos by remember { mutableLongStateOf(NativePlayerStore.livePosMs()) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(farOff) {
+        if (farOff) return@LaunchedEffect
         while (true) {
             withFrameMillisSafe()
             ktvPos = NativePlayerStore.livePosMs()
@@ -1416,8 +1437,11 @@ private fun PosterKtvLine(line: PlayerLine, nextT: Long, accent: Color) {
 @Composable
 private fun PosterSeek(
     posHolder: PwPosHolder, accent: Color,
+    farOffState: State<Boolean>,
     modifier: Modifier = Modifier, onSeek: (Long) -> Unit,
 ) {
+    // 十四期离屏超一屏停进度动画（本叶子读，翻转只重组进度条）
+    val farOff = farOffState.value
     val posMs = posHolder.posMs
     val durMs = NativePlayerStore.durMs
     // 十三期进度条联动设置 aq_np_seek 四套：读同一个 seekStyle state，
@@ -1451,7 +1475,8 @@ private fun PosterSeek(
             AnimatedSeekVisual(
                 style, frac, playing = true,
                 darkUi = false, npAccent = NativePlayerStore.npAccent, fg = Color.White,
-                gateUnderWall = false, compact = true
+                gateUnderWall = false, compact = true,
+                animateEnabled = !farOff
             )
         }
         Row(Modifier.fillMaxWidth()) {
