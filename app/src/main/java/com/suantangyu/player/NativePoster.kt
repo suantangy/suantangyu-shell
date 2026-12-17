@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -68,6 +69,11 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -102,13 +108,11 @@ object NativePosterStore {
         if (visible && !closing) closing = true
     }
 
-    /** 返回键：有焦点卡先收卡，否则关墙。返回是否消费。 */
+    /** 返回键：一次直接关墙回播放页（cheng 四期定版，不分收卡/关墙两步；
+     *  点卡身收卡规矩不变）。返回是否消费。 */
     fun handleBack(): Boolean {
         if (!visible) return false
-        if (focusPlace >= 0) {
-            focusPlace = -1
-            focusIdx = -1
-        } else requestClose()
+        requestClose()
         return true
     }
 }
@@ -479,9 +483,23 @@ private fun PosterWallBody(
                         dx * dx + dy * dy
                     }
                 if (t != null) {
+                    // 四期：切歌只换卡到新歌瓷砖，墙 offset 不动、不居中拽墙；
+                    // 逛墙时不被拽回去，滑回去找卡还在新歌原位置
                     setFocus(t)
-                    centerOn(t, animate = true)
                 }
+            }
+        }
+    }
+
+    // 四期：开墙批量预取队列全部瓷砖图（5 路并发限流），滑时只显示不等待
+    LaunchedEffect(st.openSeq, items) {
+        val urls = items.map { it.cover }.filter { it.isNotEmpty() }.distinct()
+        if (urls.isNotEmpty()) {
+            val sem = Semaphore(5)
+            coroutineScope {
+                urls.map { u ->
+                    async { sem.withPermit { CoverCache.loadTile(u) } }
+                }.awaitAll()
             }
         }
     }
@@ -521,7 +539,7 @@ private fun PosterWallBody(
 
     Box(Modifier.fillMaxSize()) {
         // 墙面：graphicsLayer 平移缩放；只组合视口内瓷砖（裁剪）
-        val margin = layout.cell * 1.6f
+        val margin = layout.cell * 2.5f // 四期：视口外预组合余量加大，滑时新瓷砖已就绪
         val visL = (-offX) / scale - margin
         val visT = (-offY) / scale - margin
         val visR = (vw - offX) / scale + margin
@@ -637,18 +655,28 @@ private fun PosterWallBody(
                                 val v = tracker.calculateVelocity()
                                 var vx = v.x / density.density
                                 var vy = v.y / density.density
-                                if (sqrt(vx * vx + vy * vy) > 60f) {
+                                // 四期对齐 myMusic WallCamera.fling：速度 e^(-4.2t)
+                                // 衰减、解析解位移 v(1-e^(-kt))/k、低于 8dp/s 停；
+                                // 旧版衰减率约 6.3 且 24dp/s 硬停，滑行短而顿
+                                if (sqrt(vx * vx + vy * vy) > 8f) {
                                     animJob = scope.launch {
                                         var last = withFrameMillisSafe()
                                         while (true) {
                                             val now = withFrameMillisSafe()
-                                            val dtSec = ((now - last) / 1000f).coerceIn(0.001f, 0.05f)
+                                            val dtSec = ((now - last) / 1000.0)
+                                                .coerceIn(0.001, 0.05)
                                             last = now
-                                            val decay = Math.pow(0.0018, dtSec.toDouble()).toFloat()
-                                            vx *= decay; vy *= decay
-                                            if (sqrt(vx * vx + vy * vy) < 24f) break
-                                            offX += vx * dtSec
-                                            offY += vy * dtSec
+                                            val speed = sqrt(vx * vx + vy * vy)
+                                            if (speed < 8f) break
+                                            val untilStop = kotlin.math.ln(speed / 8.0) / 4.2
+                                            val hh = minOf(dtSec, untilStop)
+                                            val k = kotlin.math.exp(-4.2 * hh)
+                                            val travel = ((1 - k) / 4.2).toFloat()
+                                            offX += vx * travel
+                                            offY += vy * travel
+                                            vx = (vx * k).toFloat()
+                                            vy = (vy * k).toFloat()
+                                            if (hh >= untilStop) break
                                         }
                                         normalizeOff()
                                         userSliding = false
@@ -700,27 +728,28 @@ private fun PosterWallBody(
                             ) continue
                         }
                         val item = items.getOrNull(tile.i) ?: continue
-                        PosterTile(item.cover, tile, tx, ty)
+                        key(tile.place, bx, by) {
+                            PosterTile(item.cover, tile, tx, ty)
+                        }
                     }
                 }
             }
-            // 焦点态四角暗角（网页 is-focus::after）
-            if (focusTile != null) {
-                Box(
-                    Modifier.fillMaxSize().background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                Color.Transparent, Color.Transparent,
-                                Color.Black.copy(alpha = 0.12f),
-                                Color.Black.copy(alpha = 0.38f),
-                                Color.Black.copy(alpha = 0.62f)
-                            ),
-                            center = Offset(cardCx * density.density, cardCy * density.density),
-                            radius = max(vw, vh) * density.density * 0.72f
-                        )
+            // 四角暗角恒定（cheng 四期定版）：打开墙时什么亮度一直那个亮度，
+            // 中心钉屏幕中间、强度恒定，不随卡位置/收卡/滑动变化
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            Color.Transparent, Color.Transparent,
+                            Color.Black.copy(alpha = 0.12f),
+                            Color.Black.copy(alpha = 0.38f),
+                            Color.Black.copy(alpha = 0.62f)
+                        ),
+                        center = Offset(vw * density.density * 0.5f, vh * density.density * 0.48f),
+                        radius = max(vw, vh) * density.density * 0.72f
                     )
                 )
-            }
+            )
         }
 
         // 焦点卡（居中 overlay，展开动画）
@@ -786,7 +815,7 @@ private suspend fun withFrameMillisSafe(): Long =
 
 @Composable
 private fun PosterTile(cover: String, tile: PwTile, x: Float = tile.x, y: Float = tile.y) {
-    val bmp = CoverBitmap(cover)
+    val bmp = CoverBitmap(cover, tile = true)
     Box(
         Modifier
             .offset { IntOffset(x.dp.roundToPx(), y.dp.roundToPx()) }

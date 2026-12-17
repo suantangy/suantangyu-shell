@@ -230,6 +230,52 @@ object CoverCache {
         return blurred
     }
 
+    /** 海报墙瓷砖版（四期）：单独缓存按字节计（32MB），不挤共用 100 条；
+     *  瓷砖约 96–200dp，目标边长约 320px，先读尺寸算 inSampleSize
+     *  再精确缩，不拉原图全解码；键加 |tile 后缀，不影响播放页清晰度 */
+    private val tileCache = object : LruCache<String, Bitmap>(32 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int =
+            maxOf(1, value.byteCount / 1024)
+    }
+
+    fun tileOf(url: String): Bitmap? = tileCache.get("$url|tile")
+
+    suspend fun loadTile(url: String): Bitmap? {
+        if (url.isEmpty() || !url.startsWith("http")) return null
+        val key = "$url|tile"
+        tileCache.get(key)?.let { return it }
+        val bmp = withContext(Dispatchers.IO) {
+            try {
+                val conn = URL(url).openConnection() as HttpURLConnection
+                conn.connectTimeout = 6000
+                conn.readTimeout = 6000
+                conn.instanceFollowRedirects = true
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36")
+                val bytes = conn.inputStream.use { it.readBytes() }
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                var sample = 1
+                while (bounds.outWidth / (sample * 2) >= 320 &&
+                    bounds.outHeight / (sample * 2) >= 320
+                ) sample *= 2
+                val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                if (decoded != null && maxOf(decoded.width, decoded.height) > 360) {
+                    val f = 320f / maxOf(decoded.width, decoded.height)
+                    Bitmap.createScaledBitmap(
+                        decoded,
+                        maxOf(1, (decoded.width * f).toInt()),
+                        maxOf(1, (decoded.height * f).toInt()), true
+                    )
+                } else decoded
+            } catch (e: Exception) {
+                null
+            }
+        }
+        if (bmp != null) tileCache.put(key, bmp)
+        return bmp
+    }
+
     // ===== 3.84.18 切歌预合成:取色与浅底合成背景 =====
     private val paletteCache = LruCache<String, CoverPalette>(48)
     private val composedCache = LruCache<String, Bitmap>(24)
@@ -269,21 +315,26 @@ fun CoverBitmap(
     url: String,
     tiny: Boolean = false,
     blurred: Boolean = false,
-    full: Boolean = false
+    full: Boolean = false,
+    tile: Boolean = false
 ): Bitmap? {
     val key = when {
         blurred -> "$url|blur"
         tiny -> "$url|tiny"
         full -> "$url|full"
+        tile -> "$url|tile"
         else -> url
     }
-    var bmp by remember(key) { mutableStateOf(CoverCache.get(key)) }
+    var bmp by remember(key) {
+        mutableStateOf(if (tile) CoverCache.tileOf(url) else CoverCache.get(key))
+    }
     LaunchedEffect(key) {
         if (bmp == null && url.isNotEmpty()) {
             bmp = when {
                 blurred -> CoverCache.loadBlurred(url)
                 tiny -> CoverCache.loadTiny(url)
                 full -> CoverCache.loadFull(url)
+                tile -> CoverCache.loadTile(url)
                 else -> CoverCache.load(url)
             }
         }
