@@ -36,6 +36,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -124,6 +127,22 @@ private data class PwLayout(
     val tiles: List<PwTile>, val width: Float, val height: Float,
     val cell: Float, val centerPlace: Int, val baseW: Float, val baseH: Float
 )
+
+/** 七期镜头 holder：offset/scale/锚点只在图层/摆放阶段与手势/动画里读，
+ *  组合阶段不读，滑动只平移图层不重组（照 myMusic TileAnim.layerBlock 读法）。 */
+private class PwCamera {
+    var offX by mutableFloatStateOf(0f)
+    var offY by mutableFloatStateOf(0f)
+    var scale by mutableFloatStateOf(1f)
+    var anchorX by mutableFloatStateOf(0f)
+    var anchorY by mutableFloatStateOf(0f)
+}
+
+/** 静态 Local 传镜头：读它不订阅，卡/瓷砖参数保持可跳过。 */
+private val LocalPwCamera = staticCompositionLocalOf<PwCamera> { error("no camera") }
+
+/** 量化后的视口墙面范围：跨格才变，瓷砖集合粗粒度更新。 */
+private data class PwVis(val l: Float, val t: Float, val r: Float, val b: Float)
 
 private fun pwHash(i: Int, salt: Int): Double {
     val x = ((i + 1).toLong() * 2654435761L) xor ((salt.toLong()) * 40503L)
@@ -402,23 +421,19 @@ private fun PosterWallBody(
     val layout = remember(items.size, items.firstOrNull()?.key, vw, vh, st.openSeq) {
         pwBuildLayout(items.size, vw, vh, curIdx)
     }
-    // 镜头：offset(dp) + scale；offset 钳在画布内
-    var offX by remember(st.openSeq) { mutableFloatStateOf(0f) }
-    var offY by remember(st.openSeq) { mutableFloatStateOf(0f) }
-    var scale by remember(st.openSeq) { mutableFloatStateOf(1f) }
+    // 镜头：offset(dp) + scale + 卡锚点，收进 holder（七期：组合不读）
+    val cam = remember(st.openSeq) { PwCamera() }
     var animJob by remember { mutableStateOf<Job?>(null) }
     // 用户正在拖墙/滑行/捏合：预览回当前歌不抢（cheng 三期定版）
     var userSliding by remember(st.openSeq) { mutableStateOf(false) }
     // 焦点卡锚在它那张瓷砖的墙面坐标上（选离屏幕中心最近的周期拷贝），
     // 墙滑卡跟着走、可滑出屏幕，卡保持放大不收（cheng 纠正定版，照 myMusic）
-    var anchorX by remember(st.openSeq) { mutableFloatStateOf(0f) }
-    var anchorY by remember(st.openSeq) { mutableFloatStateOf(0f) }
     fun setFocus(tile: PwTile) {
-        val wx = (vw / 2 - offX) / scale
-        val wy = (vh * 0.48f - offY) / scale
-        anchorX = tile.x + tile.w / 2 +
+        val wx = (vw / 2 - cam.offX) / cam.scale
+        val wy = (vh * 0.48f - cam.offY) / cam.scale
+        cam.anchorX = tile.x + tile.w / 2 +
             kotlin.math.round((wx - (tile.x + tile.w / 2)) / layout.baseW) * layout.baseW
-        anchorY = tile.y + tile.h / 2 +
+        cam.anchorY = tile.y + tile.h / 2 +
             kotlin.math.round((wy - (tile.y + tile.h / 2)) / layout.baseH) * layout.baseH
         st.focusPlace = tile.place
         st.focusIdx = tile.i
@@ -426,31 +441,31 @@ private fun PosterWallBody(
 
     // 无限滑动：offset 不钳制；静止时按整周期归一化防浮点漂移（画面不变）
     fun normalizeOff() {
-        if (scale != 1f) return
-        val shX = kotlin.math.round(offX / layout.baseW) * layout.baseW
-        val shY = kotlin.math.round(offY / layout.baseH) * layout.baseH
-        offX -= shX; offY -= shY
+        if (cam.scale != 1f) return
+        val shX = kotlin.math.round(cam.offX / layout.baseW) * layout.baseW
+        val shY = kotlin.math.round(cam.offY / layout.baseH) * layout.baseH
+        cam.offX -= shX; cam.offY -= shY
         // 锚点同步平移，卡屏幕位置不变
-        anchorX += shX; anchorY += shY
+        cam.anchorX += shX; cam.anchorY += shY
     }
 
     fun centerOn(tile: PwTile, animate: Boolean) {
         normalizeOff()
         // 把锚定那份拷贝送到中间（setFocus 已选最近拷贝，动画走最短路）
-        val cx = vw / 2 - anchorX
-        val cy = vh * 0.48f - anchorY
+        val cx = vw / 2 - cam.anchorX
+        val cy = vh * 0.48f - cam.anchorY
         animJob?.cancel()
         if (!animate) {
-            offX = cx; offY = cy; scale = 1f
+            cam.offX = cx; cam.offY = cy; cam.scale = 1f
         } else {
-            val sx = offX; val sy = offY; val ss = scale
+            val sx = cam.offX; val sy = cam.offY; val ss = cam.scale
             animJob = scope.launch {
                 val a = Animatable(0f)
                 a.animateTo(1f, spring(dampingRatio = 0.9f, stiffness = 220f)) {
                     val f = value
-                    offX = sx + (cx - sx) * f
-                    offY = sy + (cy - sy) * f
-                    scale = ss + (1f - ss) * f
+                    cam.offX = sx + (cx - sx) * f
+                    cam.offY = sy + (cy - sy) * f
+                    cam.scale = ss + (1f - ss) * f
                 }
             }
         }
@@ -474,8 +489,8 @@ private fun PosterWallBody(
                 val t = layout.tiles
                     .filter { it.i == curIdx }
                     .minByOrNull {
-                        var dx = it.x + it.w / 2 + offX - vw / 2
-                        var dy = it.y + it.h / 2 + offY - vh / 2
+                        var dx = it.x + it.w / 2 + cam.offX - vw / 2
+                        var dy = it.y + it.h / 2 + cam.offY - vh / 2
                         dx -= kotlin.math.round(dx / layout.baseW) * layout.baseW
                         dy -= kotlin.math.round(dy / layout.baseH) * layout.baseH
                         dx * dx + dy * dy
@@ -542,8 +557,8 @@ private fun PosterWallBody(
                 val t = layout.tiles
                     .filter { it.i == curIdx }
                     .minByOrNull {
-                        var dx = it.x + it.w / 2 + offX - vw / 2
-                        var dy = it.y + it.h / 2 + offY - vh / 2
+                        var dx = it.x + it.w / 2 + cam.offX - vw / 2
+                        var dy = it.y + it.h / 2 + cam.offY - vh / 2
                         dx -= kotlin.math.round(dx / layout.baseW) * layout.baseW
                         dy -= kotlin.math.round(dy / layout.baseH) * layout.baseH
                         dx * dx + dy * dy
@@ -558,21 +573,35 @@ private fun PosterWallBody(
 
     val focusTile = layout.tiles.firstOrNull { it.place == st.focusPlace }
     val focusItem = items.getOrNull(st.focusIdx)
-    val cardCx = anchorX * scale + offX
-    val cardCy = anchorY * scale + offY
+    // 焦点瓷砖锚定那份拷贝的周期下标（锚点只在 setFocus/归一化时变，不随滑动变）
+    val focusBx = if (focusTile != null)
+        kotlin.math.round((cam.anchorX - (focusTile.x + focusTile.w / 2)) / layout.baseW) else Int.MIN_VALUE
+    val focusBy = if (focusTile != null)
+        kotlin.math.round((cam.anchorY - (focusTile.y + focusTile.h / 2)) / layout.baseH) else Int.MIN_VALUE
     val cardTarget = if (vw > vh * 1.15f) {
         min(280f, max(200f, min(vw * 0.26f, vh * 0.5f)))
     } else {
         min(250f, max(190f, min(vw * 0.58f, vh * 0.32f)))
     }
 
+    CompositionLocalProvider(LocalPwCamera provides cam) {
     Box(Modifier.fillMaxSize()) {
-        // 墙面：graphicsLayer 平移缩放；只组合视口内瓷砖（裁剪）
-        val margin = layout.cell * 2.5f // 四期：视口外预组合余量加大，滑时新瓷砖已就绪
-        val visL = (-offX) / scale - margin
-        val visT = (-offY) / scale - margin
-        val visR = (vw - offX) / scale + margin
-        val visB = (vh - offY) / scale + margin
+        // 墙面：graphicsLayer 平移缩放；只组合视口内瓷砖（裁剪）。
+        // 七期：视口范围量化到格，derivedStateOf 跨格才变——滑动逐帧
+        // 只平移图层，瓷砖集合跨格才换，不再逐帧重组全部瓷砖
+        val vis by remember(layout, vw, vh, cam) {
+            derivedStateOf {
+                val margin = layout.cell * 2.5f // 四期：视口外预组合余量
+                val step = layout.cell
+                PwVis(
+                    kotlin.math.floor(((-cam.offX) / cam.scale - margin) / step) * step,
+                    kotlin.math.floor(((-cam.offY) / cam.scale - margin) / step) * step,
+                    kotlin.math.ceil(((vw - cam.offX) / cam.scale + margin) / step) * step,
+                    kotlin.math.ceil(((vh - cam.offY) / cam.scale + margin) / step) * step
+                )
+            }
+        }
+        val visL = vis.l; val visT = vis.t; val visR = vis.r; val visB = vis.b
         Box(
             Modifier.fillMaxSize()
                 .pointerInput(layout) {
@@ -591,8 +620,8 @@ private fun PosterWallBody(
                             // 焦点卡区域：点按归卡片控件，墙面不判定；底控制带拖动也不拖墙
                             val downDpX = down.position.x / density.density
                             val downDpY = down.position.y / density.density
-                            val ccx = anchorX * scale + offX
-                            val ccy = anchorY * scale + offY
+                            val ccx = cam.anchorX * cam.scale + cam.offX
+                            val ccy = cam.anchorY * cam.scale + cam.offY
                             val inCard = st.focusPlace >= 0 &&
                                 abs(downDpX - ccx) <= cardTarget / 2 &&
                                 abs(downDpY - ccy) <= cardTarget / 2
@@ -609,19 +638,19 @@ private fun PosterWallBody(
                                     val zoom = event.calculateZoom()
                                     val centroid = event.calculateCentroid()
                                     if (zoom != 1f && centroid != Offset.Unspecified) {
-                                        val oldS = scale
+                                        val oldS = cam.scale
                                         val newS = (oldS * zoom).coerceIn(0.75f, 1.45f)
                                         val realZoom = newS / oldS
                                         // 支点钉在双指中点下
                                         val cxDp = centroid.x / density.density
                                         val cyDp = centroid.y / density.density
-                                        offX = cxDp - (cxDp - offX) * realZoom
-                                        offY = cyDp - (cyDp - offY) * realZoom
-                                        scale = newS
+                                        cam.offX = cxDp - (cxDp - cam.offX) * realZoom
+                                        cam.offY = cyDp - (cyDp - cam.offY) * realZoom
+                                        cam.scale = newS
                                     }
                                     val pan = event.calculatePan()
-                                    offX += pan.x / density.density
-                                    offY += pan.y / density.density
+                                    cam.offX += pan.x / density.density
+                                    cam.offY += pan.y / density.density
                                     lastCentroid = centroid
                                     event.changes.forEach { it.consume() }
                                 } else if (inCardCtrl) {
@@ -629,8 +658,8 @@ private fun PosterWallBody(
                                 } else {
                                     val d = change.positionChange()
                                     totalPan += d
-                                    offX += d.x / density.density
-                                    offY += d.y / density.density
+                                    cam.offX += d.x / density.density
+                                    cam.offY += d.y / density.density
                                     if (totalPan.getDistance() > touchSlopPx) {
                                         userSliding = true
                                         change.consume()
@@ -643,7 +672,7 @@ private fun PosterWallBody(
                             if (!pinching && moved <= touchSlopPx) userSliding = false
                             if (pinching) {
                                 // 松手回弹到 1（网页 pwResetZoomHard 180ms）
-                                val sx = offX; val sy = offY; val ss = scale
+                                val sx = cam.offX; val sy = cam.offY; val ss = cam.scale
                                 val cxDp = lastCentroid.x / density.density
                                 val cyDp = lastCentroid.y / density.density
                                 val clx = cxDp - (cxDp - sx) / ss
@@ -651,9 +680,9 @@ private fun PosterWallBody(
                                 animJob = scope.launch {
                                     val a = Animatable(0f)
                                     a.animateTo(1f, tween(180)) {
-                                        offX = sx + (clx - sx) * value
-                                        offY = sy + (cly - sy) * value
-                                        scale = ss + (1f - ss) * value
+                                        cam.offX = sx + (clx - sx) * value
+                                        cam.offY = sy + (cly - sy) * value
+                                        cam.scale = ss + (1f - ss) * value
                                     }
                                     userSliding = false
                                 }
@@ -663,9 +692,9 @@ private fun PosterWallBody(
                                 st.focusIdx = -1
                             } else if (moved <= touchSlopPx && dt <= 500 && !inCard) {
                                 // 点按：命中瓷砖（循环坐标取模）
-                                val px = ((down.position.x / density.density - offX) / scale)
+                                val px = ((down.position.x / density.density - cam.offX) / cam.scale)
                                     .mod(layout.baseW)
-                                val py = ((down.position.y / density.density - offY) / scale)
+                                val py = ((down.position.y / density.density - cam.offY) / cam.scale)
                                     .mod(layout.baseH)
                                 val hit = layout.tiles
                                     .filter { px >= it.x && px <= it.x + it.w && py >= it.y && py <= it.y + it.h }
@@ -701,8 +730,8 @@ private fun PosterWallBody(
                                             val hh = minOf(dtSec, untilStop)
                                             val k = kotlin.math.exp(-4.2 * hh)
                                             val travel = ((1 - k) / 4.2).toFloat()
-                                            offX += vx * travel
-                                            offY += vy * travel
+                                            cam.offX += vx * travel
+                                            cam.offY += vy * travel
                                             vx = (vx * k).toFloat()
                                             vy = (vy * k).toFloat()
                                             if (hh >= untilStop) break
@@ -723,10 +752,10 @@ private fun PosterWallBody(
                     .fillMaxSize()
                     .graphicsLayer {
                         transformOrigin = TransformOrigin(0f, 0f)
-                        translationX = offX * density.density
-                        translationY = offY * density.density
-                        scaleX = scale
-                        scaleY = scale
+                        translationX = cam.offX * density.density
+                        translationY = cam.offY * density.density
+                        scaleX = cam.scale
+                        scaleY = cam.scale
                     }
             ) {
                 // 无限铺贴：只组合覆盖视口的周期块（裁剪保持）
@@ -743,22 +772,16 @@ private fun PosterWallBody(
                         if (tx + tile.w < visL || tx > visR ||
                             ty + tile.h < visT || ty > visB
                         ) continue
-                        // 焦点瓷砖完全被卡盖住才藏，滑出卡边正常显示；
-                        // 其它周期拷贝照常显示
-                        if (tile.place == st.focusPlace) {
-                            val sl = tx * scale + offX
-                            val stp = ty * scale + offY
-                            val sr = (tx + tile.w) * scale + offX
-                            val sb = (ty + tile.h) * scale + offY
-                            if (sl >= cardCx - cardTarget / 2 &&
-                                sr <= cardCx + cardTarget / 2 &&
-                                stp >= cardCy - cardTarget / 2 &&
-                                sb <= cardCy + cardTarget / 2
-                            ) continue
-                        }
                         val item = items.getOrNull(tile.i) ?: continue
                         key(tile.place, bx, by) {
-                            PosterTile(item.cover, tile, tx, ty)
+                            // 焦点锚定拷贝：完全被卡盖住才藏（图层阶段算
+                            // alpha，滑出卡边正常显示）；其它拷贝照常显示
+                            PosterTile(
+                                item.cover, tile, tx, ty,
+                                hideUnderCard = tile.place == st.focusPlace &&
+                                    bx == focusBx && by == focusBy,
+                                cardTarget = cardTarget
+                            )
                         }
                     }
                 }
@@ -783,14 +806,16 @@ private fun PosterWallBody(
 
         // 焦点卡（居中 overlay，展开动画）
         if (focusTile != null && focusItem != null) {
+            val playThis = remember(focusItem.key, onPlayKey) { { onPlayKey(focusItem.key) } }
+            val goPlayer = remember(st) { { st.requestClose() } }
             PosterFocusCard(
-                vw = vw, vh = vh, centerX = cardCx, centerY = cardCy,
+                vw = vw, vh = vh,
                 item = focusItem, idx = st.focusIdx,
                 isLive = st.focusIdx == curIdx, accent = accent,
                 tileW = focusTile.w,
                 onToggle = onToggle, onSeek = onSeek,
-                onPlayThis = { onPlayKey(focusItem.key) },
-                onGoPlayer = { st.requestClose() }
+                onPlayThis = playThis,
+                onGoPlayer = goPlayer
             )
         }
 
@@ -809,8 +834,8 @@ private fun PosterWallBody(
                     val t = layout.tiles
                         .filter { it.i == curIdx }
                         .minByOrNull {
-                            var dx = it.x + it.w / 2 + offX - vw / 2
-                            var dy = it.y + it.h / 2 + offY - vh / 2
+                            var dx = it.x + it.w / 2 + cam.offX - vw / 2
+                            var dy = it.y + it.h / 2 + cam.offY - vh / 2
                             dx -= kotlin.math.round(dx / layout.baseW) * layout.baseW
                             dy -= kotlin.math.round(dy / layout.baseH) * layout.baseH
                             dx * dx + dy * dy
@@ -837,17 +862,38 @@ private fun PosterWallBody(
             }
         }
     }
+    }
 }
 
 private suspend fun withFrameMillisSafe(): Long =
     androidx.compose.runtime.withFrameMillis { it }
 
 @Composable
-private fun PosterTile(cover: String, tile: PwTile, x: Float = tile.x, y: Float = tile.y) {
+private fun PosterTile(
+    cover: String, tile: PwTile, x: Float = tile.x, y: Float = tile.y,
+    hideUnderCard: Boolean = false, cardTarget: Float = 0f
+) {
     val bmp = CoverBitmap(cover, tile = true)
+    val cam = if (hideUnderCard) LocalPwCamera.current else null
     Box(
         Modifier
             .offset { IntOffset(x.dp.roundToPx(), y.dp.roundToPx()) }
+            .then(
+                if (cam == null) Modifier else Modifier.graphicsLayer {
+                    // 只在图层阶段读镜头：瓷砖完全被卡盖住才藏
+                    val ccx = cam.anchorX * cam.scale + cam.offX
+                    val ccy = cam.anchorY * cam.scale + cam.offY
+                    val sl = x * cam.scale + cam.offX
+                    val stp = y * cam.scale + cam.offY
+                    val sr = (x + tile.w) * cam.scale + cam.offX
+                    val sb = (y + tile.h) * cam.scale + cam.offY
+                    alpha = if (sl >= ccx - cardTarget / 2 &&
+                        sr <= ccx + cardTarget / 2 &&
+                        stp >= ccy - cardTarget / 2 &&
+                        sb <= ccy + cardTarget / 2
+                    ) 0f else 1f
+                }
+            )
             .size(tile.w.dp, tile.h.dp)
             .clip(RoundedCornerShape(tile.rad.dp))
             .background(Color(0xFF1A1A1E))
@@ -863,7 +909,7 @@ private fun PosterTile(cover: String, tile: PwTile, x: Float = tile.x, y: Float 
 
 @Composable
 private fun PosterFocusCard(
-    vw: Float, vh: Float, centerX: Float, centerY: Float,
+    vw: Float, vh: Float,
     item: QItem, idx: Int, isLive: Boolean, accent: Color,
     tileW: Float,
     onToggle: () -> Unit, onSeek: (Long) -> Unit,
@@ -883,6 +929,7 @@ private fun PosterFocusCard(
         animationSpec = spring(dampingRatio = 0.8f, stiffness = 380f),
         label = "pwCardScale"
     )
+    val cam = LocalPwCamera.current
     val playing = NativePlayerStore.playing
     val showLive = isLive && playing // 暂停/预览：清晰封面、无歌词无进度（网页 is-paused/is-preview）
 
@@ -902,7 +949,13 @@ private fun PosterFocusCard(
     ) {
         Box(
             Modifier
-                .offset(x = (centerX - vw * 0.5f).dp, y = (centerY - vh * 0.5f).dp)
+                // 摆放阶段读镜头：卡锚瓷砖随墙走，滑动不重组卡内容
+                .offset {
+                    IntOffset(
+                        (cam.anchorX * cam.scale + cam.offX - vw * 0.5f).dp.roundToPx(),
+                        (cam.anchorY * cam.scale + cam.offY - vh * 0.5f).dp.roundToPx()
+                    )
+                }
                 .size(target.dp)
                 .graphicsLayer { scaleX = cardScale; scaleY = cardScale }
                 .clip(RoundedCornerShape(14.dp))
