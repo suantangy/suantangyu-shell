@@ -2114,7 +2114,12 @@ fun NativePlayerRoot(
             // 区标题/歌手显式行高(见下)补齐,封面落点与网页一致
             if (immersive) {
                 // 信息区在海报下方：margin-top min(46vh,400)、左对齐
-                Spacer(Modifier.height(minOf(conf.screenHeightDp * 0.46f, 400f).dp))
+                // 海报区整片可下拉关闭（cheng 实锤漏挂）
+                Box(
+                    Modifier.fillMaxWidth()
+                        .height(minOf(conf.screenHeightDp * 0.46f, 400f).dp)
+                        .then(dragMod)
+                )
                 Column(
                     Modifier.fillMaxWidth().then(dragMod)
                         .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 2.dp)
