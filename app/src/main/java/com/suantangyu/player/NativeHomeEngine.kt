@@ -265,7 +265,9 @@ object NativeHomeEngine {
         val o = JSONObject()
         o.put("rect", JSONArray().put(0).put(0).put(0).put(0))
         o.put("plat", AqData.plat())
-        o.put("dark", webDark)
+        // 十五期修主页不变暗：dark 原等数据页推送（webDark），数据页
+        // 3.108.1 起不加载，恒 false。改壳自算，同 Dock/搜索页
+        o.put("dark", NativeTheme.dark())
         o.put("platMenu", false)
         o.put("duoPlat", homePlatKey(AqData.plat()))
         val plats = JSONArray()

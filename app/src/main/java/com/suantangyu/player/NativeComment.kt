@@ -844,7 +844,16 @@ private data class DmItem(
     val text: String,
     val lane: Int,
     val startClock: Float,
-    val widthPx: Float
+    val widthPx: Float,
+    val color: Color = Color.White
+)
+
+// 十五期彩色弹幕（cheng 试）：白占一半，粉黄青绿紫橙轮换点缀，
+// 都是偏亮色，深浅封面都看得见；阴影调淡（黑 0.5→0.28）
+private val DM_COLORS = listOf(
+    Color.White, Color(0xFFFF8FAB), Color.White, Color(0xFFFFD93D),
+    Color.White, Color(0xFF6EE7E0), Color.White, Color(0xFF9BE15D),
+    Color.White, Color(0xFFC39BFF), Color.White, Color(0xFFFFB26B)
 )
 
 @Composable
@@ -928,7 +937,7 @@ fun DanmakuLayer(songKey: String, playing: Boolean, modifier: Modifier = Modifie
                         text,
                         TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     ).size.width.toFloat()
-                    items.add(DmItem(text, lane, clock, w))
+                    items.add(DmItem(text, lane, clock, w, DM_COLORS[(nextIdx - 1) % DM_COLORS.size]))
                 }
             }
             delay(1100)
@@ -955,15 +964,15 @@ fun DanmakuLayer(songKey: String, playing: Boolean, modifier: Modifier = Modifie
             val x = boxW - (clock - it.startClock) * speed
             Text(
                 it.text,
-                color = Color.White,
+                color = it.color,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 style = TextStyle(
                     shadow = Shadow(
-                        color = Color.Black.copy(alpha = 0.5f),
+                        color = Color.Black.copy(alpha = 0.28f),
                         offset = Offset(0f, with(density) { 1.dp.toPx() }),
-                        blurRadius = with(density) { 3.dp.toPx() }
+                        blurRadius = with(density) { 2.dp.toPx() }
                     )
                 ),
                 modifier = Modifier.offset {

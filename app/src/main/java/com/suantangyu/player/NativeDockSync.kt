@@ -34,6 +34,8 @@ object NativeDockSync {
                 } catch (_: Exception) {
                 }
                 act.onNativeDockSync()
+                // 主页暗色同源自算，切主题时推一版快照让主页跟着变
+                try { NativeHomeEngine.push() } catch (_: Exception) {}
             } catch (_: Exception) {
             }
         }
