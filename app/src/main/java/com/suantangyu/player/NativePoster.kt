@@ -992,7 +992,7 @@ private fun PosterTiles(
     // 图层/重新摆放，瓷砖集合跨格才换
     val vis by remember(layout, vw, vh, cam) {
         derivedStateOf {
-            val margin = layout.cell * 0.6f // 十一期：余量再砍（1.2→0.6 cell，组合数约55→45；量化取整另有0~1cell余量，缓存按队列扩容后remount同步命中不闪；猛甩边缘露黑风险低）
+            val margin = layout.cell * 0.2f // 十二期极限试验：余量0.6→0.2 cell（组合数约45→38，代码算得；量化取整另有0~1cell余量；cheng猛甩视频判露黑，露黑退回0.6）
             val step = layout.cell
             PwVis(
                 kotlin.math.floor(((-cam.offX) / cam.scale - margin) / step) * step,
