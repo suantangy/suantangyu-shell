@@ -1001,7 +1001,7 @@ private fun DetailSongRow(
             ) {
                 DetailHeart(
                     20.dp,
-                    if (song.liked) accent else Color.White.copy(alpha = 0.42f),
+                    if (song.liked) Color(0xFFFA2D48) else Color.White.copy(alpha = 0.42f),
                     filled = song.liked, strokeW = 2.15f
                 )
             }
