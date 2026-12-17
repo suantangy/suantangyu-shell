@@ -992,7 +992,7 @@ private fun PosterTiles(
     // 图层/重新摆放，瓷砖集合跨格才换
     val vis by remember(layout, vw, vh, cam) {
         derivedStateOf {
-            val margin = layout.cell * 1.2f // 八期：余量砍半（2.5→1.2 cell，组合数约100→60；封面已预取，滑入不黑）
+            val margin = layout.cell * 0.6f // 十一期：余量再砍（1.2→0.6 cell，组合数约55→45；量化取整另有0~1cell余量，缓存按队列扩容后remount同步命中不闪；猛甩边缘露黑风险低）
             val step = layout.cell
             PwVis(
                 kotlin.math.floor(((-cam.offX) / cam.scale - margin) / step) * step,
@@ -1070,13 +1070,13 @@ private fun PosterTiles(
 @Composable
 private fun PosterTile(cover: String, entry: PwPlace) {
     val bmp = CoverBitmap(cover, tile = true)
-    // 尺寸/位置/圆角裁剪全由 Layout 摆放 + layerBlock 定，
-    // 瓷砖本体只剩底色 + 图（九期，照 myMusic PosterTile 瘦身）
+    // 尺寸/位置/圆角裁剪全由 Layout 摆放 + layerBlock 定。
+    // 十一期：有图只画 Image 不再垫底色层（少画一遍）；无图/加载中
+    // 仍显底色占位。Crop 填满瓷砖，图下无底色不露边。
     if (bmp != null) {
         Image(
             bitmap = bmp.asImageBitmap(), contentDescription = null,
-            modifier = Modifier.layoutId(entry).fillMaxSize()
-                .background(Color(0xFF1A1A1E)),
+            modifier = Modifier.layoutId(entry).fillMaxSize(),
             contentScale = ContentScale.Crop
         )
     } else {
