@@ -96,8 +96,13 @@ object NativePosterStore {
     var focusPlace by mutableIntStateOf(-1)
     var focusIdx by mutableIntStateOf(-1)
     var openSeq by mutableIntStateOf(0)
+    /** 八期：墙淡入完成、完全不透明。下层（播放页/Dock/主页）在此期间
+     *  整层跳过绘制+逐帧动画挂起，只停画面不暂停音乐；淡入/淡出
+     *  期间为 false，下层照常画（透过半透明墙看得见，不能停） */
+    var opaque by mutableStateOf(false)
 
     fun open() {
+        opaque = false
         closing = false
         focusPlace = -1
         focusIdx = -1
@@ -106,6 +111,7 @@ object NativePosterStore {
     }
 
     fun requestClose() {
+        opaque = false
         if (visible && !closing) closing = true
     }
 
@@ -116,6 +122,15 @@ object NativePosterStore {
         requestClose()
         return true
     }
+}
+
+/** 八期下层动画门：墙完全不透明期间挂起逐帧循环（封面旋转/波形/跟唱/
+ *  粒子/迷你旋转/弹幕时钟），关墙淡出开始即恢复。返回是否等过，
+ *  调用方据此重置时间基准，角度/进度接着走不跳变。音乐与引擎不受影响 */
+suspend fun awaitPosterUnderVisible(): Boolean {
+    if (!NativePosterStore.opaque) return false
+    while (NativePosterStore.opaque) delay(200)
+    return true
 }
 
 private data class PwTile(
@@ -291,6 +306,7 @@ fun NativePosterRoot(
     LaunchedEffect(st.openSeq) {
         alpha.snapTo(0f)
         alpha.animateTo(1f, tween(200))
+        if (st.visible && !st.closing) st.opaque = true
     }
     LaunchedEffect(st.closing) {
         if (st.closing) {
@@ -305,45 +321,43 @@ fun NativePosterRoot(
     BoxWithConstraints(
         Modifier.fillMaxSize()
             .background(Color(0xFF050608))
-            .graphicsLayer { this.alpha = alpha.value }
+            .then(if (st.opaque) Modifier
+                  else Modifier.graphicsLayer { this.alpha = alpha.value })
     ) {
         val vw = maxWidth.value
         val vh = maxHeight.value
-        // 氛围底：当前封面模糊 + 压暗 + 径向罩（网页 .pw-amb）
+        // 氛围底（八期合并）：预合成压暗图（不再逐帧套 ColorMatrix）+
+        // 径向罩同一 Canvas 一层画完，整屏少两遍；观感/亮度不变
         val curCover = items.getOrNull(curIdx)?.cover ?: NativePlayerStore.cover
-        val ambBmp = CoverBitmap(curCover, posterBlur = true)
-        if (ambBmp != null) {
-            Image(
-                bitmap = ambBmp.asImageBitmap(), contentDescription = null,
-                modifier = Modifier.fillMaxSize()
-                    .graphicsLayer { scaleX = 1.4f; scaleY = 1.4f },
-                contentScale = ContentScale.Crop,
-                colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(
-                    androidx.compose.ui.graphics.ColorMatrix().apply {
-                        setToSaturation(1.2f)
-                        // brightness(0.4)
-                        val m = floatArrayOf(
-                            0.4f, 0f, 0f, 0f, 0f,
-                            0f, 0.4f, 0f, 0f, 0f,
-                            0f, 0f, 0.4f, 0f, 0f,
-                            0f, 0f, 0f, 1f, 0f
-                        )
-                        timesAssign(androidx.compose.ui.graphics.ColorMatrix(m))
-                    }
-                )
+        val ambBmp = CoverBitmap(curCover, posterAmb = true)
+        val ambBrush = remember(vw, vh, density) {
+            Brush.radialGradient(
+                colors = listOf(
+                    Color(0x26050608), Color(0x8C050608), Color(0xC7050608)
+                ),
+                center = Offset(vw * density.density * 0.5f, vh * density.density * 0.4f),
+                radius = max(vw, vh) * density.density * 0.75f
             )
         }
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.radialGradient(
-                    colors = listOf(
-                        Color(0x26050608), Color(0x8C050608), Color(0xC7050608)
+        Canvas(Modifier.fillMaxSize()) {
+            if (ambBmp != null) {
+                val img = ambBmp.asImageBitmap()
+                // 照旧 Image Crop + 1.4 倍缩放居中
+                val sc = max(size.width / img.width, size.height / img.height) * 1.4f
+                val dw = (img.width * sc).roundToInt()
+                val dh = (img.height * sc).roundToInt()
+                drawImage(
+                    image = img,
+                    dstOffset = IntOffset(
+                        ((size.width - dw) / 2).roundToInt(),
+                        ((size.height - dh) / 2).roundToInt()
                     ),
-                    center = Offset(vw * density.density * 0.5f, vh * density.density * 0.4f),
-                    radius = max(vw, vh) * density.density * 0.75f
+                    dstSize = androidx.compose.ui.unit.IntSize(dw, dh),
+                    filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium
                 )
-            )
-        )
+            }
+            drawRect(ambBrush)
+        }
 
         if (items.isEmpty()) {
             Text(
@@ -527,6 +541,7 @@ private fun PosterWallBody(
         if (curCover.isNotEmpty()) {
             ops += { CoverCache.loadTile(curCover) }
             ops += { CoverCache.loadPosterBlurred(curCover) }
+            ops += { CoverCache.loadPosterAmb(curCover) }
             ops += { CoverCache.loadCard(curCover) }
         }
         for (u in orderedUrls) {
@@ -591,7 +606,7 @@ private fun PosterWallBody(
         // 只平移图层，瓷砖集合跨格才换，不再逐帧重组全部瓷砖
         val vis by remember(layout, vw, vh, cam) {
             derivedStateOf {
-                val margin = layout.cell * 2.5f // 四期：视口外预组合余量
+                val margin = layout.cell * 1.2f // 八期：余量砍半（2.5→1.2 cell，组合数约100→60；封面已预取，滑入不黑）
                 val step = layout.cell
                 PwVis(
                     kotlin.math.floor(((-cam.offX) / cam.scale - margin) / step) * step,
@@ -788,20 +803,19 @@ private fun PosterWallBody(
             }
             // 四角暗角恒定（cheng 四期定版）：打开墙时什么亮度一直那个亮度，
             // 中心钉屏幕中间、强度恒定，不随卡位置/收卡/滑动变化
-            Box(
-                Modifier.fillMaxSize().background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            Color.Transparent, Color.Transparent,
-                            Color.Black.copy(alpha = 0.12f),
-                            Color.Black.copy(alpha = 0.38f),
-                            Color.Black.copy(alpha = 0.62f)
-                        ),
-                        center = Offset(vw * density.density * 0.5f, vh * density.density * 0.48f),
-                        radius = max(vw, vh) * density.density * 0.72f
-                    )
+            val vignette = remember(vw, vh, density) {
+                Brush.radialGradient(
+                    colors = listOf(
+                        Color.Transparent, Color.Transparent,
+                        Color.Black.copy(alpha = 0.12f),
+                        Color.Black.copy(alpha = 0.38f),
+                        Color.Black.copy(alpha = 0.62f)
+                    ),
+                    center = Offset(vw * density.density * 0.5f, vh * density.density * 0.48f),
+                    radius = max(vw, vh) * density.density * 0.72f
                 )
-            )
+            }
+            Box(Modifier.fillMaxSize().background(vignette))
         }
 
         // 焦点卡（居中 overlay，展开动画）
@@ -972,7 +986,7 @@ private fun PosterFocusCard(
                     modifier = Modifier.fillMaxSize()
                         .graphicsLayer { if (showLive) { scaleX = 1.12f; scaleY = 1.12f } },
                     contentScale = ContentScale.Crop,
-                    colorFilter = if (showLive) {
+                    colorFilter = if (showLive) remember {
                         androidx.compose.ui.graphics.ColorFilter.colorMatrix(
                             androidx.compose.ui.graphics.ColorMatrix().apply {
                                 setToSaturation(1.12f)
@@ -988,17 +1002,16 @@ private fun PosterFocusCard(
                     } else null
                 )
             }
-            Box(
-                Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(
-                        if (showLive) listOf(
-                            Color(0x47080C12), Color(0x380A0C10), Color(0x6B080A0E)
-                        ) else listOf(
-                            Color(0x26000000), Color(0x14000000), Color(0xB8000000)
-                        )
+            val cardShade = remember(showLive) {
+                Brush.verticalGradient(
+                    if (showLive) listOf(
+                        Color(0x47080C12), Color(0x380A0C10), Color(0x6B080A0E)
+                    ) else listOf(
+                        Color(0x26000000), Color(0x14000000), Color(0xB8000000)
                     )
                 )
-            )
+            }
+            Box(Modifier.fillMaxSize().background(cardShade))
             Column(
                 Modifier.fillMaxSize().padding(12.dp)
             ) {

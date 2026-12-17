@@ -695,6 +695,8 @@ private fun DockMiniBar(
         }
         var lastSpawn = 0L
         while (true) {
+            // 八期：开墙下层暂停画面（粒子冻结，关墙后旧粒子按龄清掉）
+            awaitPosterUnderVisible()
             withFrameMillis { fm ->
                 particleFrame = fm
                 particles.removeAll { fm - it.bornAt > it.durMs + 80 }
@@ -1028,7 +1030,8 @@ private fun DockRootContent(
         if (!st.playing) return@LaunchedEffect
         while (true) {
             delay(50)
-            tick++
+            // 八期：开墙时停推下层进度/歌词 tick（frac 按实时位置算，关墙自愈）
+            if (!NativePosterStore.opaque) tick++
         }
     }
     // 3.85.1：迷你歌词句自己算——脑的 lyricLine 是锁屏轮换通道（当前句↔下一句每 2.8s 轮换），
@@ -1057,6 +1060,8 @@ private fun DockRootContent(
         if (!st.playing) return@LaunchedEffect
         var last = 0L
         while (true) {
+            // 八期：开墙迷你封面停转，关墙重置基准接着转不跳角
+            if (awaitPosterUnderVisible()) last = 0L
             val now = withFrameMillis { it }
             if (last != 0L) {
                 spin = (spin + (now - last).toFloat() / spinPeriod * 360f) % 360f

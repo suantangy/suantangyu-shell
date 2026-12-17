@@ -894,6 +894,8 @@ fun DanmakuLayer(songKey: String, playing: Boolean, modifier: Modifier = Modifie
         if (!playing) return@LaunchedEffect
         var last = 0L
         while (true) {
+            // 八期：开墙弹幕时钟冻结，关墙接着飘
+            if (awaitPosterUnderVisible()) last = 0L
             withFrameMillis { ts ->
                 if (last == 0L) last = ts
                 val dt = ((ts - last) / 1000f).coerceIn(0f, 0.05f)

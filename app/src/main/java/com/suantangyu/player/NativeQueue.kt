@@ -313,6 +313,7 @@ object CoverCache {
     fun tileOf(url: String): Bitmap? = tileCache.get("$url|tile")
     fun cardOf(url: String): Bitmap? = tileCache.get("$url|card")
     fun posterBlurOf(url: String): Bitmap? = tileCache.get("$url|pblur")
+    fun posterAmbOf(url: String): Bitmap? = tileCache.get("$url|pamb")
 
     /** 六期：同一封面只下一次——同 key 并发请求（预取/瓷砖多份拷贝/
      *  焦点卡）合并到同一个 Deferred，先到者执行、后来者等结果。
@@ -445,6 +446,44 @@ object CoverCache {
         }
     }
 
+    /** 八期：海报墙氛围底预合成——饱和 1.2 + 压暗 0.4 烘进像素，
+     *  绘制时不再逐帧套 ColorMatrix；源图与焦点卡共用 pblur 小图 */
+    suspend fun loadPosterAmb(url: String): Bitmap? {
+        if (url.isEmpty() || !url.startsWith("http")) return null
+        val key = "$url|pamb"
+        tileCache.get(key)?.let { return it }
+        return merged(key) {
+            tileCache.get(key) ?: loadPosterBlurred(url)?.let { src ->
+                withContext(Dispatchers.IO) {
+                    try {
+                        val out = Bitmap.createBitmap(
+                            src.width, src.height, Bitmap.Config.ARGB_8888
+                        )
+                        val cm = android.graphics.ColorMatrix()
+                        cm.setSaturation(1.2f)
+                        cm.postConcat(
+                            android.graphics.ColorMatrix(
+                                floatArrayOf(
+                                    0.4f, 0f, 0f, 0f, 0f,
+                                    0f, 0.4f, 0f, 0f, 0f,
+                                    0f, 0f, 0.4f, 0f, 0f,
+                                    0f, 0f, 0f, 1f, 0f
+                                )
+                            )
+                        )
+                        val paint = android.graphics.Paint().apply {
+                            colorFilter = android.graphics.ColorMatrixColorFilter(cm)
+                        }
+                        android.graphics.Canvas(out).drawBitmap(src, 0f, 0f, paint)
+                        out
+                    } catch (_: Exception) {
+                        src
+                    }
+                }
+            }?.also { tileCache.put(key, it) }
+        }
+    }
+
     /** 焦点卡大图：800 档，解码封顶 800px，同走磁盘缓存 */
     suspend fun loadCard(url: String): Bitmap? {
         if (url.isEmpty() || !url.startsWith("http")) return null
@@ -515,9 +554,11 @@ fun CoverBitmap(
     tile: Boolean = false,
     card: Boolean = false,
     posterBlur: Boolean = false,
+    posterAmb: Boolean = false,
     enabled: Boolean = true
 ): Bitmap? {
     val key = when {
+        posterAmb -> "$url|pamb"
         posterBlur -> "$url|pblur"
         blurred -> "$url|blur"
         tiny -> "$url|tiny"
@@ -527,12 +568,13 @@ fun CoverBitmap(
         else -> url
     }
     var bmp by remember(key) {
-        mutableStateOf(when { tile -> CoverCache.tileOf(url); card -> CoverCache.cardOf(url); posterBlur -> CoverCache.posterBlurOf(url); else -> CoverCache.get(key) })
+        mutableStateOf(when { tile -> CoverCache.tileOf(url); card -> CoverCache.cardOf(url); posterAmb -> CoverCache.posterAmbOf(url); posterBlur -> CoverCache.posterBlurOf(url); else -> CoverCache.get(key) })
     }
     // enabled=false 时不触发下载（海报卡暂停/预览不用模糊图，六期懒加载）
     LaunchedEffect(key, enabled) {
         if (enabled && bmp == null && url.isNotEmpty()) {
             bmp = when {
+                posterAmb -> CoverCache.loadPosterAmb(url)
                 posterBlur -> CoverCache.loadPosterBlurred(url)
                 blurred -> CoverCache.loadBlurred(url)
                 tiny -> CoverCache.loadTiny(url)

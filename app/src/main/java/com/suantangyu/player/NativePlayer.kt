@@ -547,6 +547,8 @@ private fun CoverArt(style: String, bmp: Bitmap?, title: String, playing: Boolea
         if (!playing) return@LaunchedEffect
         var last = 0L
         while (true) {
+            // 八期：开墙下层暂停画面，角度冻结、关墙接着转（dt 钳制防跳）
+            if (awaitPosterUnderVisible()) last = 0L
             withFrameMillis { ts ->
                 if (last == 0L) last = ts
                 val rawDt = (ts - last) / 1000f; last = ts
@@ -960,6 +962,7 @@ private fun AnimatedSeekVisual(
     LaunchedEffect(playing, style) {
         var last = 0L
         while (true) {
+            if (awaitPosterUnderVisible()) last = 0L
             var settled = false
             withFrameMillis { ts ->
                 if (last == 0L) last = ts
@@ -1670,7 +1673,10 @@ fun NativePlayerRoot(
     val seekPosState = remember { mutableStateOf(0L) }
     LaunchedEffect(Unit) {
         while (true) {
-            if (!seekingState.value) dispPosState.value = st.livePosMs()
+            // 八期：开墙时不刷下层进度（关墙后 200ms 内自愈到实时位置）
+            if (!NativePosterStore.opaque && !seekingState.value) {
+                dispPosState.value = st.livePosMs()
+            }
             delay(200)
         }
     }
@@ -1686,6 +1692,7 @@ fun NativePlayerRoot(
     LaunchedEffect(st.ktvOn) {
         if (!st.ktvOn) return@LaunchedEffect
         while (true) {
+            awaitPosterUnderVisible()
             if (st.playing) {
                 withFrameMillis { ktvPosState.value = st.livePosMs() }
             } else {
@@ -1837,6 +1844,7 @@ fun NativePlayerRoot(
     LaunchedEffect(toolArranging, toolDraggingId) {
         if (!toolArranging || toolDraggingId != null) return@LaunchedEffect
         while (true) {
+            awaitPosterUnderVisible()
             withFrameMillis { toolJiggleMs = it }
         }
     }

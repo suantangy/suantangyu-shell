@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -81,6 +82,17 @@ fun ShellRoot(
         }
     }
     Box(Modifier.fillMaxSize()) {
+      // 八期：海报墙完全不透明期间下层整层不绘制（播放页/Dock/主页/
+      // 队列/弹窗全被不透明墙盖住，画了也看不见）；组合与状态保留，
+      // 关墙淡出开始（opaque=false）即恢复绘制，不闪。只停画面，
+      // 音乐/媒体会话/歌词引擎数据更新不受影响。Dock 玻璃采样随之
+      // 停——此前否决的是播放页打开时 Dock 可见会透明，此处 Dock
+      // 被墙完全盖住不可见，无可见影响
+      Box(
+        Modifier.fillMaxSize().drawWithContent {
+            if (!NativePosterStore.opaque) drawContent()
+        }
+      ) {
         // 被 Dock/操作卡/菜单采样的内容区：四页签页＋标题行＋详情（Dock 本身不在内）
         Box(Modifier.fillMaxSize().then(if (AqHazeEnabled) Modifier.hazeSource(hazeState) else Modifier)) {
             ShellSlot(shown = NativeHomeStore.slotShown) {
@@ -177,6 +189,15 @@ fun ShellRoot(
         )
         }
 
+
+        // 3.89.0：全 App 共用歌曲操作卡——盖层最末，压住 Dock 与标题行，同网页遮罩语义
+        NativeSongSheet()
+        // 3.93.0：设置页六弹窗原生层——盖层最末，自带全屏罩压住 Dock 与标题行，设置页不再让位
+        Box(Modifier.fillMaxSize().zIndex(5f)) {
+            NativeSetPopups(onAction = onSetPopupAction)
+        }
+      }
+
         // 海报墙：盖在播放页之上（网页 z-index 12000 同规），只淡墙不露主页
         Box(Modifier.fillMaxSize().zIndex(6f)) {
             NativePosterRoot(
@@ -186,12 +207,6 @@ fun ShellRoot(
             )
         }
 
-        // 3.89.0：全 App 共用歌曲操作卡——盖层最末，压住 Dock 与标题行，同网页遮罩语义
-        NativeSongSheet()
-        // 3.93.0：设置页六弹窗原生层——盖层最末，自带全屏罩压住 Dock 与标题行，设置页不再让位
-        Box(Modifier.fillMaxSize().zIndex(5f)) {
-            NativeSetPopups(onAction = onSetPopupAction)
-        }
     }
 }
 
