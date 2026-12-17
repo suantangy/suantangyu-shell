@@ -246,22 +246,8 @@ private fun pwBuildLayout(realCountIn: Int, vw: Float, vh: Float, curIdxIn: Int)
             }
         }
     }
-    // 3×3 重复铺贴
-    val all = ArrayList<PwTile>(swapped.size * 9)
-    var placeId = 0
-    var centerPlace = -1
-    var block = 0
-    for (dy in -1..1) for (dx in -1..1) {
-        val ox = (dx + 1) * baseW
-        val oy = (dy + 1) * baseH
-        for (src in swapped) {
-            val np = placeId++
-            if (dx == 0 && dy == 0 && src.place == centerLocal) centerPlace = np
-            all.add(src.copy(x = src.x + ox, y = src.y + oy, place = np, block = block))
-        }
-        block++
-    }
-    return PwLayout(all, baseW * 3, baseH * 3, cell, centerPlace, baseW, baseH)
+    // 二期：只留一个基础块，渲染时按 baseW/baseH 周期取模无限铺贴（myMusic 循环做法）
+    return PwLayout(swapped, baseW, baseH, cell, centerLocal, baseW, baseH)
 }
 
 @Composable
@@ -420,16 +406,20 @@ private fun PosterWallBody(
     var scale by remember(st.openSeq) { mutableFloatStateOf(1f) }
     var animJob by remember { mutableStateOf<Job?>(null) }
 
-    fun clampOff(x: Float, y: Float, s: Float): Pair<Float, Float> {
-        val minX = min(0f, vw - layout.width * s)
-        val minY = min(0f, vh - layout.height * s)
-        return x.coerceIn(minX, 0f) to y.coerceIn(minY, 0f)
+    // 无限滑动：offset 不钳制；静止时按整周期归一化防浮点漂移（画面不变）
+    fun normalizeOff() {
+        if (scale != 1f) return
+        offX -= kotlin.math.round(offX / layout.baseW) * layout.baseW
+        offY -= kotlin.math.round(offY / layout.baseH) * layout.baseH
     }
 
     fun centerOn(tile: PwTile, animate: Boolean) {
-        val tx = vw / 2 - (tile.x + tile.w / 2)
-        val ty = vh * 0.48f - (tile.y + tile.h / 2)
-        val (cx, cy) = clampOff(tx, ty, 1f)
+        normalizeOff()
+        // 循环坐标：选离当前镜头最近的那一份拷贝居中，动画走最短路
+        var cx = vw / 2 - (tile.x + tile.w / 2)
+        var cy = vh * 0.48f - (tile.y + tile.h / 2)
+        cx += kotlin.math.round((offX - cx) / layout.baseW) * layout.baseW
+        cy += kotlin.math.round((offY - cy) / layout.baseH) * layout.baseH
         animJob?.cancel()
         if (!animate) {
             offX = cx; offY = cy; scale = 1f
@@ -466,8 +456,10 @@ private fun PosterWallBody(
                 val t = layout.tiles
                     .filter { it.i == curIdx }
                     .minByOrNull {
-                        val dx = it.x + it.w / 2 + offX - vw / 2
-                        val dy = it.y + it.h / 2 + offY - vh / 2
+                        var dx = it.x + it.w / 2 + offX - vw / 2
+                        var dy = it.y + it.h / 2 + offY - vh / 2
+                        dx -= kotlin.math.round(dx / layout.baseW) * layout.baseW
+                        dy -= kotlin.math.round(dy / layout.baseH) * layout.baseH
                         dx * dx + dy * dy
                     }
                 if (t != null) {
@@ -487,8 +479,10 @@ private fun PosterWallBody(
                 val t = layout.tiles
                     .filter { it.i == curIdx }
                     .minByOrNull {
-                        val dx = it.x + it.w / 2 + offX - vw / 2
-                        val dy = it.y + it.h / 2 + offY - vh / 2
+                        var dx = it.x + it.w / 2 + offX - vw / 2
+                        var dy = it.y + it.h / 2 + offY - vh / 2
+                        dx -= kotlin.math.round(dx / layout.baseW) * layout.baseW
+                        dy -= kotlin.math.round(dy / layout.baseH) * layout.baseH
                         dx * dx + dy * dy
                     }
                 if (t != null) {
@@ -570,8 +564,6 @@ private fun PosterWallBody(
                                     totalPan += d
                                     offX += d.x / density.density
                                     offY += d.y / density.density
-                                    val (cx, cy) = clampOff(offX, offY, scale)
-                                    offX = cx; offY = cy
                                     if (totalPan.getDistance() > touchSlopPx) change.consume()
                                 }
                                 up = change
@@ -583,9 +575,8 @@ private fun PosterWallBody(
                                 val sx = offX; val sy = offY; val ss = scale
                                 val cxDp = lastCentroid.x / density.density
                                 val cyDp = lastCentroid.y / density.density
-                                val tx = cxDp - (cxDp - sx) / ss
-                                val ty = cyDp - (cyDp - sy) / ss
-                                val (clx, cly) = clampOff(tx, ty, 1f)
+                                val clx = cxDp - (cxDp - sx) / ss
+                                val cly = cyDp - (cyDp - sy) / ss
                                 animJob = scope.launch {
                                     val a = Animatable(0f)
                                     a.animateTo(1f, tween(180)) {
@@ -594,10 +585,16 @@ private fun PosterWallBody(
                                         scale = ss + (1f - ss) * value
                                     }
                                 }
+                            } else if (moved <= touchSlopPx && dt <= 500 && inCard && !inCardCtrl) {
+                                // 点焦点卡身收卡（照网页）；底控制带按钮/进度不误伤
+                                st.focusPlace = -1
+                                st.focusIdx = -1
                             } else if (moved <= touchSlopPx && dt <= 500 && !inCard) {
-                                // 点按：命中瓷砖（焦点卡控件在上层先吃事件）
-                                val px = (down.position.x / density.density - offX) / scale
-                                val py = (down.position.y / density.density - offY) / scale
+                                // 点按：命中瓷砖（循环坐标取模）
+                                val px = ((down.position.x / density.density - offX) / scale)
+                                    .mod(layout.baseW)
+                                val py = ((down.position.y / density.density - offY) / scale)
+                                    .mod(layout.baseH)
                                 val hit = layout.tiles
                                     .filter { px >= it.x && px <= it.x + it.w && py >= it.y && py <= it.y + it.h }
                                     .maxByOrNull { it.place }
@@ -626,11 +623,10 @@ private fun PosterWallBody(
                                             val decay = Math.pow(0.0018, dtSec.toDouble()).toFloat()
                                             vx *= decay; vy *= decay
                                             if (sqrt(vx * vx + vy * vy) < 24f) break
-                                            val (cx, cy) = clampOff(offX + vx * dtSec, offY + vy * dtSec, scale)
-                                            val hitEdge = (cx == offX && vx != 0f) || (cy == offY && vy != 0f)
-                                            offX = cx; offY = cy
-                                            if (hitEdge) break
+                                            offX += vx * dtSec
+                                            offY += vy * dtSec
                                         }
+                                        normalizeOff()
                                     }
                                 }
                             }
@@ -640,7 +636,7 @@ private fun PosterWallBody(
         ) {
             Box(
                 Modifier
-                    .size(layout.width.dp, layout.height.dp)
+                    .fillMaxSize()
                     .graphicsLayer {
                         transformOrigin = TransformOrigin(0f, 0f)
                         translationX = offX * density.density
@@ -649,13 +645,28 @@ private fun PosterWallBody(
                         scaleY = scale
                     }
             ) {
-                for (tile in layout.tiles) {
-                    if (tile.x + tile.w < visL || tile.x > visR ||
-                        tile.y + tile.h < visT || tile.y > visB
-                    ) continue
-                    if (tile.place == st.focusPlace) continue // 焦点卡单独画
-                    val item = items.getOrNull(tile.i) ?: continue
-                    PosterTile(item.cover, tile)
+                // 无限铺贴：只组合覆盖视口的周期块（裁剪保持）
+                val bx0 = kotlin.math.floor(visL / layout.baseW).toInt()
+                val bx1 = kotlin.math.floor(visR / layout.baseW).toInt()
+                val by0 = kotlin.math.floor(visT / layout.baseH).toInt()
+                val by1 = kotlin.math.floor(visB / layout.baseH).toInt()
+                for (by in by0..by1) for (bx in bx0..bx1) {
+                    val ox = bx * layout.baseW
+                    val oy = by * layout.baseH
+                    for (tile in layout.tiles) {
+                        val tx = tile.x + ox
+                        val ty = tile.y + oy
+                        if (tx + tile.w < visL || tx > visR ||
+                            ty + tile.h < visT || ty > visB
+                        ) continue
+                        // 焦点瓷砖只藏卡底下那一份，其它周期拷贝照常显示
+                        if (tile.place == st.focusPlace &&
+                            abs(tx + tile.w / 2 + offX - vw / 2) < 140f &&
+                            abs(ty + tile.h / 2 + offY - vh * 0.48f) < 140f
+                        ) continue
+                        val item = items.getOrNull(tile.i) ?: continue
+                        PosterTile(item.cover, tile, tx, ty)
+                    }
                 }
             }
             // 焦点态四角暗角（网页 is-focus::after）
@@ -704,8 +715,10 @@ private fun PosterWallBody(
                     val t = layout.tiles
                         .filter { it.i == curIdx }
                         .minByOrNull {
-                            val dx = it.x + it.w / 2 + offX - vw / 2
-                            val dy = it.y + it.h / 2 + offY - vh / 2
+                            var dx = it.x + it.w / 2 + offX - vw / 2
+                            var dy = it.y + it.h / 2 + offY - vh / 2
+                            dx -= kotlin.math.round(dx / layout.baseW) * layout.baseW
+                            dy -= kotlin.math.round(dy / layout.baseH) * layout.baseH
                             dx * dx + dy * dy
                         }
                     if (t != null) {
@@ -737,11 +750,11 @@ private suspend fun withFrameMillisSafe(): Long =
     androidx.compose.runtime.withFrameMillis { it }
 
 @Composable
-private fun PosterTile(cover: String, tile: PwTile) {
+private fun PosterTile(cover: String, tile: PwTile, x: Float = tile.x, y: Float = tile.y) {
     val bmp = CoverBitmap(cover)
     Box(
         Modifier
-            .offset { IntOffset(tile.x.dp.roundToPx(), tile.y.dp.roundToPx()) }
+            .offset { IntOffset(x.dp.roundToPx(), y.dp.roundToPx()) }
             .size(tile.w.dp, tile.h.dp)
             .clip(RoundedCornerShape(tile.rad.dp))
             .background(Color(0xFF1A1A1E))
@@ -932,7 +945,7 @@ private fun PosterFocusCard(
                             }
                         }
                     }
-                    if (showLive || (isLive && durMs > 0)) {
+                    if (showLive) { // 暂停/预览藏进度（照网页）
                         PosterSeek(
                             posMs = posMs, durMs = durMs, accent = accent,
                             modifier = Modifier.weight(1f),
