@@ -296,7 +296,10 @@ fun KtvWordsText(
             pop()
         }
     }.toAnnotatedString()
-    var layout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+    // 十五期修闪退：layout 必须按行记。旧版 remember 不带键，切行后
+    // 先拿上一行的排版算扫字范围，新行更长时 getPathForRange 越界崩
+    // （End(17) out of range [0..14)，海报卡跟唱切歌实测）
+    var layout by remember(line) { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
     Box(Modifier.fillMaxWidth()) {
         Text(
             baseAnn, style = style, modifier = Modifier.fillMaxWidth(),
@@ -304,10 +307,11 @@ fun KtvWordsText(
             onTextLayout = { layout = it }
         )
         val lr = layout
-        if (cur >= 0 && lr != null) {
-            var start = 0
-            for (i in 0 until cur) start += words[i].x.length
-            val end = start + words[cur].x.length
+        var start = 0
+        if (cur >= 0) for (i in 0 until cur) start += words[i].x.length
+        val end = if (cur >= 0) start + words[cur].x.length else 0
+        // 保险：范围超出排版文本长度就不画覆层（截断/切行竞态都不崩）
+        if (cur >= 0 && lr != null && end <= lr.layoutInput.text.length && start < end) {
             val path = lr.getPathForRange(start, end)
             val firstBox = lr.getBoundingBox(start)
             val lastBox = lr.getBoundingBox(end - 1)
