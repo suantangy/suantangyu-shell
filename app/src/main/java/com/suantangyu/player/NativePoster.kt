@@ -1088,7 +1088,7 @@ private fun PosterTile(cover: String, entry: PwPlace) {
 }
 
 /** 九期进度 tick holder：卡只写不读，歌词/进度叶子读——
- *  400ms tick 只重组叶子，不重组整卡。 */
+ *  tick 只重组叶子，不重组整卡。十三期 400→200ms 对齐播放页。 */
 private class PwPosHolder {
     var posMs by mutableLongStateOf(0L)
 }
@@ -1125,7 +1125,7 @@ private fun PosterFocusCard(
     LaunchedEffect(isLive) {
         while (true) {
             posHolder.posMs = NativePlayerStore.livePosMs()
-            delay(400)
+            delay(200)
         }
     }
 
@@ -1198,20 +1198,8 @@ private fun PosterFocusCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (isLive) {
-                            // EQ 三柱（静态高低，网页 pwEq 动画简化）
-                            Row(
-                                verticalAlignment = Alignment.Bottom,
-                                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(1.5.dp)
-                            ) {
-                                listOf(4f, 9f, 6f).forEach { h ->
-                                    Box(
-                                        Modifier.width(2.dp)
-                                            .height((if (playing) h else 3f).dp)
-                                            .clip(RoundedCornerShape(1.dp))
-                                            .background(Color.White.copy(alpha = 0.85f))
-                                    )
-                                }
-                            }
+                            // 十三期：EQ 三柱跳动（播放跳、暂停停住压低）
+                            PosterEqBars(playing)
                             Spacer(Modifier.width(5.dp))
                         }
                         Text(
@@ -1313,11 +1301,56 @@ private fun PosterFocusCard(
     }
 }
 
+/** 十三期徽标 EQ 三柱：播放时逐帧跳动（三柱不同频率/相位，节奏不整齐），
+ *  暂停停住压到 3dp。逐帧 state 收在本叶子内，只重组三根柱子。
+ *  不冻结滑墙（cheng 否了冻结：轻滑看得出）。 */
+@Composable
+private fun PosterEqBars(playing: Boolean) {
+    var tSec by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(playing) {
+        if (!playing) return@LaunchedEffect
+        var last = 0L
+        while (true) {
+            val ts = withFrameMillisSafe()
+            if (last == 0L) last = ts
+            var dt = (ts - last) / 1000f
+            last = ts
+            if (dt < 0f) dt = 0f
+            if (dt > 0.05f) dt = 0.05f
+            tSec += dt
+        }
+    }
+    Row(
+        Modifier.height(10.dp),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(1.5.dp)
+    ) {
+        // 频率/相位错开；双正弦叠加避免机械感，高度约 3~10dp
+        val freqs = floatArrayOf(2.6f, 3.7f, 3.1f)
+        val phases = floatArrayOf(0f, 1.9f, 3.8f)
+        for (i in 0..2) {
+            val h = if (!playing) 3f else {
+                val s = kotlin.math.sin(tSec * freqs[i] * 6.2832f + phases[i]) * 0.65f +
+                    kotlin.math.sin(tSec * freqs[i] * 2.33f * 6.2832f + phases[i] * 1.7f) * 0.35f
+                6.5f + s * 3.5f
+            }
+            Box(
+                Modifier.width(2.dp)
+                    .height(h.coerceIn(2.5f, 10f).dp)
+                    .clip(RoundedCornerShape(1.dp))
+                    .background(Color.White.copy(alpha = 0.85f))
+            )
+        }
+    }
+}
+
 @Composable
 private fun PosterLyrics3(posHolder: PwPosHolder, accent: Color) {
     val posMs = posHolder.posMs
     val lines = NativePlayerStore.lyrics
     if (lines.isEmpty()) return
+    // 十三期跟唱联动：读同一个 ktvOn 开关（切换只重组三行歌词）
+    val ktvOn = NativePlayerStore.ktvOn
     var cur = -1
     for (i in lines.indices) {
         if (lines[i].t <= posMs) cur = i else break
@@ -1325,21 +1358,58 @@ private fun PosterLyrics3(posHolder: PwPosHolder, accent: Color) {
     Column {
         for (d in -1..1) {
             val i = cur + d
-            val text = if (i in lines.indices) lines[i].x else ""
-            Text(
-                text.ifEmpty { " " },
-                color = when (d) {
-                    0 -> accent
-                    -1 -> Color.White.copy(alpha = 0.28f)
-                    else -> Color.White.copy(alpha = 0.5f)
-                },
-                fontSize = if (d == 0) 16.sp else 13.sp,
-                fontWeight = if (d == 0) FontWeight.Bold else FontWeight.Medium,
-                lineHeight = if (d == 0) 22.sp else 18.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(vertical = 2.dp)
-            )
+            if (d == 0 && ktvOn && i in lines.indices) {
+                Box(Modifier.padding(vertical = 2.dp)) {
+                    PosterKtvLine(
+                        line = lines[i],
+                        nextT = lines.getOrNull(i + 1)?.t ?: NativePlayerStore.durMs,
+                        accent = accent
+                    )
+                }
+            } else {
+                val text = if (i in lines.indices) lines[i].x else ""
+                Text(
+                    text.ifEmpty { " " },
+                    color = when (d) {
+                        0 -> accent
+                        -1 -> Color.White.copy(alpha = 0.28f)
+                        else -> Color.White.copy(alpha = 0.5f)
+                    },
+                    fontSize = if (d == 0) 16.sp else 13.sp,
+                    fontWeight = if (d == 0) FontWeight.Bold else FontWeight.Medium,
+                    lineHeight = if (d == 0) 22.sp else 18.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(vertical = 2.dp)
+                )
+            }
         }
+    }
+}
+
+/** 十三期卡里跟唱当前行：自起逐帧位置驱动（不带 awaitPosterUnderVisible
+ *  下层门控——卡在墙上，带了会被自己的墙冻住），逐帧 state 只喂本行。
+ *  只在 showLive（live 播放）时组合，暂停/预览整块歌词本就不显示。
+ *  不冻结滑墙（cheng 否了冻结）。 */
+@Composable
+private fun PosterKtvLine(line: PlayerLine, nextT: Long, accent: Color) {
+    var ktvPos by remember { mutableLongStateOf(NativePlayerStore.livePosMs()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            withFrameMillisSafe()
+            ktvPos = NativePlayerStore.livePosMs()
+        }
+    }
+    val dim = Color.White.copy(alpha = 0.30f)
+    if (line.w.isNotEmpty()) {
+        KtvWordsText(
+            line, ktvPos, 16f, accent, dim,
+            alignLeft = true, maxLines = 1
+        )
+    } else {
+        KtvSweepText(
+            line, nextT, ktvPos, 16f, accent, dim,
+            alignLeft = true, maxLines = 1
+        )
     }
 }
 
@@ -1350,11 +1420,14 @@ private fun PosterSeek(
 ) {
     val posMs = posHolder.posMs
     val durMs = NativePlayerStore.durMs
+    // 十三期进度条联动设置 aq_np_seek 四套：读同一个 seekStyle state，
+    // 切换只重组本叶子。compact 高度 heart 28 / 其余 24dp
+    val style = NativePlayerStore.seekStyle
     var dragFrac by remember { mutableStateOf<Float?>(null) }
     val frac = dragFrac ?: if (durMs > 0) (posMs.toFloat() / durMs).coerceIn(0f, 1f) else 0f
     Column(modifier) {
         Box(
-            Modifier.fillMaxWidth().height(20.dp)
+            Modifier.fillMaxWidth().height(if (style == "heart") 28.dp else 24.dp)
                 .pointerInput(durMs) {
                     awaitPointerEventScope {
                         while (true) {
@@ -1370,37 +1443,22 @@ private fun PosterSeek(
                         }
                     }
                 },
-            contentAlignment = Alignment.CenterStart
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                Modifier.fillMaxWidth().height(3.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(Color.White.copy(alpha = 0.22f))
+            // 复用播放页视觉；卡深底白字 darkUi=false、颜色 npAccent 跟播放页一致；
+            // 显示时必然在播（showLive 才组合）playing=true；
+            // gateUnderWall=false 绕下层停画门控，不冻结滑墙（cheng 否了冻结）
+            AnimatedSeekVisual(
+                style, frac, playing = true,
+                darkUi = false, npAccent = NativePlayerStore.npAccent, fg = Color.White,
+                gateUnderWall = false, compact = true
             )
-            Box(
-                Modifier.fillMaxWidth(frac).height(3.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(accent)
-            )
-            SeekDot(frac, accent)
         }
         Row(Modifier.fillMaxWidth()) {
             Text(fmtMs((frac * durMs).toLong()), color = Color.White.copy(alpha = 0.55f), fontSize = 9.5.sp)
             Spacer(Modifier.weight(1f))
             Text(fmtMs(durMs), color = Color.White.copy(alpha = 0.55f), fontSize = 9.5.sp)
         }
-    }
-}
-
-
-@Composable
-private fun SeekDot(frac: Float, accent: Color) {
-    BoxWithConstraints(Modifier.fillMaxWidth().height(20.dp)) {
-        val x = (maxWidth.value * frac - 5f).coerceAtLeast(0f)
-        Box(
-            Modifier.offset(x = x.dp).align(Alignment.CenterStart)
-                .size(10.dp).clip(CircleShape).background(accent)
-        )
     }
 }
 

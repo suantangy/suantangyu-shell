@@ -257,10 +257,11 @@ private fun SvgIconStroke(pathData: String, size: Dp, color: Color, strokeDp: Dp
 // 0.002~0.998 当前字（亮色横扫：同文覆层只亮当前字、按字形路径∩
 // 进度竖线裁切，等效网页 --w-prog 渐变）；其余暗色（网页 --ly-dim：
 // 亮字页 base×0.34、暗字页 base×0.30）
+// 十三期：去 private 供海报卡复用；maxLines 供卡里单行截断（播放页默认不限）
 @Composable
-private fun KtvWordsText(
+fun KtvWordsText(
     line: PlayerLine, posMs: Long, sizeSp: Float, lyOn: Color, dim: Color,
-    alignLeft: Boolean = false
+    alignLeft: Boolean = false, maxLines: Int = Int.MAX_VALUE
 ) {
     val words = line.w
     val progs = FloatArray(words.size)
@@ -299,6 +300,7 @@ private fun KtvWordsText(
     Box(Modifier.fillMaxWidth()) {
         Text(
             baseAnn, style = style, modifier = Modifier.fillMaxWidth(),
+            maxLines = maxLines, overflow = TextOverflow.Ellipsis,
             onTextLayout = { layout = it }
         )
         val lr = layout
@@ -323,6 +325,7 @@ private fun KtvWordsText(
             }.toAnnotatedString()
             Text(
                 overAnn, style = style,
+                maxLines = maxLines, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth().drawWithContent {
                     val cds = this
                     clipPath(path) {
@@ -337,9 +340,10 @@ private fun KtvWordsText(
 // 3.95.0 跟唱整句渐变兜底（无逐字帧时，照网页 .ly.on 的 --ly-prog
 // 渐变：亮色 0→prog-6%、prog 处混色 60/40、prog+10% 转暗）
 @Composable
-private fun KtvSweepText(
+fun KtvSweepText(
     line: PlayerLine, nextT: Long, posMs: Long, sizeSp: Float,
-    lyOn: Color, dim: Color, alignLeft: Boolean = false
+    lyOn: Color, dim: Color, alignLeft: Boolean = false,
+    maxLines: Int = Int.MAX_VALUE
 ) {
     val span = (nextT - line.t).coerceAtLeast(1L)
     val prog = ((posMs - line.t).toFloat() / span.toFloat()).coerceIn(0f, 1f)
@@ -365,6 +369,7 @@ private fun KtvSweepText(
             textAlign = if (alignLeft) TextAlign.Start else TextAlign.Center
         ),
         modifier = Modifier.fillMaxWidth(),
+        maxLines = maxLines, overflow = TextOverflow.Ellipsis,
         onTextLayout = { wPx = it.size.width.toFloat() }
     )
 }
@@ -950,10 +955,13 @@ private fun ElapsedTimeText(posState: State<Long>, color: Color) {
 // 波形逐帧动画收进自己体内:orbitAmp/orbitPhase/heartTime 只 SeekVisual 用,
 // 放播放页根作用域时每帧带着整页(含工具栏)重组,工具栏滑动就掉帧(-610)。
 // 暂停立刻收波幅(-604 规矩不变:target==0 直接归零)。
+// 十三期：去 private 供海报卡复用。gateUnderWall=false 时不挂下层停画门控
+// （卡在墙上、不是墙下层，原样复用会被自己的墙冻住）；compact=卡里压扁高度档
 @Composable
-private fun AnimatedSeekVisual(
+fun AnimatedSeekVisual(
     style: String, frac: Float, playing: Boolean,
-    darkUi: Boolean, npAccent: Color, fg: Color
+    darkUi: Boolean, npAccent: Color, fg: Color,
+    gateUnderWall: Boolean = true, compact: Boolean = false
 ) {
     var orbitPhase by remember { mutableStateOf(0f) }
     var orbitAmp by remember { mutableStateOf(0f) }
@@ -962,7 +970,7 @@ private fun AnimatedSeekVisual(
     LaunchedEffect(playing, style) {
         var last = 0L
         while (true) {
-            if (awaitPosterUnderVisible()) last = 0L
+            if (gateUnderWall && awaitPosterUnderVisible()) last = 0L
             var settled = false
             withFrameMillis { ts ->
                 if (last == 0L) last = ts
@@ -988,13 +996,13 @@ private fun AnimatedSeekVisual(
             if (settled) break
         }
     }
-    SeekVisual(style, frac, orbitPhase, orbitAmp, heartTime, darkUi, npAccent, fg)
+    SeekVisual(style, frac, orbitPhase, orbitAmp, heartTime, darkUi, npAccent, fg, compact)
 }
 
 @Composable
 private fun SeekVisual(
     style: String, frac: Float, phase: Float, amp: Float, heartTime: Float = 0f,
-    darkUi: Boolean, npAccent: Color, fg: Color
+    darkUi: Boolean, npAccent: Color, fg: Color, compact: Boolean = false
 ) {
     when (style) {
         "heart" -> {
@@ -1002,7 +1010,7 @@ private fun SeekVisual(
             BoxWithConstraints(Modifier.fillMaxWidth()) {
             val marginScale = ((maxWidth - 114.dp) / 233.dp).coerceAtLeast(0f)
             Row(
-                Modifier.fillMaxWidth().height(36.dp),
+                Modifier.fillMaxWidth().height(if (compact) 28.dp else 36.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 WAVE_BARS.forEachIndexed { i, bar ->
@@ -1041,7 +1049,7 @@ private fun SeekVisual(
         }
         "bar" -> {
             Box(
-                Modifier.fillMaxWidth().height(28.dp),
+                Modifier.fillMaxWidth().height(if (compact) 24.dp else 28.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
                 Box(
@@ -1062,7 +1070,7 @@ private fun SeekVisual(
         }
         "wave" -> {
             // 波浪:material3 1.5 官方组件(同 myMusic),播放起浪暂停拉平
-            Box(Modifier.fillMaxWidth().height(32.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().height(if (compact) 24.dp else 32.dp), contentAlignment = Alignment.Center) {
                 LinearWavyProgressIndicator(
                     progress = { frac },
                     modifier = Modifier.fillMaxWidth(),
@@ -1075,7 +1083,7 @@ private fun SeekVisual(
         else -> {
             // orbit 星轨(网页默认):暂停直线、播放起浪——18 周期正弦、
             // 波幅最大 2.4/48、相位 2π/4.5s 右→左推进,已播段与圆钮用主题深色
-            Canvas(Modifier.fillMaxWidth().height(36.dp)) {
+            Canvas(Modifier.fillMaxWidth().height(if (compact) 24.dp else 36.dp)) {
                 val w = size.width
                 val mid = size.height / 2f
                 val ampPx = amp / 48f * size.height
