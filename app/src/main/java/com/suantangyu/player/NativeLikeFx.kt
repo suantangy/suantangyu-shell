@@ -15,6 +15,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
@@ -66,7 +67,9 @@ private fun seg(t: Float, a: Float, b: Float): Float =
 fun NativeLikeFxLayer() {
     val st = NativeLikeFxStore
     if (st.kind.isEmpty()) return
-    var now by mutableLongStateOf(System.currentTimeMillis())
+    // 必须 remember：不记的话每次重组 now 都重置成当前时刻，
+    // t 恒约 0，动效冻在第一帧（透明）根本看不见（-696 实锤）
+    var now by remember(st.gen) { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(st.gen) {
         val dur = when (st.kind) {
             "blobs" -> 1800L

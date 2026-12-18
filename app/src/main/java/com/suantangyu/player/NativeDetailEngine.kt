@@ -207,6 +207,9 @@ object NativeDetailEngine {
         dSource = source
         dId = id
         seq += 1
+        // 换一批标记随新开详情清掉：旧任务还没跑完时按钮也不能死
+        // （-695 只在旧任务收工时清，中间那几秒还是点不动）
+        chSwapping = false
         openTs = System.currentTimeMillis()
         open = true
         // 3.108.7：Dock 的 detail 标记在打开瞬间同步置真，不再等
