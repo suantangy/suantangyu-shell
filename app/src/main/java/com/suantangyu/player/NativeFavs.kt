@@ -62,6 +62,7 @@ object NativeFavs {
             runJs("window.__aqSyncFav&&window.__aqSyncFav(" + JSONObject.quote(out.toString()) + ")")
             toast("已取消喜欢")
             refreshSurfaces()
+            NativeLikeFxStore.kind = ""
             return false
         }
         // unshift：新收藏排最前

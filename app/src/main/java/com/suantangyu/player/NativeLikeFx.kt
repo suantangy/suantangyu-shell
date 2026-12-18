@@ -22,6 +22,8 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -52,11 +54,23 @@ object NativeLikeFxStore {
     val anchors = HashMap<Int, Offset>()
     private var nextId = 1
     fun newAnchorId(): Int = nextId++
+    // 按下时由红心自己报身份，锚点认准这颗，不再靠距离猜
+    // （隐藏页红心位置重叠，猜会猜错行，高度飘）
+    var pendingId = -1
+    var pendingAt = 0L
 
     fun play() {
         val fx = NativeStorage.get("aq_like_fx") ?: "fish"
         if (fx == "off") return
         kind = if (fx in setOf("fish", "duck", "blobs", "frog2")) fx else "fish"
+        val exact = if (System.currentTimeMillis() - pendingAt < 2000) anchors[pendingId] else null
+        if (exact != null) {
+            anchorX = exact.x
+            anchorY = exact.y
+            startMs = System.currentTimeMillis()
+            gen++
+            return
+        }
         // 离按下点最近的红心中心当锚点；找不到才退回按下点
         var best: Offset? = null
         var bestD = Float.MAX_VALUE
@@ -671,7 +685,17 @@ fun Modifier.likeFxAnchor(): Modifier {
     DisposableEffect(id) {
         onDispose { NativeLikeFxStore.anchors.remove(id) }
     }
-    return this.onGloballyPositioned { c ->
+    return this.pointerInput(id) {
+        awaitPointerEventScope {
+            while (true) {
+                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                if (ev.changes.any { it.pressed }) {
+                    NativeLikeFxStore.pendingId = id
+                    NativeLikeFxStore.pendingAt = System.currentTimeMillis()
+                }
+            }
+        }
+    }.onGloballyPositioned { c ->
         val pos = c.positionInWindow()
         NativeLikeFxStore.anchors[id] = Offset(
             pos.x + c.size.width / 2f,
