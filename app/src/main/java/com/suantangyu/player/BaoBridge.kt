@@ -1413,6 +1413,8 @@ class BaoBridge(private val activity: MainActivity) {
         o.put("singer", artist)
         o.put("album", album)
         o.put("source", "local")
+        // 十五期：封面标记（不塞 data URI 进队列，显示时按标记抠图）
+        o.put("cover", "localcover:local:$docId")
         o.put("luri", uri.toString())
         o.put("interval", (durMs / 1000).toInt())
         return o

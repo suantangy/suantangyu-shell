@@ -1562,6 +1562,7 @@ object AqData {
             val v = s.optString(k, "")
             if (v.isNotEmpty()) { raw = v; break }
         }
+        if (raw.startsWith("localcover:") || raw.startsWith("data:")) return raw
         if (raw.isNotEmpty()) {
             var fixed = fixCover(raw)
             if (!fixed.startsWith("http://") && !fixed.startsWith("https://") &&

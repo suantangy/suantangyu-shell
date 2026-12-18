@@ -42,10 +42,14 @@ object NativeDetailEngine {
     private var listEmpty = false
     private var dTip = ""
     private var boardObj: JSONObject = JSONObject()  // 打开时的原始对象（like 回交用）
+    // 十五期频道换一批：下一批起始页（两词一起翻）与防连点
+    private var chNextPage = 4
+    private var chSwapping = false
 
     private class Cached(
         val songs: List<JSONObject>, val info: JSONObject, val cover: String,
-        val title: String, val sub: String, val desc: String
+        val title: String, val sub: String, val desc: String,
+        val chNextPage: Int = 4
     )
 
     private val cache = HashMap<String, Cached>()
@@ -120,6 +124,7 @@ object NativeDetailEngine {
         root.put("cover", heroSrc)
         root.put("wallCover", wallUrl.ifEmpty { dCover.ifEmpty { heroSrc } })
         root.put("liked", if (open) curLiked() else false)
+        root.put("kind", dKind)
         root.put("loaded", dSongs.isNotEmpty() || listEmpty)
         root.put("tip", dTip)
         root.put("songs", arr)
@@ -177,6 +182,7 @@ object NativeDetailEngine {
     private fun cacheKey(kind: String, source: String, id: String): String = "$kind:$source:$id"
 
     private fun applyCached(hit: Cached): Boolean {
+        chNextPage = hit.chNextPage
         dSongs = hit.songs
         dInfo = hit.info
         if (usable(hit.cover)) applyCover(hit.cover, force = true)
@@ -424,27 +430,38 @@ object NativeDetailEngine {
         val kw = ch.optString("kw", "").ifEmpty { titleText }
         val src = AqData.plat()
         openShell(titleText, "", "频道 · 加载中…", "", "channel", src, "", ch)
-        val mySeq = seq
         val hit = cache[cacheKey("channel", src, kw)]
         if (hit != null && hit.songs.isNotEmpty()) {
             applyCached(hit)
             return
         }
+        chNextPage = 4
+        loadChannelBatch(kw, titleText, src, 1, emptySet())
+    }
+
+    /** 十五期频道一批：关键词与频道名两词一起搜 startPage 起 3 页，
+     *  去重封顶 80；不足 20 首补池（排除上一批，防换一批捞回旧歌）。
+     *  搜空且不是第一批时绕回第 1 页再搜，不给空列表。 */
+    private fun loadChannelBatch(
+        kw: String, titleText: String, src: String,
+        startPage: Int, excludeKeys: Set<String>
+    ) {
+        val mySeq = seq
         io.execute {
             try {
                 val kwList = listOf(kw, titleText).filter { it.isNotBlank() }.distinct()
                 val songs = ArrayList<JSONObject>()
-                val seenMid = HashSet<String>()
+                val seenMid = HashSet<String>(excludeKeys)
                 fun pushUnique(arr: List<JSONObject>) {
-                    for (s in arr) {
-                        val k = AqData.keyOf(s)
+                    for (sg in arr) {
+                        val k = AqData.keyOf(sg)
                         if (k.isEmpty() || !seenMid.add(k)) continue
-                        songs.add(s)
+                        songs.add(sg)
                     }
                 }
                 val futs = ArrayList<java.util.concurrent.Future<List<JSONObject>>>()
                 for (k in kwList) {
-                    for (pg in 1..3) {
+                    for (pg in startPage until startPage + 3) {
                         futs.add(io.submit<List<JSONObject>> {
                             if (src != "qq") AqData.searchSongs(k, pg) else AqData.searchQQ(k, pg)
                         })
@@ -454,9 +471,22 @@ object NativeDetailEngine {
                     try { pushUnique(f.get(10, java.util.concurrent.TimeUnit.SECONDS)) } catch (_: Exception) { }
                 }
                 if (songs.size < 20) {
-                    try { pushUnique(AqData.fetchPool(kwList, 80, seenMid, 2)) } catch (_: Exception) { }
+                    try {
+                        val poolExclude = HashSet<String>()
+                        for (sg in songs) poolExclude.add(sg.optString("songmid", ""))
+                        // fetchPool 按裸 songmid 排除，keyOf 是 mid|name，两样都给
+                        poolExclude.addAll(excludeKeys)
+                        poolExclude.addAll(excludeKeys.map { it.substringBefore("|") })
+                        pushUnique(AqData.fetchPool(kwList, 80, poolExclude, 2))
+                    } catch (_: Exception) { }
                 }
                 if (mySeq != seq) return@execute
+                if (songs.isEmpty() && startPage > 1) {
+                    // 后面页搜空：绕回第一批
+                    chNextPage = 4
+                    loadChannelBatch(kw, titleText, src, 1, emptySet())
+                    return@execute
+                }
                 val trimmed = if (songs.size > 80) ArrayList(songs.subList(0, 80)) else songs
                 dSongs = trimmed
                 if (trimmed.isNotEmpty()) {
@@ -472,17 +502,37 @@ object NativeDetailEngine {
                 listEmpty = trimmed.isEmpty()
                 dTip = if (trimmed.isNotEmpty()) "已加载全部 " + trimmed.size + " 首" else "暂无歌曲"
                 cache[cacheKey("channel", src, kw)] = Cached(
-                    trimmed, JSONObject(), dCover, titleText, dSub, ""
+                    trimmed, JSONObject(), dCover, titleText, dSub, "",
+                    chNextPage = chNextPage
                 )
+                chSwapping = false
                 push()
             } catch (_: Exception) {
+                chSwapping = false
                 if (mySeq == seq) {
                     dTip = "加载失败"
-                    listEmpty = true
+                    listEmpty = dSongs.isEmpty()
                     push()
                 }
             }
         }
+    }
+
+    /** 十五期频道换一批（cheng 定）：两词一起往后翻 3 页真换新歌，
+     *  上一批整批排除；翻过第 12 页绕回第一批 */
+    private fun swapChannel() {
+        if (dKind != "channel" || chSwapping) return
+        val titleText = dTitle.ifEmpty { "频道" }
+        val kw = boardObj.optString("kw", "").ifEmpty { titleText }
+        val src = dSource.ifEmpty { AqData.plat() }
+        val prevKeys = dSongs.map { AqData.keyOf(it) }.filter { it.isNotEmpty() }.toSet()
+        var start = chNextPage
+        if (start > 12) start = 1
+        chNextPage = if (start == 1) 4 else start + 3
+        chSwapping = true
+        dSub = "频道 · 换一批中…"
+        push()
+        loadChannelBatch(kw, titleText, src, start, if (start == 1) emptySet() else prevKeys)
     }
 
     private fun playQueue(songs: List<JSONObject>, startIdx: Int) {
@@ -548,6 +598,11 @@ object NativeDetailEngine {
                 if (!open) return false
                 if (dSongs.isEmpty()) return true
                 playQueue(dSongs, 0)
+                return true
+            }
+            "swap" -> {
+                if (!open) return false
+                swapChannel()
                 return true
             }
             "shuffle" -> {

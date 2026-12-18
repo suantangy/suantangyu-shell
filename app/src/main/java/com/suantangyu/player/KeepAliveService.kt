@@ -2895,7 +2895,7 @@ class KeepAliveService : Service() {
                     "albumpic", "hts_albumpic", "img", "image", "albumImg"
                 )) {
                     val v = pd.optString(f, "")
-                    if (v.startsWith("http")) { pcov = v; break }
+                    if (v.startsWith("http") || v.startsWith("localcover:")) { pcov = v; break }
                 }
                 return JSONObject()
                     .put("title", pd.optString("name"))
@@ -2971,7 +2971,7 @@ class KeepAliveService : Service() {
             var cover = ""
             for (f in coverFields) {
                 val v = o.optString(f, "")
-                if (v.startsWith("http")) { cover = v; break }
+                if (v.startsWith("http") || v.startsWith("localcover:")) { cover = v; break }
             }
             arr.put(
                 JSONObject()
@@ -4452,7 +4452,7 @@ class KeepAliveService : Service() {
                         "albumpic", "hts_albumpic", "img", "image", "albumImg"
                     )) {
                         val v = sj.optString(f, "")
-                        if (v.startsWith("http")) {
+                        if (v.startsWith("http") || v.startsWith("localcover:")) {
                             cov = v
                             break
                         }
@@ -4551,6 +4551,26 @@ class KeepAliveService : Service() {
     /** 后台线程拉封面，到手后刷新会话和通知 */
     private fun downloadCover(url: String) {
         try {
+            if (url.startsWith("localcover:") || url.startsWith("data:")) {
+                val dataUri = if (url.startsWith("localcover:")) {
+                    BaoBridge.instance?.computeLocalCoverDataUri(
+                        url.removePrefix("localcover:")
+                    ) ?: ""
+                } else url
+                val comma = dataUri.indexOf(',')
+                if (comma >= 0) {
+                    val bytes = android.util.Base64.decode(
+                        dataUri.substring(comma + 1), android.util.Base64.DEFAULT
+                    )
+                    val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    if (url == coverUrl && bmp != null) {
+                        coverBitmap = bmp
+                        updateSessionMetadata()
+                        updateNotification()
+                    }
+                }
+                return
+            }
             val conn = URL(url).openConnection() as HttpURLConnection
             conn.connectTimeout = 8000
             conn.readTimeout = 8000

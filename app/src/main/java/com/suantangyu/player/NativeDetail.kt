@@ -107,6 +107,7 @@ object NativeDetailStore {
     // 颜色）；cover 只报大图（真封面，未到时为空、大图留空不塞瓷砖）
     var wallCover by mutableStateOf("")
     var liked by mutableStateOf(false)
+    var kind by mutableStateOf("")
     var loaded by mutableStateOf(false)
     var tip by mutableStateOf("")
     var songs by mutableStateOf<List<DetailSong>>(emptyList())
@@ -163,6 +164,7 @@ object NativeDetailStore {
             cover = o.optString("cover", "")
             wallCover = o.optString("wallCover", "")
             liked = o.optBoolean("liked", false)
+            kind = o.optString("kind", "")
             loaded = o.optBoolean("loaded", false)
             tip = o.optString("tip", "")
             val arr = o.optJSONArray("songs")
@@ -813,15 +815,22 @@ private fun DetailHero(
                             alpha = if (likePressed) 0.9f else 1f
                         }
                         .clickable(interactionSource = likeSrc, indication = null) {
-                            onAction("like", "")
+                            // 十五期：频道是现搜不是歌单，收藏无意义，
+                            // 心形位改「换一批」（cheng 定 A 双箭头）
+                            if (st.kind == "channel") onAction("swap", "")
+                            else onAction("like", "")
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    DetailHeart(
-                        22.dp,
-                        if (st.liked) Color(0xFFFA2D48) else Color.White,
-                        filled = st.liked, strokeW = 2f
-                    )
+                    if (st.kind == "channel") {
+                        DetailSwapIcon(22.dp, Color.White)
+                    } else {
+                        DetailHeart(
+                            22.dp,
+                            if (st.liked) Color(0xFFFA2D48) else Color.White,
+                            filled = st.liked, strokeW = 2f
+                        )
+                    }
                 }
                 // 播放全部：高 46、min 宽 260、主题色、彩色投影
                 val playSrc = remember { MutableInteractionSource() }
@@ -879,6 +888,50 @@ private fun DetailHero(
                 }
             }
         }
+    }
+}
+
+/** 十五期频道「换一批」图标（cheng 选 A 双箭头循环）：两段弧对着转，
+ *  白色线条与随机播放图标同粗细 */
+@Composable
+private fun DetailSwapIcon(sizeDp: androidx.compose.ui.unit.Dp, color: Color) {
+    Canvas(Modifier.size(sizeDp)) {
+        val r = this.size.minDimension * 0.40f
+        val c = center
+        val sw = 2.dp.toPx()
+        fun arcArrow(startDeg: Float, sweepDeg: Float) {
+            drawArc(
+                color = color,
+                startAngle = startDeg,
+                sweepAngle = sweepDeg,
+                useCenter = false,
+                topLeft = Offset(c.x - r, c.y - r),
+                size = androidx.compose.ui.geometry.Size(r * 2, r * 2),
+                style = Stroke(
+                    width = sw,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round
+                )
+            )
+            val endRad = Math.toRadians((startDeg + sweepDeg).toDouble())
+            val ex = c.x + r * kotlin.math.cos(endRad).toFloat()
+            val ey = c.y + r * kotlin.math.sin(endRad).toFloat()
+            val tx = -kotlin.math.sin(endRad).toFloat()
+            val ty = kotlin.math.cos(endRad).toFloat()
+            val nx = kotlin.math.cos(endRad).toFloat()
+            val ny = kotlin.math.sin(endRad).toFloat()
+            val head = r * 0.42f
+            val tip = Offset(ex + tx * head, ey + ty * head)
+            val b1 = Offset(ex - tx * head * 0.25f + nx * head * 0.72f,
+                ey - ty * head * 0.25f + ny * head * 0.72f)
+            val b2 = Offset(ex - tx * head * 0.25f - nx * head * 0.72f,
+                ey - ty * head * 0.25f - ny * head * 0.72f)
+            val path = Path().apply {
+                moveTo(tip.x, tip.y); lineTo(b1.x, b1.y); lineTo(b2.x, b2.y); close()
+            }
+            drawPath(path, color)
+        }
+        arcArrow(-150f, 170f)
+        arcArrow(30f, 170f)
     }
 }
 
