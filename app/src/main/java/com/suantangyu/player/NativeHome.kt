@@ -1368,7 +1368,7 @@ private fun HotRow(
                 contentAlignment = Alignment.Center
             ) {
                 val heartPath = remember { PathParser().parsePathString(HEART_PATH).toPath() }
-                Canvas(Modifier.size(20.dp)) {
+                Canvas(Modifier.size(20.dp).likeFxAnchor()) {
                     val scale = size.minDimension / 24f
                     val path = Path().apply {
                         addPath(heartPath)

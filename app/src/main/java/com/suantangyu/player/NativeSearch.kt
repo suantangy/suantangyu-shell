@@ -280,7 +280,7 @@ private const val SEARCH_HEART_PATH =
 
 @Composable
 private fun SearchHeart(size: androidx.compose.ui.unit.Dp, liked: Boolean, pal: SearchPal) {
-    Canvas(Modifier.size(size)) {
+    Canvas(Modifier.size(size).likeFxAnchor()) {
         val path = PathParser().parsePathString(SEARCH_HEART_PATH).toPath()
         val k = size.toPx() / 24f
         withTransform({ scale(k, k, Offset.Zero) }) {

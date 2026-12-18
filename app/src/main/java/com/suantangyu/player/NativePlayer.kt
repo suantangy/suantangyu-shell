@@ -2290,6 +2290,7 @@ fun NativePlayerRoot(
                 Spacer(Modifier.weight(1f))
                 if (!immersive) Box(
                     Modifier.size(width = 30.dp, height = 28.dp).clip(CircleShape)
+                        .likeFxAnchor()
                         .aqClickable(0.88f, 1f) { onFav() },
                     contentAlignment = Alignment.Center
                 ) {
@@ -2345,6 +2346,7 @@ fun NativePlayerRoot(
                     }
                     Box(
                         Modifier.size(36.dp).clip(CircleShape)
+                            .likeFxAnchor()
                             .aqClickable(0.88f, 1f) { onFav() },
                         contentAlignment = Alignment.Center
                     ) {

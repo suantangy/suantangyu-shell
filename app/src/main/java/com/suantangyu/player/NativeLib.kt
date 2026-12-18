@@ -223,7 +223,7 @@ private const val LIB_HEART_PATH =
 
 @Composable
 private fun LibHeart(size: androidx.compose.ui.unit.Dp, liked: Boolean, pal: LibPal) {
-    Canvas(Modifier.size(size)) {
+    Canvas(Modifier.size(size).likeFxAnchor()) {
         val path = PathParser().parsePathString(LIB_HEART_PATH).toPath()
         val k = size.toPx() / 24f
         withTransform({ scale(k, k, Offset.Zero) }) {

@@ -263,7 +263,7 @@ private fun Modifier.detailColorShadow(
 
 @Composable
 private fun DetailHeart(size: androidx.compose.ui.unit.Dp, color: Color, filled: Boolean, strokeW: Float) {
-    Canvas(Modifier.size(size)) {
+    Canvas(Modifier.size(size).likeFxAnchor()) {
         val path = PathParser().parsePathString(DETAIL_HEART_PATH).toPath()
         val k = size.toPx() / 24f
         withTransform({ scale(k, k, Offset.Zero) }) {

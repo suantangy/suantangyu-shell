@@ -11,6 +11,7 @@ package com.suantangyu.player
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -19,6 +20,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -44,12 +47,32 @@ object NativeLikeFxStore {
     var startMs by mutableLongStateOf(0L)
     var gen by mutableStateOf(0)
 
+    // 红心按钮中心登记表：锚点固定在按钮中心，不跟手指飘
+    // （照网页 getBoundingClientRect 中心，cheng 定固定）
+    val anchors = HashMap<Int, Offset>()
+    private var nextId = 1
+    fun newAnchorId(): Int = nextId++
+
     fun play() {
         val fx = NativeStorage.get("aq_like_fx") ?: "fish"
         if (fx == "off") return
         kind = if (fx in setOf("fish", "duck", "blobs", "frog2")) fx else "fish"
-        anchorX = touchX
-        anchorY = touchY
+        // 离按下点最近的红心中心当锚点；找不到才退回按下点
+        var best: Offset? = null
+        var bestD = Float.MAX_VALUE
+        for (o in anchors.values) {
+            val dx = o.x - touchX
+            val dy = o.y - touchY
+            val dd = dx * dx + dy * dy
+            if (dd < bestD) { bestD = dd; best = o }
+        }
+        if (best != null && bestD < 400f * 400f) {
+            anchorX = best.x
+            anchorY = best.y
+        } else {
+            anchorX = touchX
+            anchorY = touchY
+        }
         startMs = System.currentTimeMillis()
         gen++
     }
@@ -633,6 +656,23 @@ private fun DrawScope.drawFrogFx(t: Float, d: Float) {
         drawOval(
             Color.White.copy(alpha = 0.85f * a),
             Offset(cx - r * 0.55f, cy - r * 0.62f), Size(r * 0.6f, r * 0.38f)
+        )
+    }
+}
+
+
+/** 挂在红心图标上：登记它的窗口中心，动效锚点固定于此 */
+@Composable
+fun Modifier.likeFxAnchor(): Modifier {
+    val id = remember { NativeLikeFxStore.newAnchorId() }
+    DisposableEffect(id) {
+        onDispose { NativeLikeFxStore.anchors.remove(id) }
+    }
+    return this.onGloballyPositioned { c ->
+        val pos = c.positionInWindow()
+        NativeLikeFxStore.anchors[id] = Offset(
+            pos.x + c.size.width / 2f,
+            pos.y + c.size.height / 2f
         )
     }
 }
