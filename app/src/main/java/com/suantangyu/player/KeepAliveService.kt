@@ -626,7 +626,8 @@ class KeepAliveService : Service() {
      * 系统 ≥29 再复制一份到「下载/酸汤鱼音乐」（见 exportDownloadCopy）。
      */
     private fun runDownload(
-        key: String, url: String, name: String, artist: String, filename: String
+        key: String, url: String, name: String, artist: String, filename: String,
+        album: String = "", coverUrl: String = ""
     ) {
         var ok = false
         var size = 0L
@@ -678,6 +679,13 @@ class KeepAliveService : Service() {
             }
             size = part.length()
             if (size < 1000) throw Exception("文件过小")
+            // 十八期：封面+歌名歌手专辑写进文件（cheng 定，源文件
+            // 常只有文字没图）。写失败不算下载失败，原样保留。
+            try {
+                tagDownloadedFile(part, ext, name, artist, album, coverUrl)
+                size = part.length()
+            } catch (_: Exception) {
+            }
             if (dest.exists()) dest.delete()
             if (!part.renameTo(dest)) throw Exception("改名失败")
             val idx = dlIndexLoad()
@@ -738,6 +746,264 @@ class KeepAliveService : Service() {
             JSONObject().put("t", "dl").put("key", key)
                 .put("ok", ok).put("size", size)
         )
+    }
+
+    /** 十八期下载写标签：FLAC 写 Vorbis 注释+图片块，MP3 写
+     *  ID3v2.3（TIT2/TPE1/TALB/APIC）；m4a 暂不写。已有图片不覆盖。 */
+    private fun tagDownloadedFile(
+        file: java.io.File, ext: String, name: String, artist: String,
+        album: String, coverUrl: String
+    ) {
+        val coverBytes = fetchCoverBytesForTag(coverUrl)
+        val tmp = java.io.File(file.parentFile, file.name + ".tag")
+        val done = when (ext) {
+            "flac" -> tagFlac(file, tmp, name, artist, album, coverBytes)
+            "mp3" -> tagMp3(file, tmp, name, artist, album, coverBytes)
+            else -> false
+        }
+        if (done && tmp.exists() && tmp.length() > 1000) {
+            file.delete()
+            if (!tmp.renameTo(file)) tmp.delete()
+        } else {
+            tmp.delete()
+        }
+    }
+
+    private fun fetchCoverBytesForTag(coverUrl: String): ByteArray? {
+        if (!coverUrl.startsWith("http")) return null
+        return try {
+            val conn = java.net.URL(coverUrl).openConnection()
+                as java.net.HttpURLConnection
+            conn.instanceFollowRedirects = true
+            conn.connectTimeout = 10000
+            conn.readTimeout = 15000
+            conn.setRequestProperty(
+                "User-Agent",
+                "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36"
+            )
+            conn.inputStream.use { ins ->
+                val bos = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(65536)
+                var total = 0
+                while (total < 4 * 1024 * 1024) {
+                    val r = ins.read(buf)
+                    if (r < 0) break
+                    bos.write(buf, 0, r)
+                    total += r
+                }
+                val b = bos.toByteArray()
+                if (b.size > 1000) b else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun coverMime(b: ByteArray): String = when {
+        b.size > 4 && b[0] == 0x89.toByte() && b[1] == 'P'.code.toByte() ->
+            "image/png"
+        b.size > 3 && b[0] == 'G'.code.toByte() && b[1] == 'I'.code.toByte() ->
+            "image/gif"
+        else -> "image/jpeg"
+    }
+
+    private fun be32(v: Int): ByteArray = byteArrayOf(
+        (v shr 24).toByte(), (v shr 16).toByte(),
+        (v shr 8).toByte(), v.toByte()
+    )
+
+    private fun le32(v: Int): ByteArray = byteArrayOf(
+        v.toByte(), (v shr 8).toByte(), (v shr 16).toByte(), (v shr 24).toByte()
+    )
+
+    private fun tagFlac(
+        src: java.io.File, dst: java.io.File, name: String, artist: String,
+        album: String, coverBytes: ByteArray?
+    ): Boolean {
+        val head = ByteArray(4)
+        val blocks = ArrayList<Pair<Int, ByteArray>>()
+        var audioStart = -1L
+        java.io.RandomAccessFile(src, "r").use { raf ->
+            if (raf.read(head) < 4 || String(head, Charsets.US_ASCII) != "fLaC")
+                return false
+            while (true) {
+                val h = ByteArray(4)
+                if (raf.read(h) < 4) return false
+                val last = (h[0].toInt() and 0x80) != 0
+                val type = h[0].toInt() and 0x7F
+                val len = ((h[1].toInt() and 0xFF) shl 16) or
+                    ((h[2].toInt() and 0xFF) shl 8) or (h[3].toInt() and 0xFF)
+                if (len < 0 || len > 32 * 1024 * 1024) return false
+                val body = ByteArray(len)
+                raf.readFully(body)
+                if (type != 1) blocks.add(type to body) // 丢旧 padding
+                if (last) {
+                    audioStart = raf.filePointer
+                    break
+                }
+            }
+        }
+        if (audioStart < 0 || blocks.isEmpty() || blocks[0].first != 0)
+            return false
+        val hasPicture = blocks.any { it.first == 6 }
+        // Vorbis 注释：保留原有其它项，TITLE/ARTIST/ALBUM 以下载信息为准
+        val comments = ArrayList<String>()
+        var vendor = "suantangyu"
+        val oldVc = blocks.firstOrNull { it.first == 4 }?.second
+        if (oldVc != null && oldVc.size > 8) {
+            try {
+                var off = 0
+                fun rdLe(): Int {
+                    val v = (oldVc[off].toInt() and 0xFF) or
+                        ((oldVc[off + 1].toInt() and 0xFF) shl 8) or
+                        ((oldVc[off + 2].toInt() and 0xFF) shl 16) or
+                        ((oldVc[off + 3].toInt() and 0xFF) shl 24)
+                    off += 4
+                    return v
+                }
+                val vl = rdLe()
+                if (vl in 0..4096 && off + vl <= oldVc.size) {
+                    vendor = String(oldVc, off, vl, Charsets.UTF_8)
+                    off += vl
+                    val count = rdLe()
+                    for (i in 0 until count) {
+                        if (off + 4 > oldVc.size) break
+                        val cl = rdLe()
+                        if (cl < 0 || off + cl > oldVc.size) break
+                        val c = String(oldVc, off, cl, Charsets.UTF_8)
+                        off += cl
+                        val k = c.substringBefore('=').uppercase()
+                        if (k != "TITLE" && k != "ARTIST" && k != "ALBUM")
+                            comments.add(c)
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        if (name.isNotEmpty()) comments.add("TITLE=$name")
+        if (artist.isNotEmpty()) comments.add("ARTIST=$artist")
+        if (album.isNotEmpty()) comments.add("ALBUM=$album")
+        val vc = java.io.ByteArrayOutputStream()
+        val vb = vendor.toByteArray(Charsets.UTF_8)
+        vc.write(le32(vb.size)); vc.write(vb)
+        vc.write(le32(comments.size))
+        for (c in comments) {
+            val cb = c.toByteArray(Charsets.UTF_8)
+            vc.write(le32(cb.size)); vc.write(cb)
+        }
+        val outBlocks = ArrayList<Pair<Int, ByteArray>>()
+        outBlocks.add(blocks[0])
+        outBlocks.add(4 to vc.toByteArray())
+        for (b in blocks.drop(1)) if (b.first != 4) outBlocks.add(b)
+        if (coverBytes != null && !hasPicture) {
+            val pic = java.io.ByteArrayOutputStream()
+            pic.write(be32(3)) // 封面
+            val mime = coverMime(coverBytes).toByteArray(Charsets.US_ASCII)
+            pic.write(be32(mime.size)); pic.write(mime)
+            pic.write(be32(0)) // 描述空
+            val opts = android.graphics.BitmapFactory.Options()
+                .apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(
+                coverBytes, 0, coverBytes.size, opts
+            )
+            pic.write(be32(maxOf(0, opts.outWidth)))
+            pic.write(be32(maxOf(0, opts.outHeight)))
+            pic.write(be32(24)); pic.write(be32(0))
+            pic.write(be32(coverBytes.size)); pic.write(coverBytes)
+            outBlocks.add(6 to pic.toByteArray())
+        }
+        outBlocks.add(1 to ByteArray(4096)) // padding
+        java.io.FileOutputStream(dst).use { out ->
+            out.write("fLaC".toByteArray(Charsets.US_ASCII))
+            outBlocks.forEachIndexed { i, (type, body) ->
+                val lastBit = if (i == outBlocks.size - 1) 0x80 else 0
+                out.write(lastBit or type)
+                out.write((body.size shr 16) and 0xFF)
+                out.write((body.size shr 8) and 0xFF)
+                out.write(body.size and 0xFF)
+                out.write(body)
+            }
+            java.io.RandomAccessFile(src, "r").use { raf ->
+                raf.seek(audioStart)
+                val buf = ByteArray(65536)
+                while (true) {
+                    val r = raf.read(buf)
+                    if (r < 0) break
+                    out.write(buf, 0, r)
+                }
+            }
+        }
+        return true
+    }
+
+    private fun tagMp3(
+        src: java.io.File, dst: java.io.File, name: String, artist: String,
+        album: String, coverBytes: ByteArray?
+    ): Boolean {
+        var audioStart = 0L
+        val head = ByteArray(10)
+        java.io.RandomAccessFile(src, "r").use { raf ->
+            if (raf.read(head) >= 10 &&
+                String(head, 0, 3, Charsets.US_ASCII) == "ID3"
+            ) {
+                val tagSize = ((head[6].toInt() and 0x7F) shl 21) or
+                    ((head[7].toInt() and 0x7F) shl 14) or
+                    ((head[8].toInt() and 0x7F) shl 7) or
+                    (head[9].toInt() and 0x7F)
+                audioStart = 10L + tagSize
+            }
+        }
+        fun textFrame(id: String, text: String): ByteArray {
+            if (text.isEmpty()) return ByteArray(0)
+            val body = java.io.ByteArrayOutputStream()
+            body.write(1) // UTF-16 with BOM
+            body.write(0xFF); body.write(0xFE)
+            body.write(text.toByteArray(Charsets.UTF_16LE))
+            val b = body.toByteArray()
+            val f = java.io.ByteArrayOutputStream()
+            f.write(id.toByteArray(Charsets.US_ASCII))
+            f.write(be32(b.size)); f.write(0); f.write(0)
+            f.write(b)
+            return f.toByteArray()
+        }
+        val frames = java.io.ByteArrayOutputStream()
+        frames.write(textFrame("TIT2", name))
+        frames.write(textFrame("TPE1", artist))
+        frames.write(textFrame("TALB", album))
+        if (coverBytes != null) {
+            val body = java.io.ByteArrayOutputStream()
+            body.write(0) // 描述 latin1
+            body.write(coverMime(coverBytes).toByteArray(Charsets.US_ASCII))
+            body.write(0)
+            body.write(3) // 封面
+            body.write(0) // 描述空
+            body.write(coverBytes)
+            val b = body.toByteArray()
+            frames.write("APIC".toByteArray(Charsets.US_ASCII))
+            frames.write(be32(b.size)); frames.write(0); frames.write(0)
+            frames.write(b)
+        }
+        val fb = frames.toByteArray()
+        if (fb.isEmpty()) return false
+        java.io.FileOutputStream(dst).use { out ->
+            out.write("ID3".toByteArray(Charsets.US_ASCII))
+            out.write(3); out.write(0); out.write(0)
+            out.write((fb.size shr 21) and 0x7F)
+            out.write((fb.size shr 14) and 0x7F)
+            out.write((fb.size shr 7) and 0x7F)
+            out.write(fb.size and 0x7F)
+            out.write(fb)
+            java.io.RandomAccessFile(src, "r").use { raf ->
+                raf.seek(audioStart)
+                val buf = ByteArray(65536)
+                while (true) {
+                    val r = raf.read(buf)
+                    if (r < 0) break
+                    out.write(buf, 0, r)
+                }
+            }
+        }
+        return true
     }
 
     /**
@@ -3468,7 +3734,7 @@ class KeepAliveService : Service() {
                         val dName = o.optString("name")
                         val dArtist = o.optString("artist")
                         val dFile = o.optString("filename").ifEmpty { dName + ".mp3" }
-                        dlExec.execute { runDownload(dKey, dUrl, dName, dArtist, dFile) }
+                        dlExec.execute { runDownload(dKey, dUrl, dName, dArtist, dFile, o.optString("album"), o.optString("cover")) }
                     }
                 } catch (_: Exception) {
                 }

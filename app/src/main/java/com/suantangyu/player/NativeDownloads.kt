@@ -56,6 +56,9 @@ object NativeDownloads {
             payload.put("url", url)
             payload.put("name", song.optString("name"))
             payload.put("artist", song.optString("artist"))
+            // 十八期：下载写标签用（封面+专辑随递交）
+            payload.put("album", song.optString("album"))
+            payload.put("cover", AqData.songCoverHi(song))
             payload.put("filename", filename)
             val intent = Intent(act, KeepAliveService::class.java).apply {
                 action = KeepAliveService.ACTION_DOWNLOAD
