@@ -257,7 +257,12 @@ object NativeDetailEngine {
             var titleText = titleText0
             try {
                 val pack = AqData.toplistDetail(id, src, board)
-                if (mySeq != seq) return@execute
+                if (mySeq != seq) {
+                    // 二十一期：换一批中途退出再进，旧任务提前收工
+                    // 必须清标记，否则按钮一直点不动（cheng 定修）
+                    chSwapping = false
+                    return@execute
+                }
                 var songs = AqData.jList(pack.optJSONArray("songs"))
                 val info = pack.optJSONObject("info") ?: JSONObject()
                 if (usable(info.optString("cover", ""))) {
