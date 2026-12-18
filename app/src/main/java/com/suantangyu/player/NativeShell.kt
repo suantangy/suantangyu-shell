@@ -207,6 +207,11 @@ fun ShellRoot(
             )
         }
 
+        // 红心动效层：盖最上、不吃触摸（网页 .aqfx-layer z9999 同规）
+        Box(Modifier.fillMaxSize().zIndex(7f)) {
+            NativeLikeFxLayer()
+        }
+
     }
 }
 

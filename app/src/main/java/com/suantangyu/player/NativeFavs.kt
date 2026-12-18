@@ -73,6 +73,8 @@ object NativeFavs {
         runJs("window.__aqSyncFav&&window.__aqSyncFav(" + JSONObject.quote(out2.toString()) + ")")
         toast("已加入喜欢")
         refreshSurfaces()
+        // 红心动效：点亮才放，取消不放（照网页）
+        try { NativeLikeFxStore.play() } catch (_: Exception) {}
         return true
     }
 

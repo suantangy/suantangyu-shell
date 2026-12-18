@@ -350,6 +350,11 @@ class MainActivity : AppCompatActivity() {
     // 分发入口看一眼——菜单开着且按下点不在卡片、不在胶囊上，就把
     // 菜单关掉（同步通知网页），事件本身原样放行、绝不消费。
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            // 红心动效锚点：记最后一次按下坐标
+            NativeLikeFxStore.touchX = ev.rawX
+            NativeLikeFxStore.touchY = ev.rawY
+        }
         if (ev.actionMasked == MotionEvent.ACTION_DOWN &&
             NativeHomeStore.platMenuShown
         ) {
