@@ -66,7 +66,10 @@ object NativeLikeFxStore {
             val dd = dx * dx + dy * dy
             if (dd < bestD) { bestD = dd; best = o }
         }
-        if (best != null && bestD < 400f * 400f) {
+        // 阈值收紧到约 40dp：各页红心都在登记表里（含隐藏页），
+        // 阈值太宽会挑到相邻行/别页的红心，左右对、高度飘
+        // （cheng 实测左右固定、高度不固定）
+        if (best != null && bestD < 140f * 140f) {
             anchorX = best.x
             anchorY = best.y
         } else {
