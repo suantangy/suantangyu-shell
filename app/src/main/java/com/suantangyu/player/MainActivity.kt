@@ -793,6 +793,20 @@ class MainActivity : AppCompatActivity() {
     /** 3.85.0：网页推 Dock 状态入口（桥线程→主线程，1_181 __aqDockPush） */
     /** 3.105.0：Dock 外观自给后的生效点（NativeDockSync 调用） */
     fun onNativeDockSync() {
+        // 十五期：根底色随明暗跟随。原只开机定一次，暗→浅后标题栏
+        // 透明带露黑底（cheng 截图：浅色模式标题栏黑、深字看不见）；
+        // 状态栏图标同跟（播放页在场时它自己管，不抢）
+        try {
+            rootFrame?.setBackgroundColor(
+                if (NativeDockStore.dark) Color.BLACK else Color.parseColor("#F3F3F6")
+            )
+            if (!NativePlayerStore.visible) {
+                val c = WindowInsetsControllerCompat(window, window.decorView)
+                c.isAppearanceLightStatusBars = !NativeDockStore.dark
+                c.isAppearanceLightNavigationBars = !NativeDockStore.dark
+            }
+        } catch (_: Exception) {
+        }
         val wasEnabled = NativeDockStore.enabled
         NativeDockStore.enabled = true
         if (!wasEnabled) {

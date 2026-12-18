@@ -16,7 +16,29 @@ object NativeDockSync {
         if (WATCH_KEYS.contains(key)) apply()
     }
 
+    // 十五期：主题「自动」前台跨 18 点/6 点自己翻明暗（cheng 定）。
+    // 30 秒查一次，只在自动档且算出的明暗跟当前不一致时才 apply，
+    // 其余档位零动作；apply 里启动、只起一条循环
+    private var autoWatchStarted = false
+    private val autoWatch = object : Runnable {
+        override fun run() {
+            try {
+                if ((NativeStorage.get("aq_theme") ?: "light") == "auto" &&
+                    NativeTheme.dark() != NativeDockStore.dark
+                ) apply()
+            } catch (_: Exception) {
+            }
+            android.os.Handler(android.os.Looper.getMainLooper())
+                .postDelayed(this, 30_000L)
+        }
+    }
+
     fun apply() {
+        if (!autoWatchStarted) {
+            autoWatchStarted = true
+            android.os.Handler(android.os.Looper.getMainLooper())
+                .postDelayed(autoWatch, 30_000L)
+        }
         val act = MainActivity.instance ?: return
         act.runOnUiThread {
             try {
