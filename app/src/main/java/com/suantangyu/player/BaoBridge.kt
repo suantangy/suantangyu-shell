@@ -989,12 +989,14 @@ class BaoBridge(private val activity: MainActivity) {
     /** 3.106.0：本地封面 data URI 的同步计算（磁盘缓存优先、未命中
      * MMR/文件头抠图），requestLocalCover 与原生资料库引擎共用。
      * 须在工作线程调用。 */
-    fun computeLocalCoverDataUri(songmid: String): String {
+    fun computeLocalCoverDataUri(songmid: String, luri: String = ""): String {
             var dataUri = ""
             try {
                 val docId = songmid.removePrefix("local:")
-                val uriStr = storedFileUris()
-                    .firstOrNull { docIdOf(it) == docId }
+                // 十六期：优先用歌对象自带的 luri 直达文件，docId 反查兜底
+                val uriStr = luri.ifEmpty {
+                    storedFileUris().firstOrNull { docIdOf(it) == docId } ?: ""
+                }.ifEmpty { null }
                 if (uriStr != null) {
                     val dir = java.io.File(activity.cacheDir, "local_covers")
                     if (!dir.exists()) dir.mkdirs()
@@ -1013,6 +1015,20 @@ class BaoBridge(private val activity: MainActivity) {
                             mmr.setDataSource(activity, Uri.parse(uriStr))
                             rawPic = mmr.embeddedPicture
                         } catch (_: Exception) {
+                        }
+                        if (rawPic == null) {
+                            // 十六期：SAF uri 直喂 MMR 取不到图时改走 fd
+                            try {
+                                activity.contentResolver
+                                    .openFileDescriptor(Uri.parse(uriStr), "r")
+                                    ?.use { pfd ->
+                                        mmr.setDataSource(pfd.fileDescriptor)
+                                        rawPic = mmr.embeddedPicture
+                                    }
+                            } catch (_: Exception) {
+                            }
+                        }
+                        try {
                         } finally {
                             try { mmr.release() } catch (_: Exception) {
                             }
@@ -1132,12 +1148,97 @@ class BaoBridge(private val activity: MainActivity) {
                         head[1] == 'D'.code.toByte() &&
                         head[2] == '3'.code.toByte() ->
                         parseId3Apic(ins)
-                    else -> null
+                    // 十六期补全：m4a/mp4 的 covr、ogg/opus 的
+                    // METADATA_BLOCK_PICTURE、wav 的 id3 块。此前只认
+                    // FLAC/MP3，这类文件封面全占位（cheng 真机实锤）
+                    else -> parseArtFromBytes(readArtScanBytes(ins))
                 }
             }
         } catch (_: Exception) {
             null
         }
+    }
+
+    /** 抠图扫描读入：封顶 48MB（封面都在文件头/尾的元数据区，
+     *  covr 可能在尾部 moov 里，整读最稳） */
+    private fun readArtScanBytes(ins: java.io.InputStream): ByteArray {
+        val bos = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(65536)
+        var total = 0
+        while (total < 48 * 1024 * 1024) {
+            val r = ins.read(buf)
+            if (r < 0) break
+            bos.write(buf, 0, r)
+            total += r
+        }
+        return bos.toByteArray()
+    }
+
+    private fun parseArtFromBytes(b: ByteArray): ByteArray? {
+        if (b.isEmpty()) return null
+        // mp4/m4a：找 covr 原子，里面 data 原子的载荷就是图
+        // （data 头 8 字节类型/地区，之后是图片字节）
+        run {
+            val covr = indexOfAscii(b, "covr")
+            if (covr >= 4) {
+                val dataAt = indexOfAscii(b, "data", covr)
+                if (dataAt > covr && dataAt + 16 < b.size) {
+                    val dataSize = artBe32(b, dataAt - 4)
+                    val start = dataAt + 4 + 8
+                    if (dataSize > 16 && start + dataSize - 16 <= b.size) {
+                        return b.copyOfRange(start, start + dataSize - 16)
+                    }
+                }
+            }
+        }
+        // ogg/opus：METADATA_BLOCK_PICTURE=base64(FLAC 图片块)
+        run {
+            val key = "METADATA_BLOCK_PICTURE="
+            val at = indexOfAscii(b, key)
+            if (at >= 0) {
+                var end = at + key.length
+                while (end < b.size) {
+                    val c = b[end].toInt().toChar()
+                    if (c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' ||
+                        c == '+' || c == '/' || c == '='
+                    ) end++ else break
+                }
+                try {
+                    val raw = android.util.Base64.decode(
+                        String(b, at + key.length, end - at - key.length,
+                            Charsets.US_ASCII),
+                        android.util.Base64.DEFAULT
+                    )
+                    parseFlacPictureBlock(raw)?.let { return it }
+                } catch (_: Exception) {
+                }
+            }
+        }
+        // wav：id3 块里是完整 ID3v2 标签，找 APIC
+        run {
+            val at = indexOfAscii(b, "ID3")
+            if (at >= 0 && at + 10 < b.size) {
+                try {
+                    parseId3Apic(java.io.ByteArrayInputStream(b, at, b.size - at))
+                        ?.let { return it }
+                } catch (_: Exception) {
+                }
+            }
+        }
+        return null
+    }
+
+    private fun indexOfAscii(b: ByteArray, needle: String, from: Int = 0): Int {
+        val n = needle.toByteArray(Charsets.US_ASCII)
+        if (n.isEmpty() || b.size < n.size) return -1
+        var i = maxOf(0, from)
+        while (i <= b.size - n.size) {
+            var ok = true
+            for (j in n.indices) if (b[i + j] != n[j]) { ok = false; break }
+            if (ok) return i
+            i++
+        }
+        return -1
     }
 
     private fun parseFlacPicture(

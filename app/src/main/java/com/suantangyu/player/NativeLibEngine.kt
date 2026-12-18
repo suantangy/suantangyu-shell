@@ -102,7 +102,7 @@ object NativeLibEngine {
             if (!mapped.isNullOrEmpty()) {
                 cover = mapped
             } else if (lk.isNotEmpty()) {
-                askLocalCover(lk)
+                askLocalCover(lk, s.optString("luri"))
             }
         }
         val artist = s.optString("aiArtist")
@@ -123,17 +123,21 @@ object NativeLibEngine {
         return r
     }
 
-    private fun askLocalCover(lk: String) {
+    private fun askLocalCover(lk: String, luri: String = "") {
         if (!coverAsked.add(lk)) return
-        val bridge = BaoBridge.instance ?: return
+        val bridge = BaoBridge.instance ?: run { coverAsked.remove(lk); return }
         AqData.io.execute {
             try {
-                val uri = bridge.computeLocalCoverDataUri(lk)
+                val uri = bridge.computeLocalCoverDataUri(lk, luri)
                 if (uri.isNotEmpty()) {
                     coverMap[lk] = uri
                     push()
+                } else {
+                    // 十六期：抠空不锁死，下次进段再试（文件可能后补图）
+                    coverAsked.remove(lk)
                 }
             } catch (_: Exception) {
+                coverAsked.remove(lk)
             }
         }
     }

@@ -429,7 +429,7 @@ object NativeDetailEngine {
         val titleText = ch.optString("name", "").ifEmpty { "频道" }
         val kw = ch.optString("kw", "").ifEmpty { titleText }
         val src = AqData.plat()
-        openShell(titleText, "", "频道 · 加载中…", "", "channel", src, "", ch)
+        openShell(titleText, "", AqData.platNameFull(src) + " · 加载中…", "", "channel", src, "", ch)
         val hit = cache[cacheKey("channel", src, kw)]
         if (hit != null && hit.songs.isNotEmpty()) {
             applyCached(hit)
@@ -498,7 +498,7 @@ object NativeDetailEngine {
                         }
                     }
                 }
-                dSub = "频道 · 共 " + trimmed.size + " 首"
+                dSub = AqData.platNameFull(src) + " · 共 " + trimmed.size + " 首"
                 listEmpty = trimmed.isEmpty()
                 dTip = if (trimmed.isNotEmpty()) "已加载全部 " + trimmed.size + " 首" else "暂无歌曲"
                 cache[cacheKey("channel", src, kw)] = Cached(
@@ -530,7 +530,7 @@ object NativeDetailEngine {
         if (start > 12) start = 1
         chNextPage = if (start == 1) 4 else start + 3
         chSwapping = true
-        dSub = "频道 · 换一批中…"
+        dSub = AqData.platNameFull(src) + " · 换一批中…"
         push()
         loadChannelBatch(kw, titleText, src, start, if (start == 1) emptySet() else prevKeys)
     }
