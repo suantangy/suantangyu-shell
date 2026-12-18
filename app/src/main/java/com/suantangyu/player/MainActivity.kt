@@ -351,9 +351,11 @@ class MainActivity : AppCompatActivity() {
     // 菜单关掉（同步通知网页），事件本身原样放行、绝不消费。
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
-            // 红心动效锚点：记最后一次按下坐标
-            NativeLikeFxStore.touchX = ev.rawX
-            NativeLikeFxStore.touchY = ev.rawY
+            // 红心动效锚点：记最后一次按下坐标。必须用窗口坐标
+            // ev.x/ev.y，rawX/rawY 是屏幕坐标、多了状态栏高度，
+            // 动效会整体下移贴到红心上（cheng 截图实锤）
+            NativeLikeFxStore.touchX = ev.x
+            NativeLikeFxStore.touchY = ev.y
         }
         if (ev.actionMasked == MotionEvent.ACTION_DOWN &&
             NativeHomeStore.platMenuShown
