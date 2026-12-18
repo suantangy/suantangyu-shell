@@ -96,14 +96,15 @@ object NativeLibEngine {
     private fun libRowOf(s: JSONObject, isLocal: Boolean): JSONObject {
         val sec = AqData.songDurationSec(s)
         var cover = AqData.songCover(s).ifEmpty { AqData.PLACEHOLDER }
-        if (isLocal) {
-            val lk = s.optString("songmid").ifEmpty { s.optString("id") }
-            val mapped = coverMap[lk]
-            if (!mapped.isNullOrEmpty()) {
-                cover = mapped
-            } else if (lk.isNotEmpty()) {
-                askLocalCover(lk, s.optString("luri"))
-            }
+        // 十七期：本地歌封面直接给标记，行图加载时现抠现解码。
+        // 原链路（askLocalCover→coverMap→push 回填 data URI）真机
+        // 不出图（cheng 实锤，网页版时代同抠图是有图的），绕开它。
+        // 喜欢/最近里的本地歌同理按 songmid 补标记。
+        val lk = s.optString("songmid").ifEmpty { s.optString("id") }
+        if ((isLocal || s.optString("source") == "local" ||
+                lk.startsWith("local:")) && lk.isNotEmpty()
+        ) {
+            cover = "localcover:$lk"
         }
         val artist = s.optString("aiArtist")
             .ifEmpty { s.optString("artist") }
