@@ -941,16 +941,52 @@ class KeepAliveService : Service() {
         album: String, coverBytes: ByteArray?
     ): Boolean {
         var audioStart = 0L
+        var oldApic: ByteArray? = null
         val head = ByteArray(10)
         java.io.RandomAccessFile(src, "r").use { raf ->
             if (raf.read(head) >= 10 &&
                 String(head, 0, 3, Charsets.US_ASCII) == "ID3"
             ) {
+                val ver = head[3].toInt() and 0xFF
                 val tagSize = ((head[6].toInt() and 0x7F) shl 21) or
                     ((head[7].toInt() and 0x7F) shl 14) or
                     ((head[8].toInt() and 0x7F) shl 7) or
                     (head[9].toInt() and 0x7F)
                 audioStart = 10L + tagSize
+                // 十九期：旧标签里的封面帧先留一份。新封面没拉下来
+                // 时原样写回，不把源文件自带的图撕掉（cheng 定）
+                if (tagSize in 10..32 * 1024 * 1024) {
+                    val body = ByteArray(tagSize)
+                    raf.seek(10)
+                    raf.readFully(body)
+                    var off = 0
+                    while (off + 10 <= body.size) {
+                        val id = String(body, off, 4, Charsets.ISO_8859_1)
+                        if (!id.all { it in 'A'..'Z' || it in '0'..'9' }) break
+                        val size = if (ver >= 4) {
+                            ((body[off + 4].toInt() and 0x7F) shl 21) or
+                                ((body[off + 5].toInt() and 0x7F) shl 14) or
+                                ((body[off + 6].toInt() and 0x7F) shl 7) or
+                                (body[off + 7].toInt() and 0x7F)
+                        } else {
+                            ((body[off + 4].toInt() and 0xFF) shl 24) or
+                                ((body[off + 5].toInt() and 0xFF) shl 16) or
+                                ((body[off + 6].toInt() and 0xFF) shl 8) or
+                                (body[off + 7].toInt() and 0xFF)
+                        }
+                        if (size <= 0 || off + 10 + size > body.size) break
+                        if (id == "APIC") {
+                            // 统一成 v2.3 帧头（尺寸非同步安全整数）
+                            val f = java.io.ByteArrayOutputStream()
+                            f.write("APIC".toByteArray(Charsets.US_ASCII))
+                            f.write(be32(size)); f.write(0); f.write(0)
+                            f.write(body, off + 10, size)
+                            oldApic = f.toByteArray()
+                            break
+                        }
+                        off += 10 + size
+                    }
+                }
             }
         }
         fun textFrame(id: String, text: String): ByteArray {
@@ -982,6 +1018,8 @@ class KeepAliveService : Service() {
             frames.write("APIC".toByteArray(Charsets.US_ASCII))
             frames.write(be32(b.size)); frames.write(0); frames.write(0)
             frames.write(b)
+        } else if (oldApic != null) {
+            frames.write(oldApic)
         }
         val fb = frames.toByteArray()
         if (fb.isEmpty()) return false
