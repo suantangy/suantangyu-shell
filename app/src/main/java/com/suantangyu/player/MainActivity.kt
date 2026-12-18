@@ -671,8 +671,11 @@ class MainActivity : AppCompatActivity() {
         playerPollActive = false
         playerPollHandler.removeCallbacks(playerPollRunnable)
         try {
-            WindowInsetsControllerCompat(window, window.decorView)
-                .isAppearanceLightStatusBars = true
+            // 十五期：关页状态栏图标跟明暗（原写死深色图标，暗色模式
+            // 关页后深字压深底看不见）
+            val c = WindowInsetsControllerCompat(window, window.decorView)
+            c.isAppearanceLightStatusBars = !NativeDockStore.dark
+            c.isAppearanceLightNavigationBars = !NativeDockStore.dark
         } catch (_: Exception) {
         }
         syncNativeComposeVisibility()
@@ -805,6 +808,9 @@ class MainActivity : AppCompatActivity() {
                 c.isAppearanceLightStatusBars = !NativeDockStore.dark
                 c.isAppearanceLightNavigationBars = !NativeDockStore.dark
             }
+            // 十五期：播放页三卡（漫游/评论/故事）的 pageDark 跟随
+            // 明暗，开着播放页跨点翻了三卡一起翻（原只开页时定一次）
+            NativePlayerStore.pageDark = NativeDockStore.dark
         } catch (_: Exception) {
         }
         val wasEnabled = NativeDockStore.enabled
