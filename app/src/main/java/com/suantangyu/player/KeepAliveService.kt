@@ -733,6 +733,9 @@ class KeepAliveService : Service() {
                     String.format("%.1f", size / 1048576.0) + " MB）key=" + key
             )
             exportDownloadCopy(dest, filename, ext, name)
+            // 二十期：下载完成弹窗。开始下载时说了「完成后会提示」，
+            // 此前完成只写日志没弹（cheng 指出）
+            toastBrain("下载完成 · " + name)
         } catch (e: Exception) {
             try {
                 part?.delete()
@@ -741,6 +744,7 @@ class KeepAliveService : Service() {
             engineLog(
                 "引擎：下载失败 " + name + "（" + (e.message ?: "网络错误").take(60) + "）"
             )
+            toastBrain("下载失败 · " + name)
         }
         pushSync(
             JSONObject().put("t", "dl").put("key", key)
