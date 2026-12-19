@@ -77,10 +77,14 @@ object NativeStoryStore {
     var hideSignal by mutableStateOf(0)
     var name: String = ""
     var artist: String = ""
+    var ownLyrics: String = ""
+    var ownStyle: String = ""
 
-    fun openWith(n: String, a: String) {
+    fun openWith(n: String, a: String, lyrics: String = "", style: String = "") {
         name = n
         artist = a
+        ownLyrics = lyrics
+        ownStyle = style
         title = "歌曲故事 · $n"
         body = ""
         loading = true
@@ -89,16 +93,29 @@ object NativeStoryStore {
     }
 }
 
-private fun fetchSongStory(name: String, artist: String): String {
+private fun fetchSongStory(
+    name: String, artist: String, ownLyrics: String = "", ownStyle: String = ""
+): String {
     if (!NativeAi.configured()) throw Exception("请先在设置 → AI服务中配置 AI 模型")
-    val key = "aq_story_" + name.replace(Regex("\\s+"), "").take(24) +
+    val isCreate = artist == "AI 创作" || ownLyrics.isNotEmpty()
+    val key = "aq_story_" + (if (isCreate) "create_" else "") +
+        name.replace(Regex("\\s+"), "").take(24) +
         "_" + artist.replace(Regex("\\s+"), "").take(24)
     val hit = NativeStorage.get(key)
     if (!hit.isNullOrEmpty()) return hit
-    val prompt = "请用200字左右，优美简洁地介绍歌曲《" + name + "》" +
-        (if (artist.isNotEmpty()) "（" + artist + "演唱）的创作背景、歌曲含义或赏析。"
-         else "的创作背景、歌曲含义或赏析。") +
-        "只返回正文段落，不要标题、不要序号。"
+    // AI 创作作品：只讲这首自己的歌词和风格，不许联想同名真歌
+    val prompt = if (isCreate) {
+        "这是一首 AI 生成的原创歌曲《" + name + "》，不是任何已发行歌曲。" +
+            (if (ownStyle.isNotEmpty()) "风格是：" + ownStyle + "。" else "") +
+            (if (ownLyrics.isNotEmpty()) "歌词如下：\n" + ownLyrics.take(1500) + "\n" else "") +
+            "请用200字左右，优美简洁地赏析这首歌的歌词意境和情绪，不要编造创作背景、" +
+            "不要提及任何同名歌曲或歌手。只返回正文段落，不要标题、不要序号。"
+    } else {
+        "请用200字左右，优美简洁地介绍歌曲《" + name + "》" +
+            (if (artist.isNotEmpty()) "（" + artist + "演唱）的创作背景、歌曲含义或赏析。"
+             else "的创作背景、歌曲含义或赏析。") +
+            "只返回正文段落，不要标题、不要序号。"
+    }
     val msgs = JSONArray().put(JSONObject().put("role", "user").put("content", prompt))
     var text = NativeAi.chat(msgs).trim()
     text = text.replace(Regex("^```[\\s\\S]*?\\n"), "").replace(Regex("```$"), "").trim()
@@ -233,7 +250,7 @@ fun StorySheet(dark: Boolean) {
         val g = gen
         try {
             val text = withContext(Dispatchers.IO) {
-                fetchSongStory(store.name, store.artist)
+                fetchSongStory(store.name, store.artist, store.ownLyrics, store.ownStyle)
             }
             if (g != store.gen || !store.open) return@LaunchedEffect
             store.body = text

@@ -66,6 +66,7 @@ data class CreateWork(
     var url: String = "",
     var durSec: Double = 0.0,
     var lyrics: String = "",
+    var lrc: String = "",
     var style: String = "",
     var status: String = "pending", // pending/completed/failed
     var kind: String = "生成",
@@ -108,6 +109,7 @@ object NativeCreateStore {
                         url = o.optString("url"),
                         durSec = o.optDouble("dur", 0.0),
                         lyrics = o.optString("lyrics"),
+                        lrc = o.optString("lrc"),
                         style = o.optString("style"),
                         status = o.optString("status", "pending"),
                         kind = o.optString("kind", "生成"),
@@ -129,6 +131,7 @@ object NativeCreateStore {
                     JSONObject()
                         .put("id", w.id).put("title", w.title).put("cover", w.cover)
                         .put("url", w.url).put("dur", w.durSec).put("lyrics", w.lyrics)
+                        .put("lrc", w.lrc)
                         .put("style", w.style).put("status", w.status).put("kind", w.kind)
                         .put("created", w.createdAt).put("err", w.err)
                 )
@@ -692,6 +695,94 @@ object NativeCreateEngine {
         )
     }
 
+    /** 免费歌词时间轴：POST /api/lyrics/timeline，逐段 word 带换行，
+     * 按换行并行、行首时间为段 start_s，拼成 LRC 存作品（只拉一次） */
+    fun fetchTimeline(w: CreateWork) {
+        if (w.lrc.isNotEmpty() || w.status != "completed") return
+        if (NativeCreateStore.key().isEmpty()) return
+        try {
+            val text = http(
+                "POST", "/api/lyrics/timeline",
+                JSONObject().put("song_id", w.id).put("model", "suno-v6.1"), 60000
+            )
+            val arr = try {
+                org.json.JSONArray(text.trim())
+            } catch (_: Exception) {
+                JSONObject(text).optJSONArray("lyrics") ?: org.json.JSONArray()
+            }
+            val sb = StringBuilder()
+            var lineStart = -1.0
+            val lineText = StringBuilder()
+            fun flush() {
+                val t = lineText.toString().trim()
+                if (t.isNotEmpty() && lineStart >= 0 &&
+                    !(t.startsWith("[") && t.endsWith("]")) &&
+                    !t.startsWith("Instrumental", true)
+                ) {
+                    val cs = (lineStart * 100).toInt()
+                    sb.append(String.format("[%02d:%02d.%02d]", cs / 6000, (cs / 100) % 60, cs % 100))
+                    sb.append(t).append("\n")
+                }
+                lineText.clear()
+                lineStart = -1.0
+            }
+            for (i in 0 until arr.length()) {
+                val seg = arr.optJSONObject(i) ?: continue
+                val word = seg.optString("word")
+                val start = seg.optDouble("start_s", -1.0)
+                if (word.isEmpty()) continue
+                val parts = word.split("\n")
+                for ((pi, part) in parts.withIndex()) {
+                    if (pi > 0) flush()
+                    if (part.isNotEmpty()) {
+                        if (lineStart < 0) lineStart = start
+                        lineText.append(part)
+                    }
+                }
+            }
+            flush()
+            if (sb.isNotEmpty()) {
+                w.lrc = sb.toString()
+                ui { NativeCreateStore.touch() }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    /** 喜欢/最近等处点播创作作品前刷新过期直链（按 songmid 里的作品号 query） */
+    fun refreshSongUrls(songs: List<JSONObject>) {
+        val map = HashMap<String, JSONObject>()
+        for (s in songs) {
+            val mid = s.optString("songmid")
+            if (s.optString("source") == "suno" && mid.startsWith("suno_")) {
+                map[mid.removePrefix("suno_")] = s
+            }
+        }
+        if (map.isEmpty() || NativeCreateStore.key().isEmpty()) return
+        try {
+            val text = http(
+                "POST", "/api/music/query",
+                JSONObject().put("song_ids", map.keys.joinToString(",")), 20000
+            )
+            for (o in clipsOf(text)) {
+                val nw = workOf(o, "") ?: continue
+                val s = map[nw.id] ?: continue
+                if (nw.url.isNotEmpty()) s.put("luri", nw.url)
+                if (nw.cover.isNotEmpty()) s.put("cover", nw.cover)
+                if (nw.lyrics.isNotEmpty()) s.put("lyrics", nw.lyrics)
+                // 顺带把时间轴补进作品存档
+                val w = NativeCreateStore.works.firstOrNull { it.id == nw.id }
+                if (w != null) {
+                    if (nw.url.isNotEmpty()) w.url = nw.url
+                    fetchTimeline(w)
+                    if (w.lrc.isNotEmpty()) s.put("lrc", w.lrc)
+                }
+            }
+            ui { NativeCreateStore.touch() }
+        } catch (_: Exception) {
+        }
+    }
+
     // ---------------- 播放/下载 ----------------
 
     private fun songJson(w: CreateWork): JSONObject {
@@ -705,6 +796,8 @@ object NativeCreateEngine {
         o.put("source", "suno")
         // 实际歌词随歌走：播放页直接用，不按歌名去平台匹配（会配到同名真歌的词）
         if (w.lyrics.isNotEmpty()) o.put("lyrics", w.lyrics)
+        if (w.lrc.isNotEmpty()) o.put("lrc", w.lrc)
+        if (w.style.isNotEmpty()) o.put("style", w.style)
         if (w.durSec > 0) o.put("interval", w.durSec.toInt())
         return o
     }
@@ -716,11 +809,11 @@ object NativeCreateEngine {
         }
         io.execute {
             // audio_url 7 天过期：播前把队列里全部作品地址刷新一遍（免费）
-            refreshUrls(
-                NativeCreateStore.works.filter {
-                    it.status == "completed" && it.url.isNotEmpty()
-                }
-            )
+            val doneWorks = NativeCreateStore.works.filter {
+                it.status == "completed" && it.url.isNotEmpty()
+            }
+            refreshUrls(doneWorks)
+            for (x in doneWorks) fetchTimeline(x)
             ui {
                 try {
                     val done = NativeCreateStore.works.filter {
@@ -794,6 +887,7 @@ object NativeCreateEngine {
         }
         io.execute {
             refreshUrls(listOf(w))
+            fetchTimeline(w)
             ui { NativeDownloads.downloadDirect(songJson(w), w.url) }
         }
     }

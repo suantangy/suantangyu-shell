@@ -64,6 +64,8 @@ object NativeDownloads {
             // 十八期：下载写标签用（封面+专辑随递交）
             payload.put("album", song.optString("album"))
             payload.put("cover", AqData.songCoverHi(song))
+            // AI 创作：实际歌词随下载写进文件，本地播放不配同名真歌的词
+            payload.put("lyrics", song.optString("lrc").ifEmpty { song.optString("lyrics") })
             payload.put("filename", filename)
             val intent = Intent(act, KeepAliveService::class.java).apply {
                 action = KeepAliveService.ACTION_DOWNLOAD

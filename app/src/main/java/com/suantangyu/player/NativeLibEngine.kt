@@ -255,6 +255,19 @@ object NativeLibEngine {
     }
 
     private fun playQueue(songs: List<JSONObject>, startIdx: Int) {
+        // 喜欢/最近里的 AI 创作作品直链 7 天过期：点播前先刷新再播
+        if (songs.any { it.optString("source") == "suno" }) {
+            AqData.io.execute {
+                try { NativeCreateEngine.refreshSongUrls(songs) } catch (_: Exception) {}
+                val act = MainActivity.instance
+                act?.runOnUiThread { playQueueInner(songs, startIdx) }
+            }
+            return
+        }
+        playQueueInner(songs, startIdx)
+    }
+
+    private fun playQueueInner(songs: List<JSONObject>, startIdx: Int) {
         try {
             val svc = KeepAliveService.instance ?: return
             val arr = JSONArray()

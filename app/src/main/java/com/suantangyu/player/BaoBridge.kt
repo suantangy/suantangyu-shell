@@ -1518,7 +1518,139 @@ class BaoBridge(private val activity: MainActivity) {
         o.put("cover", "localcover:local:$docId")
         o.put("luri", uri.toString())
         o.put("interval", (durMs / 1000).toInt())
+        // 文件里写了歌词（AI 创作下载写入）就随歌走，播放页直接用
+        try {
+            val lyr = readLyricsTag(uri)
+            if (lyr.isNotEmpty()) {
+                if (lyr.contains("[") && lyr.contains("]")) o.put("lrc", lyr)
+                o.put("lyrics", lyr)
+            }
+        } catch (_: Exception) {
+        }
         return o
+    }
+
+    /** 读 MP3 USLT / FLAC LYRICS 注释（只读文件头，找不到回空） */
+    private fun readLyricsTag(uri: android.net.Uri): String {
+        val input = activity.contentResolver.openInputStream(uri) ?: return ""
+        input.use { ins ->
+            val head = ByteArray(10)
+            var n = 0
+            while (n < 10) {
+                val r = ins.read(head, n, 10 - n)
+                if (r < 0) break
+                n += r
+            }
+            if (n < 10) return ""
+            if (String(head, 0, 3, Charsets.US_ASCII) == "ID3") {
+                val ver = head[3].toInt() and 0xFF
+                val tagSize = ((head[6].toInt() and 0x7F) shl 21) or
+                    ((head[7].toInt() and 0x7F) shl 14) or
+                    ((head[8].toInt() and 0x7F) shl 7) or (head[9].toInt() and 0x7F)
+                if (tagSize !in 10..16 * 1024 * 1024) return ""
+                val body = ByteArray(tagSize)
+                var got = 0
+                while (got < tagSize) {
+                    val r = ins.read(body, got, tagSize - got)
+                    if (r < 0) break
+                    got += r
+                }
+                var off = 0
+                while (off + 10 <= got) {
+                    val id = String(body, off, 4, Charsets.ISO_8859_1)
+                    if (!id.all { it in 'A'..'Z' || it in '0'..'9' }) break
+                    val size = if (ver >= 4) {
+                        ((body[off + 4].toInt() and 0x7F) shl 21) or
+                            ((body[off + 5].toInt() and 0x7F) shl 14) or
+                            ((body[off + 6].toInt() and 0x7F) shl 7) or
+                            (body[off + 7].toInt() and 0x7F)
+                    } else {
+                        ((body[off + 4].toInt() and 0xFF) shl 24) or
+                            ((body[off + 5].toInt() and 0xFF) shl 16) or
+                            ((body[off + 6].toInt() and 0xFF) shl 8) or
+                            (body[off + 7].toInt() and 0xFF)
+                    }
+                    if (size <= 0 || off + 10 + size > got) break
+                    if (id == "USLT" && size > 4) {
+                        val enc = body[off + 10].toInt() and 0xFF
+                        var p = off + 14 // 编码1 + 语言3
+                        // 跳描述（终止符随编码：UTF-16 双零、其它单零）
+                        if (enc == 1 || enc == 2) {
+                            while (p + 1 < off + 10 + size &&
+                                !(body[p].toInt() == 0 && body[p + 1].toInt() == 0)
+                            ) p += 2
+                            p += 2
+                        } else {
+                            while (p < off + 10 + size && body[p].toInt() != 0) p++
+                            p++
+                        }
+                        if (p >= off + 10 + size) return ""
+                        val bytes = body.copyOfRange(p, off + 10 + size)
+                        val cs = when (enc) {
+                            1 -> Charsets.UTF_16
+                            2 -> Charsets.UTF_16BE
+                            3 -> Charsets.UTF_8
+                            else -> Charsets.ISO_8859_1
+                        }
+                        return String(bytes, cs).trim()
+                    }
+                    off += 10 + size
+                }
+                return ""
+            }
+            if (String(head, 0, 4, Charsets.US_ASCII) == "fLaC") {
+                var pending = head.copyOfRange(4, 10)
+                while (true) {
+                    while (pending.size < 4) {
+                        val buf = ByteArray(65536)
+                        val r = ins.read(buf)
+                        if (r < 0) return ""
+                        pending += buf.copyOf(r)
+                    }
+                    val last = (pending[0].toInt() and 0x80) != 0
+                    val type = pending[0].toInt() and 0x7F
+                    val len = ((pending[1].toInt() and 0xFF) shl 16) or
+                        ((pending[2].toInt() and 0xFF) shl 8) or (pending[3].toInt() and 0xFF)
+                    if (len < 0 || len > 16 * 1024 * 1024) return ""
+                    while (pending.size < 4 + len) {
+                        val buf = ByteArray(65536)
+                        val r = ins.read(buf)
+                        if (r < 0) return ""
+                        pending += buf.copyOf(r)
+                    }
+                    val block = pending.copyOfRange(4, 4 + len)
+                    pending = pending.copyOfRange(4 + len, pending.size)
+                    if (type == 4 && block.size > 8) {
+                        var off = 0
+                        fun rdLe(): Int {
+                            val v = (block[off].toInt() and 0xFF) or
+                                ((block[off + 1].toInt() and 0xFF) shl 8) or
+                                ((block[off + 2].toInt() and 0xFF) shl 16) or
+                                ((block[off + 3].toInt() and 0xFF) shl 24)
+                            off += 4
+                            return v
+                        }
+                        val vl = rdLe()
+                        if (vl in 0..4096 && off + vl <= block.size) {
+                            off += vl
+                            val count = rdLe()
+                            for (i in 0 until count) {
+                                if (off + 4 > block.size) break
+                                val cl = rdLe()
+                                if (cl < 0 || off + cl > block.size) break
+                                val c = String(block, off, cl, Charsets.UTF_8)
+                                off += cl
+                                if (c.substringBefore('=').uppercase() == "LYRICS") {
+                                    return c.substringAfter('=', "").trim()
+                                }
+                            }
+                        }
+                    }
+                    if (last) return ""
+                }
+            }
+            return ""
+        }
     }
 
     // —— 原生 HTTP 桥（3.25.0）——

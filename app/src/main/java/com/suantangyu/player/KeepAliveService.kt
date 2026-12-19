@@ -627,7 +627,7 @@ class KeepAliveService : Service() {
      */
     private fun runDownload(
         key: String, url: String, name: String, artist: String, filename: String,
-        album: String = "", coverUrl: String = ""
+        album: String = "", coverUrl: String = "", lyrics: String = ""
     ) {
         var ok = false
         var size = 0L
@@ -682,7 +682,7 @@ class KeepAliveService : Service() {
             // 十八期：封面+歌名歌手专辑写进文件（cheng 定，源文件
             // 常只有文字没图）。写失败不算下载失败，原样保留。
             try {
-                tagDownloadedFile(part, ext, name, artist, album, coverUrl)
+                tagDownloadedFile(part, ext, name, artist, album, coverUrl, lyrics)
                 size = part.length()
             } catch (_: Exception) {
             }
@@ -756,13 +756,13 @@ class KeepAliveService : Service() {
      *  ID3v2.3（TIT2/TPE1/TALB/APIC）；m4a 暂不写。已有图片不覆盖。 */
     private fun tagDownloadedFile(
         file: java.io.File, ext: String, name: String, artist: String,
-        album: String, coverUrl: String
+        album: String, coverUrl: String, lyrics: String = ""
     ) {
         val coverBytes = fetchCoverBytesForTag(coverUrl)
         val tmp = java.io.File(file.parentFile, file.name + ".tag")
         val done = when (ext) {
-            "flac" -> tagFlac(file, tmp, name, artist, album, coverBytes)
-            "mp3" -> tagMp3(file, tmp, name, artist, album, coverBytes)
+            "flac" -> tagFlac(file, tmp, name, artist, album, coverBytes, lyrics)
+            "mp3" -> tagMp3(file, tmp, name, artist, album, coverBytes, lyrics)
             else -> false
         }
         if (done && tmp.exists() && tmp.length() > 1000) {
@@ -822,7 +822,7 @@ class KeepAliveService : Service() {
 
     private fun tagFlac(
         src: java.io.File, dst: java.io.File, name: String, artist: String,
-        album: String, coverBytes: ByteArray?
+        album: String, coverBytes: ByteArray?, lyrics: String = ""
     ): Boolean {
         val head = ByteArray(4)
         val blocks = ArrayList<Pair<Int, ByteArray>>()
@@ -877,7 +877,8 @@ class KeepAliveService : Service() {
                         val c = String(oldVc, off, cl, Charsets.UTF_8)
                         off += cl
                         val k = c.substringBefore('=').uppercase()
-                        if (k != "TITLE" && k != "ARTIST" && k != "ALBUM")
+                        if (k != "TITLE" && k != "ARTIST" && k != "ALBUM" &&
+                            !(lyrics.isNotEmpty() && k == "LYRICS"))
                             comments.add(c)
                     }
                 }
@@ -887,6 +888,7 @@ class KeepAliveService : Service() {
         if (name.isNotEmpty()) comments.add("TITLE=$name")
         if (artist.isNotEmpty()) comments.add("ARTIST=$artist")
         if (album.isNotEmpty()) comments.add("ALBUM=$album")
+        if (lyrics.isNotEmpty()) comments.add("LYRICS=$lyrics")
         val vc = java.io.ByteArrayOutputStream()
         val vb = vendor.toByteArray(Charsets.UTF_8)
         vc.write(le32(vb.size)); vc.write(vb)
@@ -942,7 +944,7 @@ class KeepAliveService : Service() {
 
     private fun tagMp3(
         src: java.io.File, dst: java.io.File, name: String, artist: String,
-        album: String, coverBytes: ByteArray?
+        album: String, coverBytes: ByteArray?, lyrics: String = ""
     ): Boolean {
         var audioStart = 0L
         var oldApic: ByteArray? = null
@@ -1010,6 +1012,18 @@ class KeepAliveService : Service() {
         frames.write(textFrame("TIT2", name))
         frames.write(textFrame("TPE1", artist))
         frames.write(textFrame("TALB", album))
+        if (lyrics.isNotEmpty()) {
+            // USLT：编码1(UTF-16) + 语言 zho + 描述空 + 歌词
+            val body = java.io.ByteArrayOutputStream()
+            body.write(1)
+            body.write("zho".toByteArray(Charsets.US_ASCII))
+            body.write(0xFF); body.write(0xFE); body.write(0); body.write(0)
+            body.write(lyrics.toByteArray(Charsets.UTF_16LE))
+            val b = body.toByteArray()
+            frames.write("USLT".toByteArray(Charsets.US_ASCII))
+            frames.write(be32(b.size)); frames.write(0); frames.write(0)
+            frames.write(b)
+        }
         if (coverBytes != null) {
             val body = java.io.ByteArrayOutputStream()
             body.write(0) // 描述 latin1
@@ -3776,7 +3790,7 @@ class KeepAliveService : Service() {
                         val dName = o.optString("name")
                         val dArtist = o.optString("artist")
                         val dFile = o.optString("filename").ifEmpty { dName + ".mp3" }
-                        dlExec.execute { runDownload(dKey, dUrl, dName, dArtist, dFile, o.optString("album"), o.optString("cover")) }
+                        dlExec.execute { runDownload(dKey, dUrl, dName, dArtist, dFile, o.optString("album"), o.optString("cover"), o.optString("lyrics")) }
                     }
                 } catch (_: Exception) {
                 }

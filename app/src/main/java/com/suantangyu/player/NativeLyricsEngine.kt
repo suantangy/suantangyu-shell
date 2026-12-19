@@ -68,6 +68,15 @@ object NativeLyricsEngine {
         // AI 创作作品自带实际歌词：直接用，不按歌名去平台匹配
         // （同名真歌的词会配进来，cheng 2026-12-19 实锤歌词不对）。
         // 无时间轴，按总时长把行均匀铺开，滚动大致跟唱。
+        val ownLrc = song.optString("lrc").trim()
+        if (ownLrc.isNotEmpty()) {
+            val parsed = AqLyrics.parseLrc(ownLrc)
+            if (parsed.size >= 2) {
+                lines = parsed
+                emit()
+                return
+            }
+        }
         val ownLyrics = song.optString("lyrics").trim()
         if (ownLyrics.isNotEmpty()) {
             val rawLines = ownLyrics.lines()

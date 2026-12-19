@@ -525,7 +525,11 @@ class MainActivity : AppCompatActivity() {
                             val ar = sj?.optString("artist", "")?.ifEmpty {
                                 sj.optString("singer", "")
                             } ?: ""
-                            NativeStoryStore.openWith(nm, ar.trim())
+                            NativeStoryStore.openWith(
+                                nm, ar.trim(),
+                                sj?.optString("lyrics", "") ?: "",
+                                sj?.optString("style", "") ?: ""
+                            )
                         }
                     } else if (tool == "switchsrc" || tool == "switchplat") {
                         startService(Intent(this, KeepAliveService::class.java).apply {
