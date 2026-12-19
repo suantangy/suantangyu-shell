@@ -703,6 +703,8 @@ object NativeCreateEngine {
         o.put("cover", w.cover)
         o.put("luri", w.url)
         o.put("source", "suno")
+        // 实际歌词随歌走：播放页直接用，不按歌名去平台匹配（会配到同名真歌的词）
+        if (w.lyrics.isNotEmpty()) o.put("lyrics", w.lyrics)
         if (w.durSec > 0) o.put("interval", w.durSec.toInt())
         return o
     }
@@ -773,6 +775,10 @@ object NativeCreateEngine {
                 }
                 if (nw.cover.isNotEmpty() && nw.cover != cur.cover) {
                     cur.cover = nw.cover
+                    changed = true
+                }
+                if (nw.lyrics.isNotEmpty() && nw.lyrics != cur.lyrics) {
+                    cur.lyrics = nw.lyrics
                     changed = true
                 }
             }

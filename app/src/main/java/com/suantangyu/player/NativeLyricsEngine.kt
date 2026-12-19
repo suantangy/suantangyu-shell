@@ -65,6 +65,26 @@ object NativeLyricsEngine {
             NativePlayerStore.lyrics = emptyList()
             NativePlayerStore.transOn = false
         }
+        // AI 创作作品自带实际歌词：直接用，不按歌名去平台匹配
+        // （同名真歌的词会配进来，cheng 2026-12-19 实锤歌词不对）。
+        // 无时间轴，按总时长把行均匀铺开，滚动大致跟唱。
+        val ownLyrics = song.optString("lyrics").trim()
+        if (ownLyrics.isNotEmpty()) {
+            val rawLines = ownLyrics.lines()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !(it.startsWith("[") && it.endsWith("]")) }
+            if (rawLines.isNotEmpty()) {
+                val dur = AqData.songDurationSec(song).toDouble()
+                val step = if (dur > 10) dur / rawLines.size else 4.0
+                lines = rawLines.mapIndexed { i, t -> AqLyrics.Line(i * step, t) }
+                emit()
+                return
+            }
+        }
+        if (song.optString("source") == "suno") {
+            // 创作作品没拿到歌词时宁可空着，也不配同名真歌的词
+            return
+        }
         AqData.io.execute {
             val out = try {
                 AqLyrics.fetchForSong(song) { myGen != gen }
