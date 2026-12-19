@@ -28,6 +28,8 @@ object NativeStorage {
         val o = JSONObject()
         try {
             for ((k, v) in p.all) {
+                // AI 创作的 key 与作品只存壳侧，不灌给数据页镜像
+                if (k == "aq_suno_key" || k == "aq_create_works") continue
                 if (v is String) o.put(k, v)
             }
         } catch (_: Exception) {

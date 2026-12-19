@@ -233,6 +233,9 @@ class MainActivity : AppCompatActivity() {
                 // 3.88.7：搜索页返回先回主页页签，不直接退出
                 NativeDockStore.collapsed = false
                 goPageNative("home")
+            } else if (NativeDockStore.page == "create") {
+                NativeDockStore.collapsed = false
+                goPageNative("home")
             } else if (NativeDockStore.page == "set" && NativeSetStore.popReady &&
                 NativeSetStore.overlay.isNotEmpty()
             ) {
@@ -871,6 +874,7 @@ class MainActivity : AppCompatActivity() {
             try { syncSearchView() } catch (_: Exception) {}
             try { syncLibView() } catch (_: Exception) {}
             try { syncSetView() } catch (_: Exception) {}
+            try { syncCreateView() } catch (_: Exception) {}
         } else {
             runJsOnPage("window.__aqDockGo&&window.__aqDockGo('$p')")
         }
@@ -925,6 +929,7 @@ class MainActivity : AppCompatActivity() {
                 syncSearchView()
                 syncLibView()
                 syncSetView()
+                syncCreateView()
             } catch (_: Exception) {
             }
         }
@@ -1212,6 +1217,11 @@ class MainActivity : AppCompatActivity() {
         // 3.108.51 单树：显隐改写槽位状态（旧版在此切独立视图 visibility）
         NativeSearchStore.slotShown = show
         NativeSearchStore.rootShown = show
+    }
+
+    /** AI 创作页显隐：纯原生页，只看页签 */
+    private fun syncCreateView() {
+        NativeCreateStore.slotShown = NativeDockStore.page == "create"
     }
 
     /** 3.86.5：主页独立视图的显隐与位置（跟快照 rect 走；INVISIBLE 保住滚动状态） */

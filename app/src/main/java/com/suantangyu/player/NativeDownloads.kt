@@ -42,6 +42,11 @@ object NativeDownloads {
         return true
     }
 
+    /** AI 创作：已有直链，跳过解析直接记账下载 */
+    fun downloadDirect(song: JSONObject, url: String) {
+        bookkeeping(song, url)
+    }
+
     /** 照网页 downloadWithUrl 的壳原生分支：算文件名、递下载、记名单 */
     private fun bookkeeping(song: JSONObject, url: String) {
         val act = MainActivity.instance ?: return

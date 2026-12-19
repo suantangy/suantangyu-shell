@@ -174,6 +174,7 @@ private const val D_PLAY = "M8 5v14l11-7z"
 private const val D_PAUSE = "M6 5h4v14H6zM14 5h4v14h-4z"
 private const val D_NEXT = "M6 4l10 8-10 8V4zm12 0h2v16h-2z"
 private const val D_HOME = "M12 3.2L4 10v10h5v-6h6v6h5V10l-8-6.8z"
+private const val D_CREATE = "M12 2.5l1.9 6.6 6.6 1.9-6.6 1.9L12 19.5l-1.9-6.6L3.5 11l6.6-1.9zM19 15.5l.8 2.7 2.7.8-2.7.8L19 22.5l-.8-2.7-2.7-.8 2.7-.8z"
 private const val D_LIB = "M4 5h16v2H4V5zm0 6h16v2H4v-2zm0 6h10v2H4v-2z"
 private const val D_GEAR =
     "M19.1 12.9a7.4 7.4 0 0 0 0-1.8l2-1.6a.5.5 0 0 0 .1-.6l-1.9-3.3a.5.5 0 0 0-.6-.2l-2.4 1a7 7 0 0 0-1.6-1l-.4-2.5a.5.5 0 0 0-.5-.4h-3.8a.5.5 0 0 0-.5.4l-.4 2.5a7 7 0 0 0-1.6 1l-2.4-1a.5.5 0 0 0-.6.2L2.7 8.9a.5.5 0 0 0 .1.6l2 1.6a7.4 7.4 0 0 0 0 1.8l-2 1.6a.5.5 0 0 0-.1.6l1.9 3.3a.5.5 0 0 0 .6.2l2.4-1a7 7 0 0 0 1.6 1l.4 2.5a.5.5 0 0 0 .5.4h3.8a.5.5 0 0 0 .5-.4l.4-2.5a7 7 0 0 0 1.6-1l2.4 1a.5.5 0 0 0 .6-.2l1.9-3.3a.5.5 0 0 0-.1-.6l-2-1.6zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"
@@ -969,7 +970,8 @@ private fun DockTabBar(
                     Triple("home", "主页", 0),
                     Triple("search", "搜索", 1),
                     Triple("lib", "资料库", 2),
-                    Triple("set", "设置", 3)
+                    Triple("create", "创作", 3),
+                    Triple("set", "设置", 4)
                 )
                 for ((p, label, _) in tabs) {
                     val on = page == p
@@ -990,6 +992,7 @@ private fun DockTabBar(
                                 "home" -> DockSvg(D_HOME, 24.dp, col)
                                 "search" -> DockSearchIcon(24.dp, col)
                                 "lib" -> DockSvg(D_LIB, 24.dp, col)
+                                "create" -> DockSvg(D_CREATE, 24.dp, col)
                                 else -> DockSvg(D_GEAR, 24.dp, col)
                             }
                         }

@@ -124,6 +124,9 @@ fun ShellRoot(
             ShellSlot(shown = NativeSetStore.slotShown) {
                 NativeSetRoot(onAction = onSetAction)
             }
+            ShellSlot(shown = NativeCreateStore.slotShown) {
+                NativeCreateRoot()
+            }
 
             // 标题行：自带 headerNow() 门控，层序在页签页之上、详情之下
             Box(Modifier.fillMaxSize().zIndex(2f)) {
@@ -141,7 +144,8 @@ fun ShellRoot(
         // 站源菜单：内容区之上、Dock 之下（旧总盖层同位）
         if (NativeHomeStore.platMenuShown &&
             (NativeDockStore.page == "home" || NativeDockStore.page == "search" ||
-                NativeDockStore.page == "lib" || NativeDockStore.page == "set")
+                NativeDockStore.page == "lib" || NativeDockStore.page == "set" ||
+                NativeDockStore.page == "create")
         ) {
             HomePlatMenu(
                 onSelect = onPlatMenuSelect,
