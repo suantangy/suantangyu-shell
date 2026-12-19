@@ -1073,7 +1073,8 @@ object NativeCreateEngine {
     private fun mimeOf(name: String): String =
         when (name.substringAfterLast('.', "").lowercase()) {
             "wav" -> "audio/wav"
-            "m4a", "mp4", "aac" -> "audio/mp4"
+            "m4a", "mp4" -> "audio/mp4"
+            "aac" -> "audio/aac"
             "flac" -> "audio/flac"
             "ogg" -> "audio/ogg"
             else -> "audio/mpeg"
@@ -1103,7 +1104,7 @@ object NativeCreateEngine {
                 val data = JSONObject(text).optJSONObject("data")
                 val vid = data?.optString("voice_id") ?: ""
                 if (vid.isEmpty()) throw ApiError("音色没建出来，再试一次")
-                ui { st.selVoiceId = vid }
+                if (!enhanced) ui { st.selVoiceId = vid }
                 if (enhanced) {
                     toast("强化克隆处理中，好了会提示")
                     // 轮询音色列表到就绪（最长约 5 分钟），好了自动选上
@@ -1130,6 +1131,7 @@ object NativeCreateEngine {
                         }
                     }
                     if (ready) {
+                        ui { st.selVoiceId = vid }
                         toast("强化音色建好了，已选上")
                     } else {
                         toast("强化克隆还在处理，过会儿点「选择/新建」刷新")
@@ -1175,13 +1177,12 @@ object NativeCreateEngine {
             return
         }
         val body = JSONObject()
-        body.put("model", st.fModel)
+        body.put("model", "suno-v6.1")
         body.put("voice_id", st.selVoiceId)
         body.put("song_clip_id", w.id)
         if (w.lyrics.isNotEmpty()) body.put("lyrics", w.lyrics)
         if (w.style.isNotEmpty()) body.put("style_requirements", w.style)
         if (w.title.isNotEmpty()) body.put("title", w.title + "（音色翻唱）")
-        if (st.fMax) body.put("max_mode", true)
         submitClips("音色翻唱", "/api/music/voice-profile/cover", body, "音色翻唱", sourceId = w.id)
     }
 
@@ -1203,7 +1204,7 @@ object NativeCreateEngine {
                     "/api/music/upload-source",
                     mapOf(
                         "file_name" to name, "upload_type" to "file_upload",
-                        "model" to st.fModel
+                        "model" to "suno-v6.1"
                     ),
                     name, bytes, mimeOf(name)
                 )
@@ -1214,12 +1215,11 @@ object NativeCreateEngine {
                 ui { st.submitting = false; st.submitLabel = "" }
                 val body = JSONObject()
                 body.put("sourceClipId", clipId)
-                body.put("model", st.fModel)
+                body.put("model", "suno-v6.1")
                 body.put("customMode", true)
                 if (lyrics.trim().isNotEmpty()) body.put("prompt", lyrics.trim())
                 if (style.trim().isNotEmpty()) body.put("style", style.trim())
                 body.put("title", name.substringBeforeLast('.') + "（翻唱）")
-                if (st.fMax) body.put("max_mode", true)
                 submitClips("上传翻唱", "/api/music/generate-from-source", body, "上传翻唱")
             } catch (e: Exception) {
                 toast(e.message ?: "上传翻唱失败")
@@ -1364,7 +1364,7 @@ object NativeCreateEngine {
 
     fun replaceSection(w: CreateWork, startS: Double, endS: Double, newLyrics: String) {
         val body = JSONObject()
-        body.put("model", NativeCreateStore.fModel)
+        body.put("model", "suno-v6.1")
         body.put("audioId", w.id)
         body.put("startSeconds", startS)
         body.put("endSeconds", endS)
@@ -1372,7 +1372,6 @@ object NativeCreateEngine {
         if (newLyrics.trim().isNotEmpty()) body.put("infillLyrics", newLyrics.trim())
         if (w.style.isNotEmpty()) body.put("style", w.style)
         if (w.title.isNotEmpty()) body.put("title", w.title + "（替换段落）")
-        if (NativeCreateStore.fMax) body.put("max_mode", true)
         submitClips("替换段落", "/api/music/replace-section", body, "替换段落", sourceId = w.id)
     }
 
@@ -1386,65 +1385,59 @@ object NativeCreateEngine {
 
     fun addInstrumental(w: CreateWork, style: String) {
         val body = JSONObject()
-        body.put("model", NativeCreateStore.fModel)
+        body.put("model", "suno-v6.1")
         body.put("source_clip_id", w.id)
         if (style.trim().isNotEmpty()) body.put("style_tags", style.trim())
         if (w.title.isNotEmpty()) body.put("song_title", w.title + "（加伴奏）")
-        if (NativeCreateStore.fMax) body.put("max_mode", true)
         submitClips("加伴奏", "/api/music/add-instrumental", body, "加伴奏", sourceId = w.id)
     }
 
     fun addVocal(w: CreateWork, lyrics: String, style: String) {
         val body = JSONObject()
-        body.put("model", NativeCreateStore.fModel)
+        body.put("model", "suno-v6.1")
         body.put("source_clip_id", w.id)
         if (lyrics.trim().isNotEmpty()) body.put("lyrics", lyrics.trim())
         if (style.trim().isNotEmpty()) body.put("style_tags", style.trim())
         if (w.title.isNotEmpty()) body.put("song_title", w.title + "（加人声）")
-        if (NativeCreateStore.fMax) body.put("max_mode", true)
         submitClips("加人声", "/api/music/add-vocal", body, "加人声", sourceId = w.id)
     }
 
     fun addStem(w: CreateWork, tag: String) {
         val body = JSONObject()
-        body.put("model", NativeCreateStore.fModel)
+        body.put("model", "suno-v6.1")
         body.put("source_clip_id", w.id)
         body.put("stem_control_tags", tag.trim().take(120))
         if (w.title.isNotEmpty()) body.put("song_title", w.title + "（加轨）")
-        if (NativeCreateStore.fMax) body.put("max_mode", true)
         submitClips("加轨", "/api/music/add-stem", body, "加轨", sourceId = w.id)
     }
 
     fun inspo(w: CreateWork, style: String) {
         val body = JSONObject()
-        body.put("model", NativeCreateStore.fModel)
+        body.put("model", "suno-v6.1")
         body.put("playlist_clip_ids", JSONArray().put(w.id))
         if (style.trim().isNotEmpty()) body.put("style_tags", style.trim())
         if (w.title.isNotEmpty()) body.put("song_title", w.title + "（灵感）")
-        if (NativeCreateStore.fMax) body.put("max_mode", true)
         submitClips("灵感", "/api/music/inspo", body, "灵感", sourceId = w.id)
     }
 
     fun sample(w: CreateWork, startS: Double, endS: Double, style: String) {
         val body = JSONObject()
-        body.put("model", NativeCreateStore.fModel)
+        body.put("model", "suno-v6.1")
         body.put("source_clip_id", w.id)
         body.put("mode", "chop")
         body.put("start_seconds", startS)
         body.put("end_seconds", endS)
         if (style.trim().isNotEmpty()) body.put("style_tags", style.trim())
         if (w.title.isNotEmpty()) body.put("song_title", w.title + "（采样）")
-        if (NativeCreateStore.fMax) body.put("max_mode", true)
         submitClips("采样", "/api/music/sample", body, "采样", sourceId = w.id)
     }
 
     fun mashup(w: CreateWork, other: CreateWork) {
         val body = JSONObject()
-        body.put("model", NativeCreateStore.fModel)
+        body.put("model", "suno-v6.1")
         body.put("mashup_clip_ids", JSONArray().put(w.id).put(other.id))
         if (w.style.isNotEmpty()) body.put("style_tags", w.style)
         body.put("song_title", (w.title + " × " + other.title).take(100))
-        if (NativeCreateStore.fMax) body.put("max_mode", true)
         submitClips("融合", "/api/music/mashup", body, "融合", sourceId = w.id)
     }
 
@@ -1457,7 +1450,7 @@ object NativeCreateEngine {
 
     fun vocalRemoval(w: CreateWork) {
         val body = JSONObject()
-        body.put("model", NativeCreateStore.fModel)
+        body.put("model", "suno-v6.1")
         body.put("source_clip_id", w.id)
         if (w.title.isNotEmpty()) body.put("song_title", w.title)
         submitClips(
@@ -1880,6 +1873,7 @@ fun NativeCreateRoot() {
     var mashWork by remember { mutableStateOf<CreateWork?>(null) }
     var concatWork by remember { mutableStateOf<CreateWork?>(null) }
     var vocalWork by remember { mutableStateOf<CreateWork?>(null) }
+    var remasterWork by remember { mutableStateOf<CreateWork?>(null) }
     var identityDialog by remember { mutableStateOf(false) }
     var idName by remember { mutableStateOf("") }
     var idNumber by remember { mutableStateOf("") }
@@ -1931,7 +1925,7 @@ fun NativeCreateRoot() {
                 state = listState,
                 modifier = Modifier.weight(1f),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                    start = 16.dp, end = 16.dp, top = 14.dp, bottom = 150.dp
+                    start = 20.dp, end = 20.dp, top = 0.dp, bottom = 150.dp
                 )
             ) {
             item {
@@ -2161,7 +2155,7 @@ fun NativeCreateRoot() {
                         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
                     ) {
                         CreateChip(
-                            "上传音频翻唱（" + (if (st.fMax) "1.2" else "0.6") + " 元）",
+                            "上传音频翻唱（0.6 元）",
                             false, pal
                         ) { uploadDialog = true }
                         CreateChip("音效（0.6 元）", false, pal) { soundsDialog = true }
@@ -2299,7 +2293,7 @@ fun NativeCreateRoot() {
                 val opts = if (w.status == "completed") listOf(
                     "播放", "下载到资料库", "续写（0.6 元）", "翻唱（0.6 元）",
                     "母带重制（0.6 元）",
-                    "用我的音色翻唱（" + (if (st.fMax) "2.4" else "1.2") + " 元）", "再创作",
+                    "用我的音色翻唱（1.2 元）", "再创作",
                     "分轨", "编辑", "更多下载", "删除"
                 ) else listOf("删除")
                 for (opt in opts) {
@@ -2323,9 +2317,8 @@ fun NativeCreateRoot() {
                                         coverStyle = w.style
                                         coverWork = w
                                     }
-                                    "母带重制（0.6 元）" -> NativeCreateEngine.remaster(w)
-                                    "用我的音色翻唱（" +
-                                        (if (st.fMax) "2.4" else "1.2") + " 元）" ->
+                                    "母带重制（0.6 元）" -> remasterWork = w
+                                    "用我的音色翻唱（1.2 元）" ->
                                         NativeCreateEngine.voiceCoverWork(w)
                                     "再创作" -> againWork = w
                                     "更多下载" -> dlWork = w
@@ -2658,8 +2651,7 @@ fun NativeCreateRoot() {
         if (uploadDialog) {
             CreateDialog("上传音频翻唱", pal, onDismiss = { uploadDialog = false }) {
                 Text(
-                    "选手机里一首歌上传（免费），再按新风格翻唱，" +
-                        (if (st.fMax) "1.2" else "0.6") + " 元出 2 首。" +
+                    "选手机里一首歌上传（免费），再按新风格翻唱，0.6 元出 2 首。" +
                         "歌词用上面歌词框里的，空着就让它自己唱。",
                     color = pal.label2, fontSize = 13.sp, lineHeight = 19.sp
                 )
@@ -2775,7 +2767,7 @@ fun NativeCreateRoot() {
 
         againWork?.let { w ->
             CreateDialog("再创作", pal, onDismiss = { againWork = null }) {
-                val p06 = if (st.fMax) "1.2" else "0.6"
+                val p06 = "0.6"
                 val opts = listOf(
                     "替换段落（" + p06 + " 元）", "改歌词（0.6 元）",
                     "加伴奏（" + p06 + " 元）", "加人声（" + p06 + " 元）",
@@ -2874,7 +2866,7 @@ fun NativeCreateRoot() {
                 Spacer(Modifier.height(16.dp))
                 CreatePinkBtn(
                     opKind + "（" +
-                        (if (st.fMax && opKind != "改歌词") "1.2" else "0.6") + " 元）",
+                        "0.6 元）",
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     val a = opStart.toDoubleOrNull() ?: -1.0
@@ -2910,7 +2902,7 @@ fun NativeCreateRoot() {
             CreateDialog("融合", pal, onDismiss = { mashWork = null }) {
                 Text(
                     "选另一首作品，两首合成一首新歌（" +
-                        (if (st.fMax) "1.2" else "0.6") + " 元出 2 首）",
+                        "0.6 元出 2 首）",
                     color = pal.label2, fontSize = 13.sp
                 )
                 Spacer(Modifier.height(10.dp))
@@ -3035,6 +3027,20 @@ fun NativeCreateRoot() {
                             idName, idNumber, idPhone, idEmail
                         ) { identityDialog = false }
                     }
+                }
+            }
+        }
+
+        remasterWork?.let { w ->
+            CreateDialog("母带重制", pal, onDismiss = { remasterWork = null }) {
+                Text(
+                    "把这首歌重新做一遍母带，出 2 个版本，扣 0.6 元。原歌不动。",
+                    color = pal.label2, fontSize = 13.sp, lineHeight = 19.sp
+                )
+                Spacer(Modifier.height(16.dp))
+                CreatePinkBtn("确认母带重制（0.6 元）", modifier = Modifier.fillMaxWidth()) {
+                    remasterWork = null
+                    NativeCreateEngine.remaster(w)
                 }
             }
         }

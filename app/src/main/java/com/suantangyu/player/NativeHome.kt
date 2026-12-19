@@ -1469,7 +1469,7 @@ fun HomeHeaderNative() {
                     // 网页 TITLES.set 同为写死常量
                     "设置"
                 } else if (NativeDockStore.page == "create") {
-                    "创作"
+                    "AI创作"
                 } else {
                     st.titleText
                 },
