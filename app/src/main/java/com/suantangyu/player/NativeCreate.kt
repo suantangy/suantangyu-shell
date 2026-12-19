@@ -32,6 +32,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -90,6 +92,17 @@ object NativeCreateStore {
     var fLyrics by mutableStateOf("")
     var fStyle by mutableStateOf("")
     var fVocal by mutableStateOf("f") // f/m/inst
+    // 高级参数
+    var fModel by mutableStateOf("suno-v6.1")
+    var fMax by mutableStateOf(false)
+    var fVariety by mutableStateOf(-1) // -1 不传，0-4
+    var fNegative by mutableStateOf("")
+    var fStyleWeight by mutableStateOf(-1.0) // -1 不传
+    var fWeird by mutableStateOf(-1.0)
+    // 克隆音色
+    var voices by mutableStateOf<List<Pair<String, String>>>(emptyList()) // voice_id to 名称
+    var selVoiceId by mutableStateOf("")
+    var voiceBusy by mutableStateOf(false)
 
     fun key(): String = (NativeStorage.get("aq_suno_key") ?: "").trim()
 
@@ -167,7 +180,7 @@ object NativeCreateEngine {
     }
     private val polling = HashSet<String>()
 
-    private fun toast(msg: String) {
+    fun toast(msg: String) {
         val act = MainActivity.instance ?: return
         act.runOnUiThread {
             try { Toast.makeText(act, msg, Toast.LENGTH_SHORT).show() } catch (_: Exception) {}
@@ -337,10 +350,32 @@ object NativeCreateEngine {
             toast("歌词/风格/标题太长了")
             return
         }
+        if (st.selVoiceId.isNotEmpty() && st.fVocal != "inst") {
+            // 选了克隆音色：走音色唱新歌（1.2 元出 2 首，Max 2.4 元）
+            val vb = JSONObject()
+            vb.put("model", st.fModel)
+            vb.put("voice_id", st.selVoiceId)
+            if (st.fLyrics.trim().isNotEmpty()) vb.put("lyrics", st.fLyrics.trim())
+            vb.put("style_requirements", style)
+            if (st.fTitle.trim().isNotEmpty()) vb.put("title", st.fTitle.trim())
+            if (st.fNegative.trim().isNotEmpty()) vb.put("negative_tags", st.fNegative.trim())
+            vb.put("vocal_gender", st.fVocal)
+            if (st.fMax) vb.put("max_mode", true)
+            if (st.fVariety >= 0) vb.put("variety", st.fVariety)
+            if (st.fStyleWeight >= 0) vb.put("style_weight", st.fStyleWeight)
+            if (st.fWeird >= 0) vb.put("weirdness_constraint", st.fWeird)
+            submitClips("音色生成", "/api/music/voice-profile/cover", vb, "音色生成")
+            return
+        }
         val body = JSONObject()
-        body.put("model", "suno-v6.1")
+        body.put("model", st.fModel)
         body.put("style_tags", style)
         if (st.fTitle.trim().isNotEmpty()) body.put("song_title", st.fTitle.trim())
+        if (st.fNegative.trim().isNotEmpty()) body.put("negative_tags", st.fNegative.trim())
+        if (st.fMax) body.put("max_mode", true)
+        if (st.fVariety >= 0) body.put("variety", st.fVariety)
+        if (st.fStyleWeight >= 0) body.put("style_weight", st.fStyleWeight)
+        if (st.fWeird >= 0) body.put("weirdness_constraint", st.fWeird)
         if (st.fVocal == "inst") {
             body.put("instrumental", true)
         } else {
@@ -930,6 +965,364 @@ object NativeCreateEngine {
         }
     }
 
+
+    // ---------------- 二期生成侧：音色/上传/音效/演讲/MIDI/扩写 ----------------
+
+    /** multipart 上传（音色样本、源音频）：fields 文本字段 + file 文件 */
+    private fun httpMultipart(
+        path: String, fields: Map<String, String>,
+        fileName: String, fileBytes: ByteArray, mime: String
+    ): String {
+        val key = NativeCreateStore.key()
+        if (key.isEmpty()) throw ApiError("还没填 key")
+        val boundary = "aq" + UUID.randomUUID().toString().replace("-", "")
+        var conn: HttpURLConnection? = null
+        try {
+            conn = URL(BASE + path).openConnection() as HttpURLConnection
+            conn.requestMethod = "POST"
+            conn.connectTimeout = 30000
+            conn.readTimeout = 300000
+            conn.doOutput = true
+            conn.setRequestProperty("Authorization", "Bearer $key")
+            conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+            conn.outputStream.use { out ->
+                fun w(t: String) = out.write(t.toByteArray(Charsets.UTF_8))
+                for ((k, v) in fields) {
+                    w("--$boundary\r\nContent-Disposition: form-data; name=\"$k\"\r\n\r\n$v\r\n")
+                }
+                w("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"$fileName\"\r\nContent-Type: $mime\r\n\r\n")
+                out.write(fileBytes)
+                w("\r\n--$boundary--\r\n")
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = if (stream != null) {
+                val t = stream.readBytes().toString(Charsets.UTF_8)
+                try { stream.close() } catch (_: Exception) {}
+                t
+            } else ""
+            if (code !in 200..299) throw ApiError(errText(code, text))
+            try {
+                val o = JSONObject(text)
+                if (o.has("success") && !o.optBoolean("success", true)) {
+                    throw ApiError(o.optString("message").ifEmpty { "请求失败" })
+                }
+            } catch (e: ApiError) {
+                throw e
+            } catch (_: Exception) {
+            }
+            return text
+        } catch (e: ApiError) {
+            throw e
+        } catch (e: Exception) {
+            throw ApiError("网络失败：" + (e.message ?: e.javaClass.simpleName), definite = false)
+        } finally {
+            try { conn?.disconnect() } catch (_: Exception) {}
+        }
+    }
+
+    fun readUriBytes(uriStr: String): Pair<String, ByteArray>? {
+        val act = MainActivity.instance ?: return null
+        return try {
+            val uri = android.net.Uri.parse(uriStr)
+            var name = "audio.mp3"
+            act.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                val i = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (i >= 0 && c.moveToFirst()) name = c.getString(i) ?: name
+            }
+            val bytes = act.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: return null
+            name to bytes
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun refreshVoices() {
+        val st = NativeCreateStore
+        if (st.key().isEmpty()) return
+        io.execute {
+            try {
+                val text = http("GET", "/api/music/voice-profile/list", null, 30000)
+                val data = JSONObject(text).opt("data")
+                val arr = when (data) {
+                    is JSONArray -> data
+                    is JSONObject -> data.optJSONArray("items") ?: data.optJSONArray("voices")
+                        ?: JSONArray()
+                    else -> JSONArray()
+                }
+                val list = ArrayList<Pair<String, String>>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val id = o.optString("voice_id")
+                    if (id.isEmpty()) continue
+                    if (o.optString("status").isNotEmpty() &&
+                        o.optString("status") != "ready"
+                    ) continue
+                    list.add(id to o.optString("title").ifEmpty { "我的音色" })
+                }
+                ui {
+                    st.voices = list
+                    if (st.selVoiceId.isNotEmpty() && list.none { it.first == st.selVoiceId }) {
+                        st.selVoiceId = ""
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun createVoice(uriStr: String, enhanced: Boolean) {
+        val st = NativeCreateStore
+        if (st.voiceBusy || st.key().isEmpty()) return
+        st.voiceBusy = true
+        io.execute {
+            try {
+                val (name, bytes) = readUriBytes(uriStr)
+                    ?: throw ApiError("读不到这个文件")
+                if (bytes.size > 10 * 1024 * 1024) {
+                    throw ApiError("样本超过 10MB，先剪短或压缩")
+                }
+                val title = name.substringBeforeLast('.').ifEmpty { "我的音色" }
+                val text = httpMultipart(
+                    "/api/music/voice-profile/create",
+                    mapOf(
+                        "title" to title, "file_name" to name,
+                        "source_file_name" to name, "source_kind" to "upload",
+                        "enhanced" to enhanced.toString()
+                    ),
+                    name, bytes, "audio/mpeg"
+                )
+                val data = JSONObject(text).optJSONObject("data")
+                val vid = data?.optString("voice_id") ?: ""
+                if (vid.isEmpty()) throw ApiError("音色没建出来，再试一次")
+                ui { st.selVoiceId = vid }
+                toast(
+                    if (enhanced) "强化克隆已提交，处理完出现在音色列表"
+                    else "音色建好了，已选上，生成就是用这个声音唱"
+                )
+                refreshVoices()
+            } catch (e: Exception) {
+                toast(e.message ?: "建音色失败")
+            } finally {
+                ui { st.voiceBusy = false }
+                refreshBalance()
+            }
+        }
+    }
+
+    fun deleteVoice(voiceId: String) {
+        io.execute {
+            try {
+                http(
+                    "POST", "/api/music/voice-profile/delete",
+                    JSONObject().put("voice_id", voiceId), 30000
+                )
+                ui {
+                    if (NativeCreateStore.selVoiceId == voiceId) {
+                        NativeCreateStore.selVoiceId = ""
+                    }
+                }
+                toast("音色已删除")
+                refreshVoices()
+            } catch (e: Exception) {
+                toast(e.message ?: "删除失败")
+            }
+        }
+    }
+
+    /** 用克隆音色翻唱已有作品 */
+    fun voiceCoverWork(w: CreateWork) {
+        val st = NativeCreateStore
+        if (st.selVoiceId.isEmpty()) {
+            toast("先在上面选一个克隆音色")
+            return
+        }
+        val body = JSONObject()
+        body.put("model", st.fModel)
+        body.put("voice_id", st.selVoiceId)
+        body.put("song_clip_id", w.id)
+        if (w.lyrics.isNotEmpty()) body.put("lyrics", w.lyrics)
+        if (w.style.isNotEmpty()) body.put("style_requirements", w.style)
+        if (w.title.isNotEmpty()) body.put("title", w.title + "（音色翻唱）")
+        if (st.fMax) body.put("max_mode", true)
+        submitClips("音色翻唱", "/api/music/voice-profile/cover", body, "音色翻唱", sourceId = w.id)
+    }
+
+    /** 上传本地音频翻唱：先免费上传拿 clip，再翻唱 */
+    fun uploadCover(uriStr: String, style: String, lyrics: String) {
+        val st = NativeCreateStore
+        if (st.submitting) return
+        if (st.key().isEmpty()) {
+            toast("先填 key")
+            return
+        }
+        st.submitting = true
+        st.submitLabel = "上传中…"
+        io.execute {
+            try {
+                val (name, bytes) = readUriBytes(uriStr)
+                    ?: throw ApiError("读不到这个文件")
+                val text = httpMultipart(
+                    "/api/music/upload-source",
+                    mapOf(
+                        "file_name" to name, "upload_type" to "file_upload",
+                        "model" to st.fModel
+                    ),
+                    name, bytes, "audio/mpeg"
+                )
+                val o = JSONObject(text)
+                val clipId = o.optString("clip_id")
+                    .ifEmpty { o.optJSONObject("data")?.optString("clip_id") ?: "" }
+                if (clipId.isEmpty()) throw ApiError("上传没成功，再试一次")
+                ui { st.submitting = false; st.submitLabel = "" }
+                val body = JSONObject()
+                body.put("sourceClipId", clipId)
+                body.put("model", st.fModel)
+                body.put("customMode", true)
+                if (lyrics.trim().isNotEmpty()) body.put("prompt", lyrics.trim())
+                if (style.trim().isNotEmpty()) body.put("style", style.trim())
+                body.put("title", name.substringBeforeLast('.') + "（翻唱）")
+                if (st.fMax) body.put("max_mode", true)
+                submitClips("上传翻唱", "/api/music/generate-from-source", body, "上传翻唱")
+            } catch (e: Exception) {
+                toast(e.message ?: "上传翻唱失败")
+                ui { st.submitting = false; st.submitLabel = "" }
+            }
+        }
+    }
+
+    fun sounds(desc: String, loop: Boolean) {
+        val body = JSONObject()
+        body.put("model", "suno-v6")
+        body.put("description", desc.trim())
+        body.put("type", if (loop) "loop" else "one_shot")
+        body.put("loop", loop)
+        submitClips("音效", "/api/music/sounds", body, "音效")
+    }
+
+    fun speech(script: String, tone: String, gender: String, backing: Boolean) {
+        val st = NativeCreateStore
+        val body = JSONObject()
+        body.put("script", script.trim())
+        if (tone.trim().isNotEmpty()) body.put("tone", tone.trim())
+        if (gender.isNotEmpty()) body.put("gender", gender)
+        body.put("backing_music", backing)
+        body.put("model", st.fModel)
+        if (st.fTitle.trim().isNotEmpty()) body.put("song_title", st.fTitle.trim())
+        if (st.fMax) body.put("max_mode", true)
+        if (st.fVariety >= 0) body.put("variety", st.fVariety)
+        submitClips("演讲", "/api/music/speech", body, "演讲")
+    }
+
+    fun midiGenerate(uriStr: String, vocal: Boolean) {
+        val st = NativeCreateStore
+        if (st.submitting) return
+        if (st.key().isEmpty()) {
+            toast("先填 key")
+            return
+        }
+        if (st.fStyle.trim().isEmpty()) {
+            toast("先填风格，MIDI 生成要靠风格编曲")
+            return
+        }
+        if (vocal && st.fLyrics.trim().isEmpty()) {
+            toast("人声模式要先填歌词")
+            return
+        }
+        st.submitting = true
+        st.submitLabel = "读 MIDI…"
+        io.execute {
+            try {
+                val (name, bytes) = readUriBytes(uriStr)
+                    ?: throw ApiError("读不到这个文件")
+                if (bytes.size > 10 * 1024 * 1024) throw ApiError("MIDI 超过 10MB")
+                val body = JSONObject()
+                body.put("model", "suno-v6-wild")
+                body.put("mode", if (vocal) "vocal" else "instrumental")
+                body.put(
+                    "midi_base64",
+                    android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+                )
+                body.put("style_tags", st.fStyle.trim())
+                if (vocal) body.put("lyrics", st.fLyrics.trim())
+                if (st.fTitle.trim().isNotEmpty()) body.put("song_title", st.fTitle.trim())
+                if (st.fNegative.trim().isNotEmpty()) {
+                    body.put("negative_tags", st.fNegative.trim())
+                }
+                if (st.fMax) body.put("max_mode", true)
+                if (st.fVariety >= 0) body.put("variety", st.fVariety)
+                ui { st.submitting = false; st.submitLabel = "" }
+                submitClips("MIDI 生成", "/api/music/midi", body, "MIDI 生成")
+            } catch (e: Exception) {
+                toast(e.message ?: "MIDI 生成失败")
+                ui { st.submitting = false; st.submitLabel = "" }
+            }
+        }
+    }
+
+    fun boostStyle() {
+        val st = NativeCreateStore
+        if (st.key().isEmpty()) {
+            toast("先填 key")
+            return
+        }
+        if (st.fStyle.trim().isEmpty() && st.fLyrics.trim().isEmpty()) {
+            toast("先填一点风格或歌词，再扩写")
+            return
+        }
+        io.execute {
+            try {
+                val body = JSONObject()
+                body.put("model", st.fModel)
+                if (st.fStyle.trim().isNotEmpty()) body.put("originalTags", st.fStyle.trim())
+                if (st.fLyrics.trim().isNotEmpty()) body.put("lyrics", st.fLyrics.trim())
+                body.put("instrumental", st.fVocal == "inst")
+                val text = http("POST", "/api/music/boost-style", body, 60000)
+                val up = JSONObject(text).optJSONObject("data")
+                    ?.optString("upsampledStyle") ?: ""
+                if (up.isEmpty()) throw ApiError("没扩写出来，再试一次")
+                ui { st.fStyle = up }
+                toast("风格已扩写")
+            } catch (e: Exception) {
+                toast(e.message ?: "扩写失败")
+            }
+        }
+    }
+
+    fun promptSuggestions() {
+        val st = NativeCreateStore
+        if (st.key().isEmpty()) {
+            toast("先填 key")
+            return
+        }
+        io.execute {
+            try {
+                val text = http(
+                    "POST", "/api/prompts/suggestions",
+                    JSONObject().put("model", st.fModel), 60000
+                )
+                val data = JSONObject(text).optJSONObject("data")
+                val tags = data?.optJSONArray("tags")
+                val tagStr = if (tags != null) {
+                    (0 until tags.length()).mapNotNull { tags.optString(it) }
+                        .filter { it.isNotEmpty() }.joinToString(", ")
+                } else ""
+                val theme = data?.optJSONArray("lyrics_prompts")?.optString(0) ?: ""
+                if (tagStr.isEmpty() && theme.isEmpty()) throw ApiError("没拿到灵感，再试一次")
+                ui {
+                    if (tagStr.isNotEmpty()) st.fStyle = tagStr
+                }
+                toast(
+                    if (theme.isNotEmpty()) "灵感：" + theme + "（风格已填好）"
+                    else "风格灵感已填好"
+                )
+            } catch (e: Exception) {
+                toast(e.message ?: "拿灵感失败")
+            }
+        }
+    }
+
     fun download(w: CreateWork) {
         if (w.status != "completed" || w.url.isEmpty()) {
             toast("生成完才能下载")
@@ -1148,12 +1541,46 @@ fun NativeCreateRoot() {
     var fadeDir by remember { mutableStateOf("out") }
     var fadeSec by remember { mutableStateOf("3") }
     var speedWork by remember { mutableStateOf<CreateWork?>(null) }
+    var reverseWork by remember { mutableStateOf<CreateWork?>(null) }
+    var advancedOpen by remember { mutableStateOf(false) }
+    var voiceDialog by remember { mutableStateOf(false) }
+    var voiceEnhanced by remember { mutableStateOf(false) }
+    var soundsDialog by remember { mutableStateOf(false) }
+    var soundsDesc by remember { mutableStateOf("") }
+    var soundsLoop by remember { mutableStateOf(false) }
+    var speechDialog by remember { mutableStateOf(false) }
+    var speechScript by remember { mutableStateOf("") }
+    var speechTone by remember { mutableStateOf("") }
+    var speechGender by remember { mutableStateOf("f") }
+    var speechBacking by remember { mutableStateOf(true) }
+    var uploadDialog by remember { mutableStateOf(false) }
+    var uploadStyle by remember { mutableStateOf("") }
+    var midiDialog by remember { mutableStateOf(false) }
+    var midiVocal by remember { mutableStateOf(false) }
+    val voicePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) NativeCreateEngine.createVoice(uri.toString(), voiceEnhanced)
+    }
+    val uploadPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            NativeCreateEngine.uploadCover(uri.toString(), uploadStyle, st.fLyrics)
+        }
+    }
+    val midiPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) NativeCreateEngine.midiGenerate(uri.toString(), midiVocal)
+    }
 
     LaunchedEffect(st.slotShown) {
         if (st.slotShown) {
             st.ensureLoaded()
             NativeCreateEngine.refreshBalance()
             NativeCreateEngine.pollPending()
+            NativeCreateEngine.refreshVoices()
         }
     }
 
@@ -1257,6 +1684,127 @@ fun NativeCreateRoot() {
                         Modifier.fillMaxWidth()
                     )
                     Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(10.dp))
+                    Row {
+                        for ((label, act) in listOf<Pair<String, () -> Unit>>(
+                            "风格扩写" to { NativeCreateEngine.boostStyle() },
+                            "随机灵感" to { NativeCreateEngine.promptSuggestions() }
+                        )) {
+                            Box(
+                                Modifier.clip(RoundedCornerShape(14.dp)).background(pal.fill)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) { act() }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text(label, color = accent, fontSize = 13.sp, fontWeight = FontWeight(600))
+                            }
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Box(
+                            Modifier.clip(RoundedCornerShape(14.dp)).background(pal.fill)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) { advancedOpen = !advancedOpen }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                if (advancedOpen) "收起高级参数" else "高级参数",
+                                color = pal.label2, fontSize = 13.sp, fontWeight = FontWeight(600)
+                            )
+                        }
+                    }
+                    if (advancedOpen) {
+                        Spacer(Modifier.height(14.dp))
+                        Text("模型", color = pal.label3, fontSize = 12.sp)
+                        Spacer(Modifier.height(6.dp))
+                        FlowRow(
+                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
+                        ) {
+                            for ((v, t) in listOf(
+                                "suno-v6.1" to "V6.1", "suno-v6.1-wild" to "V6.1 Wild",
+                                "suno-v6" to "V6", "suno-v6-wild" to "V6 Wild",
+                                "suno-v6-mini" to "V6 Mini"
+                            )) {
+                                CreateChip(t, st.fModel == v, pal) { st.fModel = v }
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Text("变化程度（不选是默认）", color = pal.label3, fontSize = 12.sp)
+                        Spacer(Modifier.height(6.dp))
+                        FlowRow(
+                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
+                        ) {
+                            for ((v, t) in listOf(
+                                -1 to "默认", 0 to "关", 1 to "正常",
+                                2 to "高", 3 to "更高", 4 to "最大"
+                            )) {
+                                CreateChip(t, st.fVariety == v, pal) { st.fVariety = v }
+                            }
+                            CreateChip("Max Mode（双倍价）", st.fMax, pal) { st.fMax = !st.fMax }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Text("风格贴合度（不选是默认）", color = pal.label3, fontSize = 12.sp)
+                        Spacer(Modifier.height(6.dp))
+                        FlowRow(
+                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
+                        ) {
+                            for ((v, t) in listOf(
+                                -1.0 to "默认", 0.3 to "松", 0.5 to "中", 0.8 to "紧", 1.0 to "最紧"
+                            )) {
+                                CreateChip(t, st.fStyleWeight == v, pal) { st.fStyleWeight = v }
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Text("创意度（不选是默认）", color = pal.label3, fontSize = 12.sp)
+                        Spacer(Modifier.height(6.dp))
+                        FlowRow(
+                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
+                        ) {
+                            for ((v, t) in listOf(
+                                -1.0 to "默认", 0.2 to "稳", 0.5 to "中", 0.8 to "放飞"
+                            )) {
+                                CreateChip(t, st.fWeird == v, pal) { st.fWeird = v }
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        CreateField(
+                            st.fNegative, { st.fNegative = it },
+                            "不要的风格，比如：电子，说唱", pal, Modifier.fillMaxWidth()
+                        )
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("克隆音色", color = pal.label, fontSize = 15.sp, fontWeight = FontWeight(600))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            st.voices.firstOrNull { it.first == st.selVoiceId }?.second
+                                ?: "未选（普通生成）",
+                            color = pal.label2, fontSize = 13.sp
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Box(
+                            Modifier.clip(RoundedCornerShape(14.dp)).background(pal.fill)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    NativeCreateEngine.refreshVoices()
+                                    voiceDialog = true
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text("选择/新建", color = accent, fontSize = 13.sp, fontWeight = FontWeight(600))
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
                     CreateSeg(
                         listOf("f" to "女声", "m" to "男声", "inst" to "纯音乐"),
                         st.fVocal, pal
@@ -1266,7 +1814,11 @@ fun NativeCreateRoot() {
                         when {
                             st.submitting -> st.submitLabel.ifEmpty { "生成中…" }
                             st.key().isEmpty() -> "填 key 后生成"
-                            else -> "生成（0.6 元出 2 首）"
+                            st.selVoiceId.isNotEmpty() && st.fVocal != "inst" ->
+                                if (st.fMax) "用我的音色生成（2.4 元出 2 首）"
+                                else "用我的音色生成（1.2 元出 2 首）"
+                            else -> if (st.fMax) "生成（1.2 元出 2 首）"
+                            else "生成（0.6 元出 2 首）"
                         },
                         enabled = !st.submitting,
                         modifier = Modifier.fillMaxWidth()
@@ -1284,6 +1836,23 @@ fun NativeCreateRoot() {
                             "去 suno-api.io 注册充值，0.6 元生成一次出 2 首，钱从你自己账户扣",
                             color = pal.label3, fontSize = 12.sp
                         )
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                        .background(pal.card).padding(16.dp)
+                ) {
+                    Text("更多创作", color = pal.label, fontSize = 15.sp, fontWeight = FontWeight(600))
+                    Spacer(Modifier.height(10.dp))
+                    FlowRow(
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
+                    ) {
+                        CreateChip("上传音频翻唱（0.6 元）", false, pal) { uploadDialog = true }
+                        CreateChip("音效（0.6 元）", false, pal) { soundsDialog = true }
+                        CreateChip("演讲（0.6 元）", false, pal) { speechDialog = true }
+                        CreateChip("MIDI 生成（0.6 元）", false, pal) { midiDialog = true }
                     }
                 }
                 Spacer(Modifier.height(20.dp))
@@ -1409,7 +1978,7 @@ fun NativeCreateRoot() {
             CreateDialog(w.title.ifEmpty { "未命名" }, pal, onDismiss = { menuWork = null }) {
                 val opts = if (w.status == "completed") listOf(
                     "播放", "下载到资料库", "续写（0.6 元）", "翻唱（0.6 元）",
-                    "母带重制（0.6 元）", "分轨", "编辑", "删除"
+                    "母带重制（0.6 元）", "用我的音色翻唱（1.2 元）", "分轨", "编辑", "删除"
                 ) else listOf("删除")
                 for (opt in opts) {
                     Box(
@@ -1433,6 +2002,8 @@ fun NativeCreateRoot() {
                                         coverWork = w
                                     }
                                     "母带重制（0.6 元）" -> NativeCreateEngine.remaster(w)
+                                    "用我的音色翻唱（1.2 元）" ->
+                                        NativeCreateEngine.voiceCoverWork(w)
                                     "分轨" -> sepWork = w
                                     "编辑" -> editWork = w
                                     "删除" -> st.remove(w.id)
@@ -1548,8 +2119,9 @@ fun NativeCreateRoot() {
                                     }
                                     "删减（0.6 元）" -> {
                                         rangeKind = "删减"
-                                        rangeStart = "30"
-                                        rangeEnd = "45"
+                                        rangeStart = if (w.durSec > 45) "30" else "5"
+                                        rangeEnd = if (w.durSec > 45) "45"
+                                        else minOf(20, w.durSec.toInt()).toString()
                                         rangeWork = w
                                     }
                                     "淡入淡出（0.6 元）" -> {
@@ -1558,7 +2130,7 @@ fun NativeCreateRoot() {
                                         fadeWork = w
                                     }
                                     "变速（0.6 元）" -> speedWork = w
-                                    "倒放（0.6 元）" -> NativeCreateEngine.reverse(w)
+                                    "倒放（0.6 元）" -> reverseWork = w
                                 }
                             }
                             .padding(vertical = 13.dp, horizontal = 6.dp)
@@ -1607,13 +2179,22 @@ fun NativeCreateRoot() {
                         rangeWork = null
                         if (rangeKind == "裁剪") NativeCreateEngine.crop(w, a, b)
                         else NativeCreateEngine.removeSection(w, a, b)
+                    } else {
+                        NativeCreateEngine.toast(
+                            "秒数不对：开始要小于结束，结束不能超过原曲 " + fmtDur(w.durSec)
+                        )
                     }
                 }
             }
         }
 
         fadeWork?.let { w ->
-            CreateDialog("淡入淡出", pal, onDismiss = { fadeWork = null }) {
+            CreateDialog("淡入或淡出（一次一个方向）", pal, onDismiss = { fadeWork = null }) {
+                Text(
+                    "一次只能做一个方向，两头都要就分两次，各 0.6 元",
+                    color = pal.label2, fontSize = 13.sp
+                )
+                Spacer(Modifier.height(12.dp))
                 Row {
                     for ((dir, label) in listOf("in" to "淡入", "out" to "淡出")) {
                         Box(
@@ -1640,11 +2221,18 @@ fun NativeCreateRoot() {
                     "时长（秒）", pal, Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(16.dp))
-                CreatePinkBtn("淡入淡出（0.6 元）", modifier = Modifier.fillMaxWidth()) {
+                CreatePinkBtn(
+                    (if (fadeDir == "in") "淡入" else "淡出") + "（0.6 元）",
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     val sec = fadeSec.toDoubleOrNull() ?: 0.0
-                    if (sec > 0) {
+                    if (sec > 0 && (w.durSec <= 0 || sec <= w.durSec)) {
                         fadeWork = null
                         NativeCreateEngine.fade(w, fadeDir, sec)
+                    } else {
+                        NativeCreateEngine.toast(
+                            "秒数不对：要大于 0，不能超过原曲 " + fmtDur(w.durSec)
+                        )
                     }
                 }
             }
@@ -1668,6 +2256,181 @@ fun NativeCreateRoot() {
                     ) {
                         Text(m.toString() + " 倍（0.6 元）", fontSize = 16.sp, color = pal.label)
                     }
+                }
+            }
+        }
+
+        reverseWork?.let { w ->
+            CreateDialog("倒放", pal, onDismiss = { reverseWork = null }) {
+                Text(
+                    "把整首歌倒着放，出 1 首新歌，扣 0.6 元。确定吗？",
+                    color = pal.label2, fontSize = 14.sp, lineHeight = 20.sp
+                )
+                Spacer(Modifier.height(16.dp))
+                CreatePinkBtn("倒放（0.6 元）", modifier = Modifier.fillMaxWidth()) {
+                    reverseWork = null
+                    NativeCreateEngine.reverse(w)
+                }
+            }
+        }
+
+        if (voiceDialog) {
+            CreateDialog("克隆音色", pal, onDismiss = { voiceDialog = false }) {
+                Text(
+                    "上传一段自己的干净人声（10 秒以上、10MB 以内，免费建音色），" +
+                        "之后生成就用这个声音唱，1.2 元一次出 2 首。只能克隆自己的声音。",
+                    color = pal.label2, fontSize = 13.sp, lineHeight = 19.sp
+                )
+                Spacer(Modifier.height(12.dp))
+                CreateChip("不选音色（普通生成）", st.selVoiceId.isEmpty(), pal) {
+                    st.selVoiceId = ""
+                    voiceDialog = false
+                }
+                for ((vid, vname) in st.voices) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CreateChip(vname, st.selVoiceId == vid, pal) {
+                            st.selVoiceId = vid
+                            voiceDialog = false
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            "删除", color = accent, fontSize = 13.sp,
+                            modifier = Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { NativeCreateEngine.deleteVoice(vid) }
+                                .padding(6.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CreateChip("强化克隆（10 元）", voiceEnhanced, pal) {
+                        voiceEnhanced = !voiceEnhanced
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "样本带版权内容时才需要，失败退款",
+                        color = pal.label3, fontSize = 12.sp
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
+                CreatePinkBtn(
+                    if (st.voiceBusy) "建音色中…" else "上传人声样本新建音色",
+                    enabled = !st.voiceBusy,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    voiceDialog = false
+                    voicePicker.launch("audio/*")
+                }
+            }
+        }
+
+        if (uploadDialog) {
+            CreateDialog("上传音频翻唱", pal, onDismiss = { uploadDialog = false }) {
+                Text(
+                    "选手机里一首歌上传（免费），再按新风格翻唱，0.6 元出 2 首。" +
+                        "歌词用上面歌词框里的，空着就让它自己唱。",
+                    color = pal.label2, fontSize = 13.sp, lineHeight = 19.sp
+                )
+                Spacer(Modifier.height(12.dp))
+                CreateField(
+                    uploadStyle, { uploadStyle = it },
+                    "新风格，比如：爵士，女声，萨克斯", pal, Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(16.dp))
+                CreatePinkBtn("选音频上传翻唱", modifier = Modifier.fillMaxWidth()) {
+                    uploadDialog = false
+                    uploadPicker.launch("audio/*")
+                }
+            }
+        }
+
+        if (soundsDialog) {
+            CreateDialog("音效", pal, onDismiss = { soundsDialog = false }) {
+                Text(
+                    "生成几秒钟的音效（雷声、雨声、转场声），0.6 元一次。" +
+                        "英文短句描述效果最稳。",
+                    color = pal.label2, fontSize = 13.sp, lineHeight = 19.sp
+                )
+                Spacer(Modifier.height(12.dp))
+                CreateField(
+                    soundsDesc, { soundsDesc = it },
+                    "比如：rain on window, thunder", pal, Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(12.dp))
+                CreateSeg(
+                    listOf("one" to "单次", "loop" to "循环"),
+                    if (soundsLoop) "loop" else "one", pal
+                ) { soundsLoop = it == "loop" }
+                Spacer(Modifier.height(16.dp))
+                CreatePinkBtn("生成音效（0.6 元）", modifier = Modifier.fillMaxWidth()) {
+                    if (soundsDesc.trim().isEmpty()) {
+                        NativeCreateEngine.toast("先描述想要的声音")
+                    } else {
+                        soundsDialog = false
+                        NativeCreateEngine.sounds(soundsDesc, soundsLoop)
+                    }
+                }
+            }
+        }
+
+        if (speechDialog) {
+            CreateDialog("演讲", pal, onDismiss = { speechDialog = false }) {
+                Text(
+                    "把稿子生成说话音频，可配背景音乐，0.6 元一次出 2 条。",
+                    color = pal.label2, fontSize = 13.sp, lineHeight = 19.sp
+                )
+                Spacer(Modifier.height(12.dp))
+                CreateField(
+                    speechScript, { speechScript = it },
+                    "演讲稿全文", pal, Modifier.fillMaxWidth(),
+                    singleLine = false, minHeight = 100
+                )
+                Spacer(Modifier.height(10.dp))
+                CreateField(
+                    speechTone, { speechTone = it },
+                    "语气，比如：激昂有力，语速由慢到快", pal, Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(12.dp))
+                CreateSeg(
+                    listOf("f" to "女声", "m" to "男声"), speechGender, pal
+                ) { speechGender = it }
+                Spacer(Modifier.height(12.dp))
+                CreateChip("配背景音乐", speechBacking, pal) {
+                    speechBacking = !speechBacking
+                }
+                Spacer(Modifier.height(16.dp))
+                CreatePinkBtn("生成演讲（0.6 元）", modifier = Modifier.fillMaxWidth()) {
+                    if (speechScript.trim().isEmpty()) {
+                        NativeCreateEngine.toast("先填演讲稿")
+                    } else {
+                        speechDialog = false
+                        NativeCreateEngine.speech(
+                            speechScript, speechTone, speechGender, speechBacking
+                        )
+                    }
+                }
+            }
+        }
+
+        if (midiDialog) {
+            CreateDialog("MIDI 生成", pal, onDismiss = { midiDialog = false }) {
+                Text(
+                    "选一个 MIDI 文件，按它的旋律编曲成歌，0.6 元出 2 首。" +
+                        "风格用上面风格框里的；人声模式还要填好歌词。",
+                    color = pal.label2, fontSize = 13.sp, lineHeight = 19.sp
+                )
+                Spacer(Modifier.height(12.dp))
+                CreateSeg(
+                    listOf("inst" to "纯伴奏", "vocal" to "带人声"),
+                    if (midiVocal) "vocal" else "inst", pal
+                ) { midiVocal = it == "vocal" }
+                Spacer(Modifier.height(16.dp))
+                CreatePinkBtn("选 MIDI 文件生成", modifier = Modifier.fillMaxWidth()) {
+                    midiDialog = false
+                    midiPicker.launch("*/*")
                 }
             }
         }
