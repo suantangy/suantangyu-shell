@@ -67,6 +67,7 @@ data class CreateWork(
     var durSec: Double = 0.0,
     var lyrics: String = "",
     var lrc: String = "",
+    var lrcTried: Boolean = false,
     var style: String = "",
     var status: String = "pending", // pending/completed/failed
     var kind: String = "生成",
@@ -110,6 +111,7 @@ object NativeCreateStore {
                         durSec = o.optDouble("dur", 0.0),
                         lyrics = o.optString("lyrics"),
                         lrc = o.optString("lrc"),
+                        lrcTried = o.optBoolean("lrcTried", false),
                         style = o.optString("style"),
                         status = o.optString("status", "pending"),
                         kind = o.optString("kind", "生成"),
@@ -131,7 +133,7 @@ object NativeCreateStore {
                     JSONObject()
                         .put("id", w.id).put("title", w.title).put("cover", w.cover)
                         .put("url", w.url).put("dur", w.durSec).put("lyrics", w.lyrics)
-                        .put("lrc", w.lrc)
+                        .put("lrc", w.lrc).put("lrcTried", w.lrcTried)
                         .put("style", w.style).put("status", w.status).put("kind", w.kind)
                         .put("created", w.createdAt).put("err", w.err)
                 )
@@ -698,7 +700,7 @@ object NativeCreateEngine {
     /** 免费歌词时间轴：POST /api/lyrics/timeline，逐段 word 带换行，
      * 按换行并行、行首时间为段 start_s，拼成 LRC 存作品（只拉一次） */
     fun fetchTimeline(w: CreateWork) {
-        if (w.lrc.isNotEmpty() || w.status != "completed") return
+        if (w.lrc.isNotEmpty() || w.lrcTried || w.status != "completed") return
         if (NativeCreateStore.key().isEmpty()) return
         try {
             val text = http(
@@ -743,8 +745,11 @@ object NativeCreateEngine {
             flush()
             if (sb.isNotEmpty()) {
                 w.lrc = sb.toString()
-                ui { NativeCreateStore.touch() }
+            } else {
+                // 拉过没结果（纯音乐等）：记标记，以后点播不再白等
+                w.lrcTried = true
             }
+            ui { NativeCreateStore.touch() }
         } catch (_: Exception) {
         }
     }
@@ -813,7 +818,7 @@ object NativeCreateEngine {
                 it.status == "completed" && it.url.isNotEmpty()
             }
             refreshUrls(doneWorks)
-            for (x in doneWorks) fetchTimeline(x)
+            fetchTimeline(w)
             ui {
                 try {
                     val done = NativeCreateStore.works.filter {
