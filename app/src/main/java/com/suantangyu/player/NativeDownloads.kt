@@ -51,7 +51,8 @@ object NativeDownloads {
     private fun bookkeeping(song: JSONObject, url: String) {
         val act = MainActivity.instance ?: return
         var ext = "mp3"
-        if (Regex("flac", RegexOption.IGNORE_CASE).containsMatchIn(url)) ext = "flac"
+        if (Regex("\\.wav|wav", RegexOption.IGNORE_CASE).containsMatchIn(url)) ext = "wav"
+        else if (Regex("flac", RegexOption.IGNORE_CASE).containsMatchIn(url)) ext = "flac"
         else if (Regex("m4a|mp4|aac", RegexOption.IGNORE_CASE).containsMatchIn(url)) ext = "m4a"
         val filename = safeFilename(song, ext)
         val key = AqData.keyOf(song)

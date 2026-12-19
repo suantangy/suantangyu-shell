@@ -345,6 +345,37 @@ class MainActivity : AppCompatActivity() {
         scriptFileLauncher.launch(intent)
     }
 
+    // AI 创作选文件（音色样本/上传翻唱/MIDI）：单选，回调 URI 字符串
+    private var createFileCb: ((String) -> Unit)? = null
+    private val createFileLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val cb = createFileCb
+        createFileCb = null
+        if (result.resultCode != android.app.Activity.RESULT_OK) return@registerForActivityResult
+        val uri = result.data?.data ?: return@registerForActivityResult
+        try {
+            contentResolver.takePersistableUriPermission(
+                uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        } catch (_: Exception) {
+        }
+        cb?.invoke(uri.toString())
+    }
+
+    fun pickCreateFile(mime: String, cb: (String) -> Unit) {
+        createFileCb = cb
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = mime
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+            )
+        }
+        createFileLauncher.launch(intent)
+    }
+
     // 3.90.0：换源菜单的触摸对齐上游——上游菜单没有遮罩层，卡外任何
     // 手势（点按钮、点页签、开始滑动）都直接落到页面上生效，菜单只是
     // 顺手关掉。此前壳里菜单根上铺了全屏 clickable 吞掉卡外触摸：

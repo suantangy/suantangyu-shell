@@ -32,8 +32,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -1323,6 +1321,283 @@ object NativeCreateEngine {
         }
     }
 
+
+    // ---------------- 二期作品侧：再创作/下载/授权 ----------------
+
+    fun replaceSection(w: CreateWork, startS: Double, endS: Double, newLyrics: String) {
+        val body = JSONObject()
+        body.put("model", NativeCreateStore.fModel)
+        body.put("audioId", w.id)
+        body.put("startSeconds", startS)
+        body.put("endSeconds", endS)
+        body.put("contextLyrics", w.lyrics.ifEmpty { newLyrics })
+        if (newLyrics.trim().isNotEmpty()) body.put("infillLyrics", newLyrics.trim())
+        if (w.style.isNotEmpty()) body.put("style", w.style)
+        if (w.title.isNotEmpty()) body.put("title", w.title + "（替换段落）")
+        if (NativeCreateStore.fMax) body.put("max_mode", true)
+        submitClips("替换段落", "/api/music/replace-section", body, "替换段落", sourceId = w.id)
+    }
+
+    fun editLyrics(w: CreateWork, newLyrics: String) {
+        val body = JSONObject()
+        body.put("model", "suno-v6")
+        body.put("song_clip_id", w.id)
+        body.put("new_lyrics", newLyrics.trim())
+        submitClips("改歌词", "/api/music/edit-lyrics", body, "改歌词", sourceId = w.id)
+    }
+
+    fun addInstrumental(w: CreateWork, style: String) {
+        val body = JSONObject()
+        body.put("model", NativeCreateStore.fModel)
+        body.put("source_clip_id", w.id)
+        if (style.trim().isNotEmpty()) body.put("style_tags", style.trim())
+        if (w.title.isNotEmpty()) body.put("song_title", w.title + "（加伴奏）")
+        if (NativeCreateStore.fMax) body.put("max_mode", true)
+        submitClips("加伴奏", "/api/music/add-instrumental", body, "加伴奏", sourceId = w.id)
+    }
+
+    fun addVocal(w: CreateWork, lyrics: String, style: String) {
+        val body = JSONObject()
+        body.put("model", NativeCreateStore.fModel)
+        body.put("source_clip_id", w.id)
+        if (lyrics.trim().isNotEmpty()) body.put("lyrics", lyrics.trim())
+        if (style.trim().isNotEmpty()) body.put("style_tags", style.trim())
+        if (w.title.isNotEmpty()) body.put("song_title", w.title + "（加人声）")
+        if (NativeCreateStore.fMax) body.put("max_mode", true)
+        submitClips("加人声", "/api/music/add-vocal", body, "加人声", sourceId = w.id)
+    }
+
+    fun addStem(w: CreateWork, tag: String) {
+        val body = JSONObject()
+        body.put("model", NativeCreateStore.fModel)
+        body.put("source_clip_id", w.id)
+        body.put("stem_control_tags", tag.trim().take(120))
+        if (w.title.isNotEmpty()) body.put("song_title", w.title + "（加轨）")
+        if (NativeCreateStore.fMax) body.put("max_mode", true)
+        submitClips("加轨", "/api/music/add-stem", body, "加轨", sourceId = w.id)
+    }
+
+    fun inspo(w: CreateWork, style: String) {
+        val body = JSONObject()
+        body.put("model", NativeCreateStore.fModel)
+        body.put("playlist_clip_ids", JSONArray().put(w.id))
+        if (style.trim().isNotEmpty()) body.put("style_tags", style.trim())
+        if (w.title.isNotEmpty()) body.put("song_title", w.title + "（灵感）")
+        if (NativeCreateStore.fMax) body.put("max_mode", true)
+        submitClips("灵感", "/api/music/inspo", body, "灵感", sourceId = w.id)
+    }
+
+    fun sample(w: CreateWork, startS: Double, endS: Double, style: String) {
+        val body = JSONObject()
+        body.put("model", NativeCreateStore.fModel)
+        body.put("source_clip_id", w.id)
+        body.put("mode", "chop")
+        body.put("start_seconds", startS)
+        body.put("end_seconds", endS)
+        if (style.trim().isNotEmpty()) body.put("style_tags", style.trim())
+        if (w.title.isNotEmpty()) body.put("song_title", w.title + "（采样）")
+        if (NativeCreateStore.fMax) body.put("max_mode", true)
+        submitClips("采样", "/api/music/sample", body, "采样", sourceId = w.id)
+    }
+
+    fun mashup(w: CreateWork, other: CreateWork) {
+        val body = JSONObject()
+        body.put("model", NativeCreateStore.fModel)
+        body.put("mashup_clip_ids", JSONArray().put(w.id).put(other.id))
+        if (w.style.isNotEmpty()) body.put("style_tags", w.style)
+        body.put("song_title", (w.title + " × " + other.title).take(100))
+        if (NativeCreateStore.fMax) body.put("max_mode", true)
+        submitClips("融合", "/api/music/mashup", body, "融合", sourceId = w.id)
+    }
+
+    fun concat(w: CreateWork, infill: Boolean) {
+        val body = JSONObject()
+        body.put("song_id", w.id)
+        body.put("is_infill", infill)
+        submitClips("拼完整版", "/api/music/concat", body, "拼完整版", sourceId = w.id)
+    }
+
+    fun vocalRemoval(w: CreateWork) {
+        val body = JSONObject()
+        body.put("model", NativeCreateStore.fModel)
+        body.put("source_clip_id", w.id)
+        if (w.title.isNotEmpty()) body.put("song_title", w.title)
+        submitClips(
+            "去人声", "/api/music/vocal-removal", body, "去人声",
+            titlePrefix = if (w.title.isNotEmpty()) w.title + " " else "",
+            sourceId = w.id
+        )
+    }
+
+    fun downloadWav(w: CreateWork) {
+        if (w.status != "completed") {
+            toast("生成完才能下载")
+            return
+        }
+        toast("正在准备 WAV…")
+        io.execute {
+            try {
+                val text = http(
+                    "POST", "/api/music/wav",
+                    JSONObject().put("model", "suno-v6.1").put("audioId", w.id),
+                    320000
+                )
+                val data = JSONObject(text).optJSONObject("data")
+                val url = data?.optString("wavUrl")?.ifEmpty { data.optString("wav_url") }
+                    ?: ""
+                if (url.isEmpty()) throw ApiError("WAV 还没准备好，过会儿再试")
+                ui { NativeDownloads.downloadDirect(songJson(w), url) }
+            } catch (e: Exception) {
+                toast(e.message ?: "WAV 下载失败")
+            }
+        }
+    }
+
+    /** 把字节存进系统下载文件夹 */
+    private fun saveBytes(name: String, mime: String, bytes: ByteArray): Boolean {
+        val act = MainActivity.instance ?: return false
+        return try {
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Downloads.DISPLAY_NAME, name)
+                put(android.provider.MediaStore.Downloads.MIME_TYPE, mime)
+                put(android.provider.MediaStore.Downloads.RELATIVE_PATH, "Download")
+            }
+            val uri = act.contentResolver.insert(
+                android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values
+            ) ?: return false
+            act.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun httpBytes(path: String, body: JSONObject?): ByteArray {
+        val key = NativeCreateStore.key()
+        if (key.isEmpty()) throw ApiError("还没填 key")
+        var conn: HttpURLConnection? = null
+        try {
+            conn = URL(BASE + path).openConnection() as HttpURLConnection
+            conn.requestMethod = if (body == null) "GET" else "POST"
+            conn.connectTimeout = 30000
+            conn.readTimeout = 120000
+            conn.setRequestProperty("Authorization", "Bearer $key")
+            if (body != null) {
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            }
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                val t = conn.errorStream?.readBytes()?.toString(Charsets.UTF_8) ?: ""
+                throw ApiError(errText(code, t))
+            }
+            return conn.inputStream.use { it.readBytes() }
+        } catch (e: ApiError) {
+            throw e
+        } catch (e: Exception) {
+            throw ApiError("网络失败：" + (e.message ?: e.javaClass.simpleName), definite = false)
+        } finally {
+            try { conn?.disconnect() } catch (_: Exception) {}
+        }
+    }
+
+    fun downloadMidi(w: CreateWork) {
+        toast("正在取 MIDI…")
+        io.execute {
+            try {
+                val bytes = httpBytes(
+                    "/api/music/download-file",
+                    JSONObject().put("song_id", w.id).put("kind", "midi")
+                )
+                val name = (w.title.ifEmpty { "track" })
+                    .replace(Regex("[\\\\/:*?\"<>|]"), "_") + ".mid"
+                if (saveBytes(name, "audio/midi", bytes)) {
+                    toast("MIDI 已存到下载文件夹：" + name)
+                } else {
+                    toast("存文件失败")
+                }
+            } catch (e: Exception) {
+                toast(e.message ?: "MIDI 下载失败（只有分轨的轨道能下 MIDI）")
+            }
+        }
+    }
+
+    // 商用授权：查资格/绑身份/签发/下 PDF（免费，累计充值够门槛才行）
+    fun authorization(w: CreateWork, onNeedIdentity: () -> Unit) {
+        io.execute {
+            try {
+                val text = http("GET", "/api/music/authorization/context", null, 30000)
+                val data = JSONObject(text).optJSONObject("data")
+                val identity = data?.optJSONObject("identity")
+                val elig = data?.optJSONObject("eligibility")
+                if (identity?.optBoolean("exists", false) != true) {
+                    val cur = elig?.optDouble("current_amount", 0.0) ?: 0.0
+                    val need = elig?.optDouble("personal_required_amount", 200.0) ?: 200.0
+                    toast("先绑授权身份（累计充值 ¥" +
+                        String.format("%.0f", cur) + "，个人门槛 ¥" +
+                        String.format("%.0f", need) + "）")
+                    ui { onNeedIdentity() }
+                    return@execute
+                }
+                if (elig?.optBoolean("personal_eligible", false) != true &&
+                    elig?.optBoolean("company_eligible", false) != true
+                ) {
+                    val cur = elig?.optDouble("current_amount", 0.0) ?: 0.0
+                    val need = elig?.optDouble("personal_required_amount", 200.0) ?: 200.0
+                    toast("累计充值 ¥" + String.format("%.0f", cur) +
+                        "，还没到个人授权门槛 ¥" + String.format("%.0f", need))
+                    return@execute
+                }
+                val body = JSONObject()
+                body.put("song_ids", JSONArray().put(w.id))
+                body.put("confirm_risk_terms", true)
+                val resp = http(
+                    "POST", "/api/music/authorization/certificates", body, 120000
+                )
+                val cert = JSONObject(resp).optJSONObject("data")
+                    ?.optJSONObject("certificate")
+                val certId = cert?.optLong("id", 0L) ?: 0L
+                if (certId <= 0) throw ApiError("授权书没签出来，再试一次")
+                val pdf = httpBytes(
+                    "/api/music/authorization/certificates/" + certId + "/download", null
+                )
+                val name = "授权书-" + (w.title.ifEmpty { "歌曲" })
+                    .replace(Regex("[\\\\/:*?\"<>|]"), "_") + ".pdf"
+                if (saveBytes(name, "application/pdf", pdf)) {
+                    toast("授权书已存到下载文件夹：" + name)
+                } else {
+                    toast("授权书签好了，但存文件失败")
+                }
+            } catch (e: Exception) {
+                toast(e.message ?: "授权失败")
+            }
+        }
+    }
+
+    fun bindIdentity(
+        legalName: String, idNumber: String, phone: String, email: String,
+        onDone: () -> Unit
+    ) {
+        io.execute {
+            try {
+                val body = JSONObject()
+                body.put("identity_type", "personal")
+                body.put("legal_name", legalName.trim())
+                body.put("id_number", idNumber.trim())
+                body.put("contact_name", legalName.trim())
+                body.put("phone", phone.trim())
+                body.put("email", email.trim())
+                body.put("confirm_locked", true)
+                http("POST", "/api/music/authorization/identity", body, 60000)
+                toast("授权身份绑好了，再点商用授权签发")
+                ui { onDone() }
+            } catch (e: Exception) {
+                toast(e.message ?: "绑定失败")
+            }
+        }
+    }
+
     fun download(w: CreateWork) {
         if (w.status != "completed" || w.url.isEmpty()) {
             toast("生成完才能下载")
@@ -1557,23 +1832,20 @@ fun NativeCreateRoot() {
     var uploadStyle by remember { mutableStateOf("") }
     var midiDialog by remember { mutableStateOf(false) }
     var midiVocal by remember { mutableStateOf(false) }
-    val voicePicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri ->
-        if (uri != null) NativeCreateEngine.createVoice(uri.toString(), voiceEnhanced)
-    }
-    val uploadPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri ->
-        if (uri != null) {
-            NativeCreateEngine.uploadCover(uri.toString(), uploadStyle, st.fLyrics)
-        }
-    }
-    val midiPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri ->
-        if (uri != null) NativeCreateEngine.midiGenerate(uri.toString(), midiVocal)
-    }
+    var againWork by remember { mutableStateOf<CreateWork?>(null) }
+    var dlWork by remember { mutableStateOf<CreateWork?>(null) }
+    var opWork by remember { mutableStateOf<CreateWork?>(null) }
+    var opKind by remember { mutableStateOf("") }
+    var opText by remember { mutableStateOf("") }
+    var opStart by remember { mutableStateOf("") }
+    var opEnd by remember { mutableStateOf("") }
+    var mashWork by remember { mutableStateOf<CreateWork?>(null) }
+    var concatWork by remember { mutableStateOf<CreateWork?>(null) }
+    var identityDialog by remember { mutableStateOf(false) }
+    var idName by remember { mutableStateOf("") }
+    var idNumber by remember { mutableStateOf("") }
+    var idPhone by remember { mutableStateOf("") }
+    var idEmail by remember { mutableStateOf("") }
 
     LaunchedEffect(st.slotShown) {
         if (st.slotShown) {
@@ -1978,7 +2250,8 @@ fun NativeCreateRoot() {
             CreateDialog(w.title.ifEmpty { "未命名" }, pal, onDismiss = { menuWork = null }) {
                 val opts = if (w.status == "completed") listOf(
                     "播放", "下载到资料库", "续写（0.6 元）", "翻唱（0.6 元）",
-                    "母带重制（0.6 元）", "用我的音色翻唱（1.2 元）", "分轨", "编辑", "删除"
+                    "母带重制（0.6 元）", "用我的音色翻唱（1.2 元）", "再创作",
+                    "分轨", "编辑", "更多下载", "删除"
                 ) else listOf("删除")
                 for (opt in opts) {
                     Box(
@@ -2004,6 +2277,8 @@ fun NativeCreateRoot() {
                                     "母带重制（0.6 元）" -> NativeCreateEngine.remaster(w)
                                     "用我的音色翻唱（1.2 元）" ->
                                         NativeCreateEngine.voiceCoverWork(w)
+                                    "再创作" -> againWork = w
+                                    "更多下载" -> dlWork = w
                                     "分轨" -> sepWork = w
                                     "编辑" -> editWork = w
                                     "删除" -> st.remove(w.id)
@@ -2322,7 +2597,10 @@ fun NativeCreateRoot() {
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     voiceDialog = false
-                    voicePicker.launch("audio/*")
+                    val enh = voiceEnhanced
+                    MainActivity.instance?.pickCreateFile("audio/*") { uri ->
+                        NativeCreateEngine.createVoice(uri, enh)
+                    }
                 }
             }
         }
@@ -2342,7 +2620,11 @@ fun NativeCreateRoot() {
                 Spacer(Modifier.height(16.dp))
                 CreatePinkBtn("选音频上传翻唱", modifier = Modifier.fillMaxWidth()) {
                     uploadDialog = false
-                    uploadPicker.launch("audio/*")
+                    val us = uploadStyle
+                    val ul = st.fLyrics
+                    MainActivity.instance?.pickCreateFile("audio/*") { uri ->
+                        NativeCreateEngine.uploadCover(uri, us, ul)
+                    }
                 }
             }
         }
@@ -2430,7 +2712,269 @@ fun NativeCreateRoot() {
                 Spacer(Modifier.height(16.dp))
                 CreatePinkBtn("选 MIDI 文件生成", modifier = Modifier.fillMaxWidth()) {
                     midiDialog = false
-                    midiPicker.launch("*/*")
+                    val mv = midiVocal
+                    MainActivity.instance?.pickCreateFile("*/*") { uri ->
+                        NativeCreateEngine.midiGenerate(uri, mv)
+                    }
+                }
+            }
+        }
+
+        againWork?.let { w ->
+            CreateDialog("再创作", pal, onDismiss = { againWork = null }) {
+                val opts = listOf(
+                    "替换段落（0.6 元）", "改歌词（0.6 元）", "加伴奏（0.6 元）",
+                    "加人声（0.6 元）", "加一轨（0.6 元）", "灵感（0.6 元）",
+                    "采样（0.6 元）", "融合（0.6 元）", "拼成完整版（0.05 元）",
+                    "去人声（1.2 元）"
+                )
+                for (opt in opts) {
+                    Box(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                againWork = null
+                                when (opt) {
+                                    "融合（0.6 元）" -> mashWork = w
+                                    "拼成完整版（0.05 元）" -> concatWork = w
+                                    "去人声（1.2 元）" -> NativeCreateEngine.vocalRemoval(w)
+                                    else -> {
+                                        opKind = opt.substringBefore("（")
+                                        opText = when (opKind) {
+                                            "改歌词" -> w.lyrics
+                                            "加伴奏", "灵感" -> w.style
+                                            "加一轨" -> "add Drums"
+                                            else -> ""
+                                        }
+                                        opStart = "30"
+                                        opEnd = if (w.durSec > 45) "45"
+                                        else minOf(20, w.durSec.toInt()).toString()
+                                        opWork = w
+                                    }
+                                }
+                            }
+                            .padding(vertical = 12.dp, horizontal = 6.dp)
+                    ) {
+                        Text(opt, fontSize = 16.sp, color = pal.label)
+                    }
+                }
+            }
+        }
+
+        opWork?.let { w ->
+            CreateDialog(opKind, pal, onDismiss = { opWork = null }) {
+                Text(
+                    when (opKind) {
+                        "替换段落" -> "只重唱选中的一段（至少 2 秒），其余不动。" +
+                            "新歌词空着就照原词重唱"
+                        "改歌词" -> "改完整歌词里的一句（只能改一处），整首重新生成"
+                        "加伴奏" -> "给这首重新编曲加伴奏，填想要的风格"
+                        "加人声" -> "给伴奏加人声，填歌词和演唱风格"
+                        "加一轨" -> "加一种乐器轨，英文指令最稳，比如 add Drums"
+                        "灵感" -> "参考这首生成相近的新歌，填风格"
+                        "采样" -> "截取一段做素材，生成新歌"
+                        else -> ""
+                    },
+                    color = pal.label2, fontSize = 13.sp, lineHeight = 19.sp
+                )
+                Spacer(Modifier.height(12.dp))
+                if (opKind == "替换段落" || opKind == "采样") {
+                    Row {
+                        Box(Modifier.weight(1f)) {
+                            CreateField(
+                                opStart, { opStart = it.filter { c -> c.isDigit() } },
+                                "开始秒", pal, Modifier.fillMaxWidth()
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Box(Modifier.weight(1f)) {
+                            CreateField(
+                                opEnd, { opEnd = it.filter { c -> c.isDigit() } },
+                                "结束秒", pal, Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "原曲 " + fmtDur(w.durSec),
+                        color = pal.label3, fontSize = 12.sp
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
+                CreateField(
+                    opText, { opText = it },
+                    when (opKind) {
+                        "替换段落" -> "这一段的新歌词（可空）"
+                        "改歌词" -> "完整歌词，改其中一句"
+                        "加人声" -> "歌词"
+                        "加一轨" -> "add Drums"
+                        else -> "风格"
+                    },
+                    pal, Modifier.fillMaxWidth(),
+                    singleLine = opKind != "改歌词" && opKind != "加人声",
+                    minHeight = if (opKind == "改歌词") 140 else 44
+                )
+                Spacer(Modifier.height(16.dp))
+                CreatePinkBtn(opKind + "（0.6 元）", modifier = Modifier.fillMaxWidth()) {
+                    val a = opStart.toDoubleOrNull() ?: -1.0
+                    val b = opEnd.toDoubleOrNull() ?: -1.0
+                    val rangeOk = a >= 0 && b > a && (w.durSec <= 0 || b <= w.durSec)
+                    when {
+                        (opKind == "替换段落" || opKind == "采样") && !rangeOk ->
+                            NativeCreateEngine.toast("秒数不对：开始小于结束，不超过原曲")
+                        opKind == "替换段落" && b - a < 2 ->
+                            NativeCreateEngine.toast("替换段落至少 2 秒")
+                        opKind == "改歌词" && opText.trim().isEmpty() ->
+                            NativeCreateEngine.toast("先填完整歌词")
+                        opKind == "加一轨" && opText.trim().isEmpty() ->
+                            NativeCreateEngine.toast("先填加什么轨，比如 add Drums")
+                        else -> {
+                            opWork = null
+                            when (opKind) {
+                                "替换段落" -> NativeCreateEngine.replaceSection(w, a, b, opText)
+                                "改歌词" -> NativeCreateEngine.editLyrics(w, opText)
+                                "加伴奏" -> NativeCreateEngine.addInstrumental(w, opText)
+                                "加人声" -> NativeCreateEngine.addVocal(w, opText, w.style)
+                                "加一轨" -> NativeCreateEngine.addStem(w, opText)
+                                "灵感" -> NativeCreateEngine.inspo(w, opText)
+                                "采样" -> NativeCreateEngine.sample(w, a, b, w.style)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        mashWork?.let { w ->
+            CreateDialog("融合", pal, onDismiss = { mashWork = null }) {
+                Text(
+                    "选另一首作品，两首合成一首新歌（0.6 元出 2 首）",
+                    color = pal.label2, fontSize = 13.sp
+                )
+                Spacer(Modifier.height(10.dp))
+                val others = st.works.filter { it.id != w.id && it.status == "completed" }
+                if (others.isEmpty()) {
+                    Text("还没有其它已完成的作品", color = pal.label3, fontSize = 14.sp)
+                }
+                for (o in others.take(12)) {
+                    Box(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                mashWork = null
+                                NativeCreateEngine.mashup(w, o)
+                            }
+                            .padding(vertical = 12.dp, horizontal = 6.dp)
+                    ) {
+                        Text(
+                            o.title.ifEmpty { "未命名" }, fontSize = 15.sp,
+                            color = pal.label, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        concatWork?.let { w ->
+            CreateDialog("拼成完整版", pal, onDismiss = { concatWork = null }) {
+                Text(
+                    "把续写或替换段落的产物和原歌拼成完整一首，0.05 元。" +
+                        "这首是续写的产物还是替换段落的产物？",
+                    color = pal.label2, fontSize = 13.sp, lineHeight = 19.sp
+                )
+                Spacer(Modifier.height(16.dp))
+                CreatePinkBtn("续写产物，拼上", modifier = Modifier.fillMaxWidth()) {
+                    concatWork = null
+                    NativeCreateEngine.concat(w, false)
+                }
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    Modifier.fillMaxWidth().height(46.dp)
+                        .clip(RoundedCornerShape(11.dp)).background(pal.fill)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            concatWork = null
+                            NativeCreateEngine.concat(w, true)
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("替换段落产物，拼上", color = pal.label, fontSize = 15.sp)
+                }
+            }
+        }
+
+        dlWork?.let { w ->
+            CreateDialog("更多下载", pal, onDismiss = { dlWork = null }) {
+                val opts = listOf(
+                    "下载 WAV 无损（免费）", "下载 MIDI（免费，分轨的轨道）",
+                    "商用授权书（免费）"
+                )
+                for (opt in opts) {
+                    Box(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                dlWork = null
+                                when (opt) {
+                                    "下载 WAV 无损（免费）" ->
+                                        NativeCreateEngine.downloadWav(w)
+                                    "下载 MIDI（免费，分轨的轨道）" ->
+                                        NativeCreateEngine.downloadMidi(w)
+                                    else -> NativeCreateEngine.authorization(w) {
+                                        identityDialog = true
+                                    }
+                                }
+                            }
+                            .padding(vertical = 13.dp, horizontal = 6.dp)
+                    ) {
+                        Text(opt, fontSize = 16.sp, color = pal.label)
+                    }
+                }
+                Text(
+                    "WAV 进资料库，MIDI 和授权书存系统下载文件夹",
+                    color = pal.label2, fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 6.dp, start = 6.dp)
+                )
+            }
+        }
+
+        if (identityDialog) {
+            CreateDialog("绑定授权身份", pal, onDismiss = { identityDialog = false }) {
+                Text(
+                    "签商用授权书要先绑真实身份，绑了不能自己改。" +
+                        "信息直接发给 suno-api.io，不存在手机里。",
+                    color = pal.label2, fontSize = 13.sp, lineHeight = 19.sp
+                )
+                Spacer(Modifier.height(12.dp))
+                CreateField(idName, { idName = it }, "真实姓名", pal, Modifier.fillMaxWidth())
+                Spacer(Modifier.height(10.dp))
+                CreateField(
+                    idNumber, { idNumber = it }, "身份证号", pal, Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(10.dp))
+                CreateField(idPhone, { idPhone = it }, "手机号", pal, Modifier.fillMaxWidth())
+                Spacer(Modifier.height(10.dp))
+                CreateField(idEmail, { idEmail = it }, "邮箱", pal, Modifier.fillMaxWidth())
+                Spacer(Modifier.height(16.dp))
+                CreatePinkBtn("绑定", modifier = Modifier.fillMaxWidth()) {
+                    if (idName.trim().isEmpty() || idNumber.trim().isEmpty() ||
+                        idPhone.trim().isEmpty() || idEmail.trim().isEmpty()
+                    ) {
+                        NativeCreateEngine.toast("四项都要填")
+                    } else {
+                        NativeCreateEngine.bindIdentity(
+                            idName, idNumber, idPhone, idEmail
+                        ) { identityDialog = false }
+                    }
                 }
             }
         }
