@@ -20,7 +20,6 @@ import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -418,9 +417,8 @@ private fun PlayerLyricLine(
     }
     // -711：沉浸（alignLeft）高亮颜色直接切、不渐变，免换行先闪白字；
     // 经典保持 250ms 渐变不动（cheng 定）
-    val animColor by animateColorAsState(
-        targetColor, if (alignLeft) snap() else tween(250), label = "lyColor"
-    )
+    val animColorState by animateColorAsState(targetColor, tween(250), label = "lyColor")
+    val animColor = if (alignLeft) targetColor else animColorState
     val targetScale = when (tier) { 2 -> 1f; 1 -> 0.97f; else -> 0.94f }
     val animScale by animateFloatAsState(targetScale, tween(250), label = "lyScale")
     Column(
