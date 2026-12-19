@@ -697,6 +697,51 @@ object NativeCreateEngine {
         )
     }
 
+    // 编辑小工具（各 0.6 元一次，出 1 条新作品，原歌不动）
+
+    private fun editBody(w: CreateWork, suffix: String): JSONObject {
+        val body = JSONObject()
+        body.put("model", "suno-v6.1")
+        body.put("source_clip_id", w.id)
+        if (w.title.isNotEmpty()) body.put("song_title", w.title + suffix)
+        return body
+    }
+
+    fun crop(w: CreateWork, startS: Double, endS: Double) {
+        val body = editBody(w, "（裁剪）")
+        body.put("crop_start_s", startS)
+        body.put("crop_end_s", endS)
+        submitClips("裁剪", "/api/music/crop", body, "裁剪", sourceId = w.id)
+    }
+
+    fun removeSection(w: CreateWork, startS: Double, endS: Double) {
+        val body = editBody(w, "（删减）")
+        body.put("crop_start_s", startS)
+        body.put("crop_end_s", endS)
+        submitClips("删减", "/api/music/remove-section", body, "删减", sourceId = w.id)
+    }
+
+    fun fade(w: CreateWork, direction: String, seconds: Double) {
+        val body = editBody(w, if (direction == "in") "（淡入）" else "（淡出）")
+        body.put("direction", direction)
+        body.put("duration_seconds", seconds)
+        submitClips(
+            if (direction == "in") "淡入" else "淡出",
+            "/api/music/fade", body, "淡入淡出", sourceId = w.id
+        )
+    }
+
+    fun speed(w: CreateWork, multiplier: Double) {
+        val body = editBody(w, "（" + multiplier + " 倍速）")
+        body.put("speed_multiplier", multiplier)
+        body.put("keep_pitch", true)
+        submitClips("变速", "/api/music/speed", body, "变速", sourceId = w.id)
+    }
+
+    fun reverse(w: CreateWork) {
+        submitClips("倒放", "/api/music/reverse", editBody(w, "（倒放）"), "倒放", sourceId = w.id)
+    }
+
     /** 免费歌词时间轴：POST /api/lyrics/timeline，逐段 word 带换行，
      * 按换行并行、行首时间为段 start_s，拼成 LRC 存作品（只拉一次） */
     fun fetchTimeline(w: CreateWork) {
@@ -1094,6 +1139,15 @@ fun NativeCreateRoot() {
     var coverWork by remember { mutableStateOf<CreateWork?>(null) }
     var coverStyle by remember { mutableStateOf("") }
     var sepWork by remember { mutableStateOf<CreateWork?>(null) }
+    var editWork by remember { mutableStateOf<CreateWork?>(null) }
+    var rangeWork by remember { mutableStateOf<CreateWork?>(null) }
+    var rangeKind by remember { mutableStateOf("") }
+    var rangeStart by remember { mutableStateOf("") }
+    var rangeEnd by remember { mutableStateOf("") }
+    var fadeWork by remember { mutableStateOf<CreateWork?>(null) }
+    var fadeDir by remember { mutableStateOf("out") }
+    var fadeSec by remember { mutableStateOf("3") }
+    var speedWork by remember { mutableStateOf<CreateWork?>(null) }
 
     LaunchedEffect(st.slotShown) {
         if (st.slotShown) {
@@ -1355,7 +1409,7 @@ fun NativeCreateRoot() {
             CreateDialog(w.title.ifEmpty { "未命名" }, pal, onDismiss = { menuWork = null }) {
                 val opts = if (w.status == "completed") listOf(
                     "播放", "下载到资料库", "续写（0.6 元）", "翻唱（0.6 元）",
-                    "母带重制（0.6 元）", "分轨", "删除"
+                    "母带重制（0.6 元）", "分轨", "编辑", "删除"
                 ) else listOf("删除")
                 for (opt in opts) {
                     Box(
@@ -1380,6 +1434,7 @@ fun NativeCreateRoot() {
                                     }
                                     "母带重制（0.6 元）" -> NativeCreateEngine.remaster(w)
                                     "分轨" -> sepWork = w
+                                    "编辑" -> editWork = w
                                     "删除" -> st.remove(w.id)
                                 }
                             }
@@ -1465,6 +1520,154 @@ fun NativeCreateRoot() {
                     contentAlignment = Alignment.Center
                 ) {
                     Text("十二轨细拆（3 元）", color = pal.label, fontSize = 15.sp)
+                }
+            }
+        }
+
+        editWork?.let { w ->
+            CreateDialog("编辑", pal, onDismiss = { editWork = null }) {
+                val opts = listOf(
+                    "裁剪（0.6 元）", "删减（0.6 元）", "淡入淡出（0.6 元）",
+                    "变速（0.6 元）", "倒放（0.6 元）"
+                )
+                for (opt in opts) {
+                    Box(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                editWork = null
+                                when (opt) {
+                                    "裁剪（0.6 元）" -> {
+                                        rangeKind = "裁剪"
+                                        rangeStart = "0"
+                                        rangeEnd = if (w.durSec > 0)
+                                            minOf(30, w.durSec.toInt()).toString() else "30"
+                                        rangeWork = w
+                                    }
+                                    "删减（0.6 元）" -> {
+                                        rangeKind = "删减"
+                                        rangeStart = "30"
+                                        rangeEnd = "45"
+                                        rangeWork = w
+                                    }
+                                    "淡入淡出（0.6 元）" -> {
+                                        fadeDir = "out"
+                                        fadeSec = "3"
+                                        fadeWork = w
+                                    }
+                                    "变速（0.6 元）" -> speedWork = w
+                                    "倒放（0.6 元）" -> NativeCreateEngine.reverse(w)
+                                }
+                            }
+                            .padding(vertical = 13.dp, horizontal = 6.dp)
+                    ) {
+                        Text(opt, fontSize = 16.sp, color = pal.label)
+                    }
+                }
+                Text(
+                    "编辑都出一首新歌，原歌不动",
+                    color = pal.label2, fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 6.dp, start = 6.dp)
+                )
+            }
+        }
+
+        rangeWork?.let { w ->
+            CreateDialog(rangeKind, pal, onDismiss = { rangeWork = null }) {
+                Text(
+                    if (rangeKind == "裁剪")
+                        "只保留这一段，其余切掉（原曲 " + fmtDur(w.durSec) + "）"
+                    else
+                        "删掉这一段，前后接上（原曲 " + fmtDur(w.durSec) + "）",
+                    color = pal.label2, fontSize = 14.sp
+                )
+                Spacer(Modifier.height(12.dp))
+                Row {
+                    Box(Modifier.weight(1f)) {
+                        CreateField(
+                            rangeStart, { rangeStart = it.filter { c -> c.isDigit() } },
+                            "开始秒", pal, Modifier.fillMaxWidth()
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Box(Modifier.weight(1f)) {
+                        CreateField(
+                            rangeEnd, { rangeEnd = it.filter { c -> c.isDigit() } },
+                            "结束秒", pal, Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+                CreatePinkBtn(rangeKind + "（0.6 元）", modifier = Modifier.fillMaxWidth()) {
+                    val a = rangeStart.toDoubleOrNull() ?: -1.0
+                    val b = rangeEnd.toDoubleOrNull() ?: -1.0
+                    if (a >= 0 && b > a && (w.durSec <= 0 || b <= w.durSec)) {
+                        rangeWork = null
+                        if (rangeKind == "裁剪") NativeCreateEngine.crop(w, a, b)
+                        else NativeCreateEngine.removeSection(w, a, b)
+                    }
+                }
+            }
+        }
+
+        fadeWork?.let { w ->
+            CreateDialog("淡入淡出", pal, onDismiss = { fadeWork = null }) {
+                Row {
+                    for ((dir, label) in listOf("in" to "淡入", "out" to "淡出")) {
+                        Box(
+                            Modifier.weight(1f).height(42.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (fadeDir == dir) accent else pal.fill)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) { fadeDir = dir },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                label, fontSize = 15.sp,
+                                color = if (fadeDir == dir) Color.White else pal.label
+                            )
+                        }
+                        if (dir == "in") Spacer(Modifier.width(10.dp))
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                CreateField(
+                    fadeSec, { fadeSec = it.filter { c -> c.isDigit() } },
+                    "时长（秒）", pal, Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(16.dp))
+                CreatePinkBtn("淡入淡出（0.6 元）", modifier = Modifier.fillMaxWidth()) {
+                    val sec = fadeSec.toDoubleOrNull() ?: 0.0
+                    if (sec > 0) {
+                        fadeWork = null
+                        NativeCreateEngine.fade(w, fadeDir, sec)
+                    }
+                }
+            }
+        }
+
+        speedWork?.let { w ->
+            CreateDialog("变速", pal, onDismiss = { speedWork = null }) {
+                Text("保持音高不变，只变快慢", color = pal.label2, fontSize = 14.sp)
+                Spacer(Modifier.height(12.dp))
+                for (m in listOf(0.8, 0.9, 1.1, 1.25)) {
+                    Box(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                speedWork = null
+                                NativeCreateEngine.speed(w, m)
+                            }
+                            .padding(vertical = 13.dp, horizontal = 6.dp)
+                    ) {
+                        Text(m.toString() + " 倍（0.6 元）", fontSize = 16.sp, color = pal.label)
+                    }
                 }
             }
         }
