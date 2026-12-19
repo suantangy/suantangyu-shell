@@ -559,7 +559,7 @@ object NativeCreateEngine {
     /** 同步提交响应丢失时从账号历史找回新作品（防重复点重复扣费） */
     private fun recoverFromHistory(label: String, kind: String, sourceId: String, sinceTs: Long) {
         try {
-            val path = if (kind == "分轨" && sourceId.isNotEmpty()) {
+            val path = if ((kind == "分轨" || kind == "去人声") && sourceId.isNotEmpty()) {
                 "/api/music/songs?stem_only=1&source_song_id=" + sourceId + "&page_size=50"
             } else {
                 "/api/music/songs?p=1&page_size=50"
@@ -1070,6 +1070,15 @@ object NativeCreateEngine {
         }
     }
 
+    private fun mimeOf(name: String): String =
+        when (name.substringAfterLast('.', "").lowercase()) {
+            "wav" -> "audio/wav"
+            "m4a", "mp4", "aac" -> "audio/mp4"
+            "flac" -> "audio/flac"
+            "ogg" -> "audio/ogg"
+            else -> "audio/mpeg"
+        }
+
     fun createVoice(uriStr: String, enhanced: Boolean) {
         val st = NativeCreateStore
         if (st.voiceBusy || st.key().isEmpty()) return
@@ -1089,16 +1098,45 @@ object NativeCreateEngine {
                         "source_file_name" to name, "source_kind" to "upload",
                         "enhanced" to enhanced.toString()
                     ),
-                    name, bytes, "audio/mpeg"
+                    name, bytes, mimeOf(name)
                 )
                 val data = JSONObject(text).optJSONObject("data")
                 val vid = data?.optString("voice_id") ?: ""
                 if (vid.isEmpty()) throw ApiError("音色没建出来，再试一次")
                 ui { st.selVoiceId = vid }
-                toast(
-                    if (enhanced) "强化克隆已提交，处理完出现在音色列表"
-                    else "音色建好了，已选上，生成就是用这个声音唱"
-                )
+                if (enhanced) {
+                    toast("强化克隆处理中，好了会提示")
+                    // 轮询音色列表到就绪（最长约 5 分钟），好了自动选上
+                    val deadline = System.currentTimeMillis() + 5 * 60 * 1000
+                    var ready = false
+                    while (System.currentTimeMillis() < deadline && !ready) {
+                        Thread.sleep(10000)
+                        try {
+                            val lt = http("GET", "/api/music/voice-profile/list", null, 30000)
+                            val data2 = JSONObject(lt).opt("data")
+                            val arr = when (data2) {
+                                is JSONArray -> data2
+                                is JSONObject -> data2.optJSONArray("items")
+                                    ?: data2.optJSONArray("voices") ?: JSONArray()
+                                else -> JSONArray()
+                            }
+                            for (i in 0 until arr.length()) {
+                                val o = arr.optJSONObject(i) ?: continue
+                                if (o.optString("voice_id") == vid &&
+                                    o.optString("status") == "ready"
+                                ) ready = true
+                            }
+                        } catch (_: Exception) {
+                        }
+                    }
+                    if (ready) {
+                        toast("强化音色建好了，已选上")
+                    } else {
+                        toast("强化克隆还在处理，过会儿点「选择/新建」刷新")
+                    }
+                } else {
+                    toast("音色建好了，已选上，生成就是用这个声音唱")
+                }
                 refreshVoices()
             } catch (e: Exception) {
                 toast(e.message ?: "建音色失败")
@@ -1167,7 +1205,7 @@ object NativeCreateEngine {
                         "file_name" to name, "upload_type" to "file_upload",
                         "model" to st.fModel
                     ),
-                    name, bytes, "audio/mpeg"
+                    name, bytes, mimeOf(name)
                 )
                 val o = JSONObject(text)
                 val clipId = o.optString("clip_id")
@@ -1841,6 +1879,7 @@ fun NativeCreateRoot() {
     var opEnd by remember { mutableStateOf("") }
     var mashWork by remember { mutableStateOf<CreateWork?>(null) }
     var concatWork by remember { mutableStateOf<CreateWork?>(null) }
+    var vocalWork by remember { mutableStateOf<CreateWork?>(null) }
     var identityDialog by remember { mutableStateOf(false) }
     var idName by remember { mutableStateOf("") }
     var idNumber by remember { mutableStateOf("") }
@@ -2121,10 +2160,19 @@ fun NativeCreateRoot() {
                         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
                         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
                     ) {
-                        CreateChip("上传音频翻唱（0.6 元）", false, pal) { uploadDialog = true }
+                        CreateChip(
+                            "上传音频翻唱（" + (if (st.fMax) "1.2" else "0.6") + " 元）",
+                            false, pal
+                        ) { uploadDialog = true }
                         CreateChip("音效（0.6 元）", false, pal) { soundsDialog = true }
-                        CreateChip("演讲（0.6 元）", false, pal) { speechDialog = true }
-                        CreateChip("MIDI 生成（0.6 元）", false, pal) { midiDialog = true }
+                        CreateChip(
+                            "演讲（" + (if (st.fMax) "1.2" else "0.6") + " 元）",
+                            false, pal
+                        ) { speechDialog = true }
+                        CreateChip(
+                            "MIDI 生成（" + (if (st.fMax) "1.2" else "0.6") + " 元）",
+                            false, pal
+                        ) { midiDialog = true }
                     }
                 }
                 Spacer(Modifier.height(20.dp))
@@ -2250,7 +2298,8 @@ fun NativeCreateRoot() {
             CreateDialog(w.title.ifEmpty { "未命名" }, pal, onDismiss = { menuWork = null }) {
                 val opts = if (w.status == "completed") listOf(
                     "播放", "下载到资料库", "续写（0.6 元）", "翻唱（0.6 元）",
-                    "母带重制（0.6 元）", "用我的音色翻唱（1.2 元）", "再创作",
+                    "母带重制（0.6 元）",
+                    "用我的音色翻唱（" + (if (st.fMax) "2.4" else "1.2") + " 元）", "再创作",
                     "分轨", "编辑", "更多下载", "删除"
                 ) else listOf("删除")
                 for (opt in opts) {
@@ -2275,7 +2324,8 @@ fun NativeCreateRoot() {
                                         coverWork = w
                                     }
                                     "母带重制（0.6 元）" -> NativeCreateEngine.remaster(w)
-                                    "用我的音色翻唱（1.2 元）" ->
+                                    "用我的音色翻唱（" +
+                                        (if (st.fMax) "2.4" else "1.2") + " 元）" ->
                                         NativeCreateEngine.voiceCoverWork(w)
                                     "再创作" -> againWork = w
                                     "更多下载" -> dlWork = w
@@ -2608,7 +2658,8 @@ fun NativeCreateRoot() {
         if (uploadDialog) {
             CreateDialog("上传音频翻唱", pal, onDismiss = { uploadDialog = false }) {
                 Text(
-                    "选手机里一首歌上传（免费），再按新风格翻唱，0.6 元出 2 首。" +
+                    "选手机里一首歌上传（免费），再按新风格翻唱，" +
+                        (if (st.fMax) "1.2" else "0.6") + " 元出 2 首。" +
                         "歌词用上面歌词框里的，空着就让它自己唱。",
                     color = pal.label2, fontSize = 13.sp, lineHeight = 19.sp
                 )
@@ -2661,7 +2712,8 @@ fun NativeCreateRoot() {
         if (speechDialog) {
             CreateDialog("演讲", pal, onDismiss = { speechDialog = false }) {
                 Text(
-                    "把稿子生成说话音频，可配背景音乐，0.6 元一次出 2 条。",
+                    "把稿子生成说话音频，可配背景音乐，" +
+                        (if (st.fMax) "1.2" else "0.6") + " 元一次出 2 条。",
                     color = pal.label2, fontSize = 13.sp, lineHeight = 19.sp
                 )
                 Spacer(Modifier.height(12.dp))
@@ -2684,7 +2736,7 @@ fun NativeCreateRoot() {
                     speechBacking = !speechBacking
                 }
                 Spacer(Modifier.height(16.dp))
-                CreatePinkBtn("生成演讲（0.6 元）", modifier = Modifier.fillMaxWidth()) {
+                CreatePinkBtn("生成演讲（" + (if (st.fMax) "1.2" else "0.6") + " 元）", modifier = Modifier.fillMaxWidth()) {
                     if (speechScript.trim().isEmpty()) {
                         NativeCreateEngine.toast("先填演讲稿")
                     } else {
@@ -2700,7 +2752,8 @@ fun NativeCreateRoot() {
         if (midiDialog) {
             CreateDialog("MIDI 生成", pal, onDismiss = { midiDialog = false }) {
                 Text(
-                    "选一个 MIDI 文件，按它的旋律编曲成歌，0.6 元出 2 首。" +
+                    "选一个 MIDI 文件，按它的旋律编曲成歌，" +
+                        (if (st.fMax) "1.2" else "0.6") + " 元出 2 首。" +
                         "风格用上面风格框里的；人声模式还要填好歌词。",
                     color = pal.label2, fontSize = 13.sp, lineHeight = 19.sp
                 )
@@ -2722,11 +2775,13 @@ fun NativeCreateRoot() {
 
         againWork?.let { w ->
             CreateDialog("再创作", pal, onDismiss = { againWork = null }) {
+                val p06 = if (st.fMax) "1.2" else "0.6"
                 val opts = listOf(
-                    "替换段落（0.6 元）", "改歌词（0.6 元）", "加伴奏（0.6 元）",
-                    "加人声（0.6 元）", "加一轨（0.6 元）", "灵感（0.6 元）",
-                    "采样（0.6 元）", "融合（0.6 元）", "拼成完整版（0.05 元）",
-                    "去人声（1.2 元）"
+                    "替换段落（" + p06 + " 元）", "改歌词（0.6 元）",
+                    "加伴奏（" + p06 + " 元）", "加人声（" + p06 + " 元）",
+                    "加一轨（" + p06 + " 元）", "灵感（" + p06 + " 元）",
+                    "采样（" + p06 + " 元）", "融合（" + p06 + " 元）",
+                    "拼成完整版（0.05 元）", "去人声（1.2 元）"
                 )
                 for (opt in opts) {
                     Box(
@@ -2736,10 +2791,10 @@ fun NativeCreateRoot() {
                                 indication = null
                             ) {
                                 againWork = null
-                                when (opt) {
-                                    "融合（0.6 元）" -> mashWork = w
-                                    "拼成完整版（0.05 元）" -> concatWork = w
-                                    "去人声（1.2 元）" -> NativeCreateEngine.vocalRemoval(w)
+                                when {
+                                    opt.startsWith("融合") -> mashWork = w
+                                    opt.startsWith("拼成完整版") -> concatWork = w
+                                    opt.startsWith("去人声") -> vocalWork = w
                                     else -> {
                                         opKind = opt.substringBefore("（")
                                         opText = when (opKind) {
@@ -2817,7 +2872,11 @@ fun NativeCreateRoot() {
                     minHeight = if (opKind == "改歌词") 140 else 44
                 )
                 Spacer(Modifier.height(16.dp))
-                CreatePinkBtn(opKind + "（0.6 元）", modifier = Modifier.fillMaxWidth()) {
+                CreatePinkBtn(
+                    opKind + "（" +
+                        (if (st.fMax && opKind != "改歌词") "1.2" else "0.6") + " 元）",
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     val a = opStart.toDoubleOrNull() ?: -1.0
                     val b = opEnd.toDoubleOrNull() ?: -1.0
                     val rangeOk = a >= 0 && b > a && (w.durSec <= 0 || b <= w.durSec)
@@ -2850,7 +2909,8 @@ fun NativeCreateRoot() {
         mashWork?.let { w ->
             CreateDialog("融合", pal, onDismiss = { mashWork = null }) {
                 Text(
-                    "选另一首作品，两首合成一首新歌（0.6 元出 2 首）",
+                    "选另一首作品，两首合成一首新歌（" +
+                        (if (st.fMax) "1.2" else "0.6") + " 元出 2 首）",
                     color = pal.label2, fontSize = 13.sp
                 )
                 Spacer(Modifier.height(10.dp))
@@ -2975,6 +3035,20 @@ fun NativeCreateRoot() {
                             idName, idNumber, idPhone, idEmail
                         ) { identityDialog = false }
                     }
+                }
+            }
+        }
+
+        vocalWork?.let { w ->
+            CreateDialog("去人声", pal, onDismiss = { vocalWork = null }) {
+                Text(
+                    "把人声去掉、留伴奏，出 2 个版本，扣 1.2 元。确定吗？",
+                    color = pal.label2, fontSize = 14.sp, lineHeight = 20.sp
+                )
+                Spacer(Modifier.height(16.dp))
+                CreatePinkBtn("去人声（1.2 元）", modifier = Modifier.fillMaxWidth()) {
+                    vocalWork = null
+                    NativeCreateEngine.vocalRemoval(w)
                 }
             }
         }
