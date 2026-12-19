@@ -80,6 +80,7 @@ object NativeCreateStore {
     var submitting by mutableStateOf(false)
     var submitLabel by mutableStateOf("")
     var aiWriting by mutableStateOf(false)
+    var keyDialog by mutableStateOf(false)
     var loaded = false
 
     // 表单（切页签不丢）
@@ -173,7 +174,7 @@ object NativeCreateEngine {
         act.runOnUiThread { try { block() } catch (_: Exception) {} }
     }
 
-    class ApiError(message: String) : Exception(message)
+    class ApiError(message: String, val definite: Boolean = true) : Exception(message)
 
     /** 返回响应原文；错误抛 ApiError（文案可直接给用户看） */
     private fun http(
@@ -220,7 +221,7 @@ object NativeCreateEngine {
         } catch (e: ApiError) {
             throw e
         } catch (e: Exception) {
-            throw ApiError("网络失败：" + (e.message ?: e.javaClass.simpleName))
+            throw ApiError("网络失败：" + (e.message ?: e.javaClass.simpleName), definite = false)
         } finally {
             try { conn?.disconnect() } catch (_: Exception) {}
         }
@@ -359,6 +360,11 @@ object NativeCreateEngine {
                     ui { st.upsert(ws) }
                     pollWorks(ws.map { it.id })
                 } else {
+                    // 受理号落盘：生成中杀后台/重启，进创作页能续查找回
+                    NativeStorage.set(
+                        "aq_create_pending_req",
+                        reqId + "|" + st.fTitle.trim() + "|" + System.currentTimeMillis()
+                    )
                     ui { st.submitLabel = "已受理，生成中…" }
                     pollRequest(reqId, st.fTitle.trim())
                 }
@@ -374,6 +380,16 @@ object NativeCreateEngine {
     /** async 受理后轮询 requests 拿 song_id（5 秒一次，最长约 5 分钟；
      * 两条都登记或顶层到终局才收工，防第二条晚登记被漏掉） */
     private fun pollRequest(reqId: String, fallbackTitle: String) {
+        if (!synchronized(polling) { polling.add("req:" + reqId) }) return
+        try {
+            pollRequestBody(reqId, fallbackTitle)
+        } finally {
+            synchronized(polling) { polling.remove("req:" + reqId) }
+            NativeStorage.del("aq_create_pending_req")
+        }
+    }
+
+    private fun pollRequestBody(reqId: String, fallbackTitle: String) {
         val deadline = System.currentTimeMillis() + 5 * 60 * 1000
         val seen = HashSet<String>()
         while (System.currentTimeMillis() < deadline) {
@@ -463,8 +479,73 @@ object NativeCreateEngine {
     }
 
     fun pollPending() {
+        if (NativeCreateStore.key().isEmpty()) return
         val ids = NativeCreateStore.works.filter { it.status == "pending" }.map { it.id }
-        if (ids.isNotEmpty() && NativeCreateStore.key().isNotEmpty()) pollWorks(ids)
+        if (ids.isNotEmpty()) pollWorks(ids)
+        // 杀后台时没登记上的生成受理单：续查
+        try {
+            val raw = NativeStorage.get("aq_create_pending_req")
+            if (!raw.isNullOrEmpty()) {
+                val parts = raw.split("|")
+                val ts = parts.getOrNull(2)?.toLongOrNull() ?: 0L
+                if (System.currentTimeMillis() - ts < 30 * 60 * 1000 && parts[0].isNotEmpty()) {
+                    val title = parts.getOrNull(1) ?: ""
+                    io.execute { pollRequest(parts[0], title) }
+                } else {
+                    NativeStorage.del("aq_create_pending_req")
+                }
+            }
+        } catch (_: Exception) {
+        }
+        // 同步提交（续写/翻唱/母带/分轨）中途被杀：从账号历史找回
+        try {
+            val raw = NativeStorage.get("aq_create_pending_op")
+            if (!raw.isNullOrEmpty()) {
+                val o = JSONObject(raw)
+                val ts = o.optLong("ts", 0L)
+                if (System.currentTimeMillis() - ts < 30 * 60 * 1000) {
+                    io.execute {
+                        recoverFromHistory(
+                            o.optString("label"), o.optString("kind"),
+                            o.optString("sourceId"), ts
+                        )
+                    }
+                } else {
+                    NativeStorage.del("aq_create_pending_op")
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    /** 同步提交响应丢失时从账号历史找回新作品（防重复点重复扣费） */
+    private fun recoverFromHistory(label: String, kind: String, sourceId: String, sinceTs: Long) {
+        try {
+            val path = if (kind == "分轨" && sourceId.isNotEmpty()) {
+                "/api/music/songs?stem_only=1&source_song_id=" + sourceId + "&page_size=50"
+            } else {
+                "/api/music/songs?p=1&page_size=50"
+            }
+            val text = http("GET", path, null, 30000)
+            val known = NativeCreateStore.works.map { it.id }.toSet()
+            val found = ArrayList<CreateWork>()
+            for (o in clipsOf(text)) {
+                val w = workOf(o, kind) ?: continue
+                if (w.id in known) continue
+                // 历史 created_at 是 Unix 秒；只收提交时间附近的新作品
+                val createdSec = o.optLong("created_at", 0L)
+                if (createdSec > 0 && createdSec * 1000 < sinceTs - 120000) continue
+                found.add(w)
+            }
+            if (found.isNotEmpty()) {
+                ui { NativeCreateStore.upsert(found) }
+                pollWorks(found.map { it.id })
+                toast(label + "已找回 " + found.size + " 条，别重复提交")
+            }
+        } catch (_: Exception) {
+        } finally {
+            NativeStorage.del("aq_create_pending_op")
+        }
     }
 
     // ---------------- AI 帮写歌词 ----------------
@@ -519,7 +600,7 @@ object NativeCreateEngine {
     /** 同步受理类统一提交：长超时、防重复、收 clips 入作品列表并轮询 */
     private fun submitClips(
         label: String, path: String, body: JSONObject, kind: String,
-        titlePrefix: String = ""
+        titlePrefix: String = "", sourceId: String = ""
     ) {
         val st = NativeCreateStore
         if (st.submitting) return
@@ -529,6 +610,12 @@ object NativeCreateEngine {
         }
         st.submitting = true
         st.submitLabel = label + "提交中…"
+        val submitTs = System.currentTimeMillis()
+        NativeStorage.set(
+            "aq_create_pending_op",
+            JSONObject().put("label", label).put("kind", kind)
+                .put("sourceId", sourceId).put("ts", submitTs).toString()
+        )
         io.execute {
             try {
                 val text = http("POST", path, body, 320000)
@@ -540,9 +627,19 @@ object NativeCreateEngine {
                     w
                 }
                 if (ws.isEmpty()) throw ApiError(label + "没成功，再试一次")
+                NativeStorage.del("aq_create_pending_op")
                 ui { st.upsert(ws) }
                 toast(label + "已提交，生成中")
                 pollWorks(ws.map { it.id })
+            } catch (e: ApiError) {
+                if (e.definite) {
+                    NativeStorage.del("aq_create_pending_op")
+                    toast(e.message ?: (label + "失败"))
+                } else {
+                    // 超时/断网：可能已受理扣费，别让用户重复点，先找回
+                    toast("提交结果不确定，正在找回，别重复点")
+                    recoverFromHistory(label, kind, sourceId, submitTs)
+                }
             } catch (e: Exception) {
                 toast(e.message ?: (label + "失败"))
             } finally {
@@ -560,7 +657,7 @@ object NativeCreateEngine {
         body.put("model", "suno-v6.1")
         if (w.style.isNotEmpty()) body.put("style", w.style)
         if (w.title.isNotEmpty()) body.put("title", w.title + "（续写）")
-        submitClips("续写", "/api/music/extend", body, "续写")
+        submitClips("续写", "/api/music/extend", body, "续写", sourceId = w.id)
     }
 
     fun cover(w: CreateWork, style: String, lyrics: String) {
@@ -572,14 +669,14 @@ object NativeCreateEngine {
         if (lyrics.trim().isNotEmpty()) body.put("prompt", lyrics.trim())
         if (style.trim().isNotEmpty()) body.put("style", style.trim())
         if (w.title.isNotEmpty()) body.put("title", w.title + "（翻唱）")
-        submitClips("翻唱", "/api/music/generate-from-source", body, "翻唱")
+        submitClips("翻唱", "/api/music/generate-from-source", body, "翻唱", sourceId = w.id)
     }
 
     fun remaster(w: CreateWork) {
         val body = JSONObject()
         body.put("song_id", w.id)
         body.put("model", "suno-v6")
-        submitClips("母带", "/api/music/remaster", body, "母带")
+        submitClips("母带", "/api/music/remaster", body, "母带", sourceId = w.id)
     }
 
     fun separate(w: CreateWork, twelve: Boolean) {
@@ -590,7 +687,8 @@ object NativeCreateEngine {
         if (w.title.isNotEmpty()) body.put("source_title", w.title)
         submitClips(
             "分轨", "/api/music/separate", body, "分轨",
-            titlePrefix = if (w.title.isNotEmpty()) w.title + " " else ""
+            titlePrefix = if (w.title.isNotEmpty()) w.title + " " else "",
+            sourceId = w.id
         )
     }
 
@@ -615,22 +713,12 @@ object NativeCreateEngine {
             return
         }
         io.execute {
-            // audio_url 7 天过期：播前 query 刷新一次地址（免费）
-            try {
-                val text = http(
-                    "POST", "/api/music/query",
-                    JSONObject().put("song_ids", w.id), 20000
-                )
-                for (o in clipsOf(text)) {
-                    val nw = workOf(o, w.kind) ?: continue
-                    if (nw.url.isNotEmpty()) {
-                        w.url = nw.url
-                        if (nw.cover.isNotEmpty()) w.cover = nw.cover
-                        ui { NativeCreateStore.touch() }
-                    }
+            // audio_url 7 天过期：播前把队列里全部作品地址刷新一遍（免费）
+            refreshUrls(
+                NativeCreateStore.works.filter {
+                    it.status == "completed" && it.url.isNotEmpty()
                 }
-            } catch (_: Exception) {
-            }
+            )
             ui {
                 try {
                     val done = NativeCreateStore.works.filter {
@@ -667,12 +755,41 @@ object NativeCreateEngine {
         }
     }
 
+    /** 批量 query 刷新作品的过期链接（免费） */
+    private fun refreshUrls(list: List<CreateWork>) {
+        if (list.isEmpty() || NativeCreateStore.key().isEmpty()) return
+        try {
+            val text = http(
+                "POST", "/api/music/query",
+                JSONObject().put("song_ids", list.joinToString(",") { it.id }), 20000
+            )
+            var changed = false
+            for (o in clipsOf(text)) {
+                val nw = workOf(o, "") ?: continue
+                val cur = list.firstOrNull { it.id == nw.id } ?: continue
+                if (nw.url.isNotEmpty() && nw.url != cur.url) {
+                    cur.url = nw.url
+                    changed = true
+                }
+                if (nw.cover.isNotEmpty() && nw.cover != cur.cover) {
+                    cur.cover = nw.cover
+                    changed = true
+                }
+            }
+            if (changed) ui { NativeCreateStore.touch() }
+        } catch (_: Exception) {
+        }
+    }
+
     fun download(w: CreateWork) {
         if (w.status != "completed" || w.url.isEmpty()) {
             toast("生成完才能下载")
             return
         }
-        NativeDownloads.downloadDirect(songJson(w), w.url)
+        io.execute {
+            refreshUrls(listOf(w))
+            ui { NativeDownloads.downloadDirect(songJson(w), w.url) }
+        }
     }
 }
 
@@ -859,8 +976,10 @@ fun NativeCreateRoot() {
     val dark = NativeDockStore.dark
     val pal = remember(dark) { CreatePal(dark) }
     val accent = NativeDockStore.accent
-    var keyDialog by remember { mutableStateOf(false) }
     var keyInput by remember { mutableStateOf("") }
+    LaunchedEffect(st.keyDialog) {
+        if (st.keyDialog) keyInput = st.key()
+    }
     var aiDialog by remember { mutableStateOf(false) }
     var aiTheme by remember { mutableStateOf("") }
     var menuWork by remember { mutableStateOf<CreateWork?>(null) }
@@ -880,71 +999,44 @@ fun NativeCreateRoot() {
     }
 
     Box(Modifier.fillMaxSize().background(pal.bg)) {
-        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-        LaunchedEffect(listState) {
-            var lastIdx = -1
-            var lastOff = 0
-            androidx.compose.runtime.snapshotFlow {
-                listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
-            }.collect { (idx, off) ->
-                if (NativeCreateStore.slotShown && lastIdx >= 0) {
-                    val dy = when {
-                        idx > lastIdx -> 60
-                        idx < lastIdx -> -60
-                        else -> off - lastOff
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val topInset = if (NativeHomeStore.rectTopPx > 0) {
+            with(density) { NativeHomeStore.rectTopPx.toDp() }
+        } else 51.dp
+        Column(Modifier.fillMaxSize()) {
+            Spacer(Modifier.height(topInset))
+            val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+            LaunchedEffect(listState) {
+                var lastIdx = -1
+                var lastOff = 0
+                androidx.compose.runtime.snapshotFlow {
+                    listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+                }.collect { (idx, off) ->
+                    if (NativeCreateStore.slotShown && lastIdx >= 0) {
+                        val dy = when {
+                            idx > lastIdx -> 60
+                            idx < lastIdx -> -60
+                            else -> off - lastOff
+                        }
+                        if (idx == 0 && off < 120) {
+                            if (NativeDockStore.collapsed) NativeDockStore.collapsed = false
+                        } else if (dy > 24) {
+                            if (!NativeDockStore.collapsed) NativeDockStore.collapsed = true
+                        } else if (dy < -24) {
+                            if (NativeDockStore.collapsed) NativeDockStore.collapsed = false
+                        }
                     }
-                    if (idx == 0 && off < 120) {
-                        if (NativeDockStore.collapsed) NativeDockStore.collapsed = false
-                    } else if (dy > 24) {
-                        if (!NativeDockStore.collapsed) NativeDockStore.collapsed = true
-                    } else if (dy < -24) {
-                        if (NativeDockStore.collapsed) NativeDockStore.collapsed = false
-                    }
+                    lastIdx = idx
+                    lastOff = off
                 }
-                lastIdx = idx
-                lastOff = off
             }
-        }
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                start = 16.dp, end = 16.dp,
-                top = (NativeHomeStore.safeTopCss + 8).dp,
-                bottom = 150.dp
-            )
-        ) {
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "AI 创作", color = pal.label, fontSize = 26.sp,
-                        fontWeight = FontWeight(700)
-                    )
-                    Spacer(Modifier.weight(1f))
-                    if (st.balanceText.isNotEmpty()) {
-                        Text(st.balanceText, color = pal.label2, fontSize = 13.sp)
-                        Spacer(Modifier.width(10.dp))
-                    }
-                    Box(
-                        Modifier.clip(RoundedCornerShape(14.dp)).background(pal.fill)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) {
-                                keyInput = st.key()
-                                keyDialog = true
-                            }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Text(
-                            if (st.key().isEmpty()) "填 key" else "key 已填",
-                            color = if (st.key().isEmpty()) accent else pal.label2,
-                            fontSize = 13.sp, fontWeight = FontWeight(600)
-                        )
-                    }
-                }
-                Spacer(Modifier.height(14.dp))
-            }
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                    start = 16.dp, end = 16.dp, top = 14.dp, bottom = 150.dp
+                )
+            ) {
             item {
                 Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
@@ -1022,7 +1114,7 @@ fun NativeCreateRoot() {
                     ) {
                         if (st.key().isEmpty()) {
                             keyInput = ""
-                            keyDialog = true
+                            st.keyDialog = true
                         } else {
                             NativeCreateEngine.generate()
                         }
@@ -1094,10 +1186,11 @@ fun NativeCreateRoot() {
                     }
                 }
             }
+            }
         }
 
-        if (keyDialog) {
-            CreateDialog("填 key", pal, onDismiss = { keyDialog = false }) {
+        if (st.keyDialog) {
+            CreateDialog("填 key", pal, onDismiss = { st.keyDialog = false }) {
                 Text(
                     "去 suno-api.io 注册充值后，在控制台创建 key 填到这里。key 只存在你手机里。",
                     color = pal.label2, fontSize = 14.sp, lineHeight = 20.sp
@@ -1111,7 +1204,7 @@ fun NativeCreateRoot() {
                 Row {
                     CreatePinkBtn("保存", modifier = Modifier.weight(1f)) {
                         NativeStorage.set("aq_suno_key", keyInput.trim())
-                        keyDialog = false
+                        st.keyDialog = false
                         NativeCreateEngine.refreshBalance()
                         NativeCreateEngine.pollPending()
                     }
@@ -1125,7 +1218,7 @@ fun NativeCreateRoot() {
                                     indication = null
                                 ) {
                                     NativeStorage.del("aq_suno_key")
-                                    keyDialog = false
+                                    st.keyDialog = false
                                     st.balanceText = ""
                                 },
                             contentAlignment = Alignment.Center

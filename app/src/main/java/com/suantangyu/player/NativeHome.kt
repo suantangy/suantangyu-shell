@@ -207,7 +207,9 @@ object NativeHomeStore {
             // 页签、不等资料库快照——桥断了标题行也得在
             NativeDockStore.page == "lib" ||
             // 3.92.0：设置页同例（最后一面）
-            NativeDockStore.page == "set") &&
+            NativeDockStore.page == "set" ||
+            // AI 创作页同例：标题栏固定照其它页面（cheng 2026-12-19）
+            NativeDockStore.page == "create") &&
             rectWidthPx > 0 && rectHeightPx > 0
 
     fun blurActive(): Boolean =
@@ -1466,6 +1468,8 @@ fun HomeHeaderNative() {
                 } else if (NativeDockStore.page == "set") {
                     // 网页 TITLES.set 同为写死常量
                     "设置"
+                } else if (NativeDockStore.page == "create") {
+                    "创作"
                 } else {
                     st.titleText
                 },
@@ -1492,7 +1496,42 @@ fun HomeHeaderNative() {
                 )
             )
         }
-        if (st.platRectW > 0) {
+        if (NativeDockStore.page == "create") {
+            // 创作页标题栏右侧不放平台胶囊，放余额＋填 key（固定在标题行）
+            Row(
+                Modifier.fillMaxWidth()
+                    .offset(y = with(density) { st.titleRectT.toDp() })
+                    .padding(end = 20.dp),
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (NativeCreateStore.balanceText.isNotEmpty()) {
+                    androidx.compose.material3.Text(
+                        NativeCreateStore.balanceText, color = pal.label2,
+                        fontSize = 13.sp
+                    )
+                    Spacer(Modifier.width(10.dp))
+                }
+                Box(
+                    Modifier.height(30.dp)
+                        .clip(RoundedCornerShape(15.dp))
+                        .background(if (st.dark) Color(0xFF2C2C2E) else Color(0xFFEEEEEF))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { NativeCreateStore.keyDialog = true }
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    androidx.compose.material3.Text(
+                        if (NativeCreateStore.key().isEmpty()) "填 key" else "key 已填",
+                        color = if (NativeCreateStore.key().isEmpty())
+                            NativeDockStore.accent else pal.label2,
+                        fontSize = 13.sp, fontWeight = FontWeight(600)
+                    )
+                }
+            }
+        } else if (st.platRectW > 0) {
             HomePlatCapsule(st, pal, density)
         }
         }
