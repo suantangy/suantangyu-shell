@@ -391,6 +391,7 @@ class KeepAliveService : Service() {
                 if (LxResolver.keyOfJson(s) == brainCurrentKey()) curHit = true
             }
         }
+        persistBrainSoon() // -720 换封面立刻落盘，杀后台不恢复旧封面
         if (curHit && cover != coverUrl) {
             coverUrl = cover
             coverBitmap = null
@@ -4819,7 +4820,8 @@ class KeepAliveService : Service() {
                         "albumpic", "hts_albumpic", "img", "image", "albumImg"
                     )) {
                         val v = sj.optString(f, "")
-                        if (v.startsWith("http") || v.startsWith("localcover:")) {
+                        if (v.startsWith("http") || v.startsWith("localcover:") ||
+                            v.startsWith("data:")) {
                             cov = v
                             break
                         }
