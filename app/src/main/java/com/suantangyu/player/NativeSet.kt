@@ -984,7 +984,7 @@ fun NativeSetRoot(onAction: (String, String, String) -> Unit) {
                                     Box(
                                         Modifier.weight(1f).height(40.dp)
                                             .clip(RoundedCornerShape(8.dp))
-                                            .background(pal.fill)
+                                            .background(NativeDockStore.accent)
                                             .clickable(
                                                 interactionSource =
                                                     remember { MutableInteractionSource() },
@@ -996,7 +996,7 @@ fun NativeSetRoot(onAction: (String, String, String) -> Unit) {
                                             "语言模型" + langCfg, maxLines = 1,
                                             style = searchTextStyle(
                                                 13f, 16f,
-NativeDockStore.accent
+Color.White
                                             ).copy(fontWeight = FontWeight(600))
                                         )
                                     }
@@ -1006,7 +1006,7 @@ NativeDockStore.accent
                                     Box(
                                         Modifier.weight(1f).height(40.dp)
                                             .clip(RoundedCornerShape(8.dp))
-                                            .background(pal.fill)
+                                            .background(NativeDockStore.accent)
                                             .clickable(
                                                 interactionSource =
                                                     remember { MutableInteractionSource() },
@@ -1018,7 +1018,7 @@ NativeDockStore.accent
                                             "音乐模型" + musicCfg, maxLines = 1,
                                             style = searchTextStyle(
                                                 13f, 16f,
-NativeDockStore.accent
+Color.White
                                             ).copy(fontWeight = FontWeight(600))
                                         )
                                     }
