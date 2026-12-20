@@ -2380,7 +2380,7 @@ fun NativeCreateRoot() {
         menuWork?.let { w ->
             CreateDialog(w.title.ifEmpty { "未命名" }, pal, onDismiss = { menuWork = null }) {
                 val opts = if (w.status == "completed") listOf(
-                    "播放", "下载到资料库", "换封面（免费）", "续写（0.6 元）", "翻唱（0.6 元）",
+                    "播放", "下载到资料库", "换封面", "续写（0.6 元）", "翻唱（0.6 元）",
                     "母带重制（0.6 元）",
                     "用我的音色翻唱（1.2 元）", "再创作",
                     "分轨", "编辑", "更多下载", "删除"
@@ -2396,7 +2396,7 @@ fun NativeCreateRoot() {
                                 when (opt) {
                                     "播放" -> NativeCreateEngine.play(w)
                                     "下载到资料库" -> NativeCreateEngine.download(w)
-                                    "换封面（免费）" ->
+                                    "换封面" ->
                                         MainActivity.instance?.pickCreateFile("image/*") { uri ->
                                             NativeCreateEngine.setCustomCover(w, uri)
                                         }
