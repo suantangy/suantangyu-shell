@@ -967,11 +967,18 @@ fun NativeSetRoot(onAction: (String, String, String) -> Unit) {
                             SetCard(pal) {
                                 SetHeadRow(
                                     "AI服务",
-                                    "使用自己的 API Key 接入大模型，驱动智能推荐等功能",
+                                    "使用自己的 API Key 接入大模型，驱动智能推荐、AI创作等功能",
                                     pal, divider = true
                                 )
-                                SetAiRow("AI通用配置", st.aiConfig, 14f, 4f, pal) {
+                                SetAiRow("语言模型配置", st.aiConfig, 14f, 4f, pal) {
                                     onAction("ai", "config", "")
+                                }
+                                SetAiRow(
+                                    "音乐模型配置",
+                                    if (NativeCreateStore.key().isEmpty()) "未配置" else "已配置",
+                                    4f, 4f, pal
+                                ) {
+                                    NativeCreateStore.keyDialog = true
                                 }
                                 SetAiRow("智能推荐", st.aiRec, 4f, 4f, pal) {
                                     onAction("ai", "rec", "")
@@ -985,20 +992,13 @@ fun NativeSetRoot(onAction: (String, String, String) -> Unit) {
                                 SetAiRow(
                                     "AI创作页签",
                                     if (NativeCreateStore.tabOn) "开" else "关",
-                                    4f, 4f, pal
+                                    4f, 14f, pal
                                 ) {
                                     NativeCreateStore.tabOn = !NativeCreateStore.tabOn
                                     NativeStorage.set(
                                         "aq_create_tab",
                                         if (NativeCreateStore.tabOn) "1" else "0"
                                     )
-                                }
-                                SetAiRow(
-                                    "AI创作 key",
-                                    if (NativeCreateStore.key().isEmpty()) "未填" else "已填",
-                                    4f, 14f, pal
-                                ) {
-                                    NativeCreateStore.keyDialog = true
                                 }
                             }
                         }

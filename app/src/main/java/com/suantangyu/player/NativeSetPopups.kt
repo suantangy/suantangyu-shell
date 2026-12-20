@@ -336,7 +336,7 @@ private fun AiConfigPopup(
         .toString()
     PopMask(dismissible = true, onDismiss = { onAction("aiClose", "", "") }) {
         LxCard(
-            pal, "AI通用配置", maxH,
+            pal, "语言模型配置", maxH,
             onClose = { onAction("aiClose", "", "") },
             foot = {
                 PopGhostBtn(
