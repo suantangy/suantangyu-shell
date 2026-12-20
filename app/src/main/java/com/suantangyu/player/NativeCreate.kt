@@ -63,6 +63,7 @@ data class CreateWork(
     val id: String,
     var title: String = "",
     var cover: String = "",
+    var origCover: String = "", // -717 换封面前原封面，恢复用
     var url: String = "",
     var durSec: Double = 0.0,
     var lyrics: String = "",
@@ -118,6 +119,7 @@ object NativeCreateStore {
                         id = o.optString("id"),
                         title = o.optString("title"),
                         cover = o.optString("cover"),
+                        origCover = o.optString("origCover"),
                         url = o.optString("url"),
                         durSec = o.optDouble("dur", 0.0),
                         lyrics = o.optString("lyrics"),
@@ -143,6 +145,7 @@ object NativeCreateStore {
                 arr.put(
                     JSONObject()
                         .put("id", w.id).put("title", w.title).put("cover", w.cover)
+                        .put("origCover", w.origCover)
                         .put("url", w.url).put("dur", w.durSec).put("lyrics", w.lyrics)
                         .put("lrc", w.lrc).put("lrcTried", w.lrcTried)
                         .put("style", w.style).put("status", w.status).put("kind", w.kind)
@@ -1177,6 +1180,39 @@ object NativeCreateEngine {
         }
     }
 
+    /** -717：恢复原封面：本地存了原地址直接用；没存（旧版换的）向服务端查一次 */
+    fun restoreCover(w: CreateWork) {
+        io.execute {
+            try {
+                var orig = w.origCover
+                if (orig.isEmpty() || orig.startsWith("data:")) {
+                    val text = http(
+                        "POST", "/api/music/query",
+                        JSONObject().put("song_ids", w.id), 20000
+                    )
+                    for (o in clipsOf(text)) {
+                        val nw = workOf(o, "") ?: continue
+                        if (nw.id == w.id && nw.cover.isNotEmpty()) orig = nw.cover
+                    }
+                }
+                if (orig.isEmpty() || orig.startsWith("data:")) {
+                    toast("没找到原封面")
+                    return@execute
+                }
+                ui {
+                    NativeCreateStore.works = NativeCreateStore.works.map {
+                        if (it.id == w.id) it.copy(cover = orig, origCover = "") else it
+                    }
+                    NativeCreateStore.persist()
+                }
+                syncLibraryCover(w, orig)
+                toast("已恢复原封面")
+            } catch (e: Exception) {
+                toast(e.message ?: "恢复原封面失败")
+            }
+        }
+    }
+
     /** -715：换封面同步资料库：喜欢/最近/已下载名单里同首歌的封面一起换，
      *  已下载到本地的文件重写封面标签（本地列表封面从文件抠，跟着变） */
     private fun syncLibraryCover(w: CreateWork, dataUri: String) {
@@ -1229,9 +1265,35 @@ object NativeCreateEngine {
                 ) sample *= 2
                 val opts = android.graphics.BitmapFactory.Options()
                     .apply { inSampleSize = sample }
-                val bmp = android.graphics.BitmapFactory
+                var bmp = android.graphics.BitmapFactory
                     .decodeByteArray(bytes, 0, bytes.size, opts)
                     ?: throw ApiError("这张图打不开，换一张试试")
+                // -717：读 EXIF 方向标记摆正，竖拍照片不横过来
+                try {
+                    val exif = android.media.ExifInterface(
+                        java.io.ByteArrayInputStream(bytes)
+                    )
+                    val ori = exif.getAttributeInt(
+                        android.media.ExifInterface.TAG_ORIENTATION,
+                        android.media.ExifInterface.ORIENTATION_NORMAL
+                    )
+                    val m = android.graphics.Matrix()
+                    when (ori) {
+                        android.media.ExifInterface.ORIENTATION_ROTATE_90 -> m.postRotate(90f)
+                        android.media.ExifInterface.ORIENTATION_ROTATE_180 -> m.postRotate(180f)
+                        android.media.ExifInterface.ORIENTATION_ROTATE_270 -> m.postRotate(270f)
+                        android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL ->
+                            m.postScale(-1f, 1f)
+                        android.media.ExifInterface.ORIENTATION_FLIP_VERTICAL ->
+                            m.postScale(1f, -1f)
+                    }
+                    if (!m.isIdentity) {
+                        bmp = android.graphics.Bitmap.createBitmap(
+                            bmp, 0, 0, bmp.width, bmp.height, m, true
+                        )
+                    }
+                } catch (_: Exception) {
+                }
                 val side = minOf(bmp.width, bmp.height)
                 val cropped = android.graphics.Bitmap.createBitmap(
                     bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side
@@ -1246,7 +1308,11 @@ object NativeCreateEngine {
                 // 资料库喜欢/最近/已下载名单同步换，已下载文件重写封面标签
                 ui {
                     NativeCreateStore.works = NativeCreateStore.works.map {
-                        if (it.id == w.id) it.copy(cover = dataUri) else it
+                        if (it.id == w.id) it.copy(
+                            cover = dataUri,
+                            origCover = if (it.cover.startsWith("data:")) it.origCover
+                            else it.cover
+                        ) else it
                     }
                     NativeCreateStore.persist()
                 }
@@ -2380,7 +2446,10 @@ fun NativeCreateRoot() {
         menuWork?.let { w ->
             CreateDialog(w.title.ifEmpty { "未命名" }, pal, onDismiss = { menuWork = null }) {
                 val opts = if (w.status == "completed") listOf(
-                    "播放", "下载到资料库", "换封面", "续写（0.6 元）", "翻唱（0.6 元）",
+                    "播放", "下载到资料库", "换封面",
+                    *(if (w.cover.startsWith("data:")) arrayOf("恢复原封面")
+                    else emptyArray()),
+                    "续写（0.6 元）", "翻唱（0.6 元）",
                     "母带重制（0.6 元）",
                     "用我的音色翻唱（1.2 元）", "再创作",
                     "分轨", "编辑", "更多下载", "删除"
@@ -2396,6 +2465,7 @@ fun NativeCreateRoot() {
                                 when (opt) {
                                     "播放" -> NativeCreateEngine.play(w)
                                     "下载到资料库" -> NativeCreateEngine.download(w)
+                                    "恢复原封面" -> NativeCreateEngine.restoreCover(w)
                                     "换封面" ->
                                         MainActivity.instance?.pickCreateFile("image/*") { uri ->
                                             NativeCreateEngine.setCustomCover(w, uri)
