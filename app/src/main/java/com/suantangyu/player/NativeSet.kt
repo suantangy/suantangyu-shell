@@ -968,19 +968,63 @@ fun NativeSetRoot(onAction: (String, String, String) -> Unit) {
                                 SetHeadRow(
                                     "AI服务",
                                     "使用自己的 API Key 接入大模型，驱动智能推荐、AI创作等功能",
-                                    pal, divider = true
+                                    pal, divider = false
                                 )
-                                SetAiRow("语言模型配置", st.aiConfig, 14f, 4f, pal) {
-                                    onAction("ai", "config", "")
-                                }
-                                SetAiRow(
-                                    "音乐模型配置",
-                                    if (NativeCreateStore.key().isEmpty()) "未配置" else "已配置",
-                                    4f, 4f, pal
+                                Row(
+                                    Modifier.fillMaxWidth()
+                                        .padding(
+                                            start = 16.dp, end = 16.dp,
+                                            top = 2.dp, bottom = 12.dp
+                                        ),
+                                    horizontalArrangement =
+                                        androidx.compose.foundation.layout.Arrangement
+                                            .spacedBy(10.dp)
                                 ) {
-                                    NativeCreateStore.keyDialog = true
+                                    val langCfg = st.aiConfig.ifEmpty { "未配置" }
+                                    Box(
+                                        Modifier.weight(1f).height(40.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(pal.fill)
+                                            .clickable(
+                                                interactionSource =
+                                                    remember { MutableInteractionSource() },
+                                                indication = null
+                                            ) { onAction("ai", "config", "") },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            "语言模型" + langCfg, maxLines = 1,
+                                            style = searchTextStyle(
+                                                13f, 16f,
+NativeDockStore.accent
+                                            ).copy(fontWeight = FontWeight(600))
+                                        )
+                                    }
+                                    val musicCfg =
+                                        if (NativeCreateStore.key().isEmpty()) "未配置"
+                                        else "已配置"
+                                    Box(
+                                        Modifier.weight(1f).height(40.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(pal.fill)
+                                            .clickable(
+                                                interactionSource =
+                                                    remember { MutableInteractionSource() },
+                                                indication = null
+                                            ) { NativeCreateStore.keyDialog = true },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            "音乐模型" + musicCfg, maxLines = 1,
+                                            style = searchTextStyle(
+                                                13f, 16f,
+NativeDockStore.accent
+                                            ).copy(fontWeight = FontWeight(600))
+                                        )
+                                    }
                                 }
-                                SetAiRow("智能推荐", st.aiRec, 4f, 4f, pal) {
+                                SetHairline(pal)
+                                SetAiRow("智能推荐", st.aiRec, 14f, 4f, pal) {
                                     onAction("ai", "rec", "")
                                 }
                                 SetAiRow("歌曲故事", st.aiStory, 4f, 4f, pal) {
