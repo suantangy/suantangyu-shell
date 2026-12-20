@@ -233,6 +233,10 @@ class MainActivity : AppCompatActivity() {
                 // 3.88.7：搜索页返回先回主页页签，不直接退出
                 NativeDockStore.collapsed = false
                 goPageNative("home")
+            } else if (NativeDockStore.page == "create" &&
+                NativeCreateStore.dialogCount > 0
+            ) {
+                NativeCreateStore.backSignal++
             } else if (NativeDockStore.page == "create") {
                 NativeDockStore.collapsed = false
                 goPageNative("home")

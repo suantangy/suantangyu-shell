@@ -84,6 +84,8 @@ object NativeCreateStore {
     var submitLabel by mutableStateOf("")
     var aiWriting by mutableStateOf(false)
     var keyDialog by mutableStateOf(false)
+    var dialogCount by mutableStateOf(0) // -719 卡片在场计数，返回先关卡
+    var backSignal by mutableStateOf(0)
     var loaded = false
 
     // 表单（切页签不丢）
@@ -1902,6 +1904,18 @@ private fun CreateDialog(
     title: String, pal: CreatePal, onDismiss: () -> Unit,
     content: @Composable () -> Unit
 ) {
+    // -719：卡片在场时返回键先关卡，不回主页
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        NativeCreateStore.dialogCount++
+        onDispose { NativeCreateStore.dialogCount-- }
+    }
+    var seenBack by remember { mutableStateOf(NativeCreateStore.backSignal) }
+    LaunchedEffect(NativeCreateStore.backSignal) {
+        if (NativeCreateStore.backSignal != seenBack) {
+            seenBack = NativeCreateStore.backSignal
+            onDismiss()
+        }
+    }
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(0.45f))
             .clickable(
@@ -1948,19 +1962,19 @@ private fun CreatePinkBtn(
 }
 
 @Composable
-private fun WorkCover(url: String, pal: CreatePal) {
+private fun WorkCover(url: String, pal: CreatePal, size: Int = 52) {
     var bmp by remember(url) { mutableStateOf(CoverCache.get(url)) }
     LaunchedEffect(url) { if (bmp == null && url.isNotEmpty()) bmp = CoverCache.load(url) }
     val b = bmp
     if (b != null) {
         Image(
             bitmap = b.asImageBitmap(), contentDescription = null,
-            modifier = Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)),
+            modifier = Modifier.size(size.dp).clip(RoundedCornerShape(10.dp)),
             contentScale = ContentScale.Crop
         )
     } else {
         Box(
-            Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)).background(pal.fill),
+            Modifier.size(size.dp).clip(RoundedCornerShape(10.dp)).background(pal.fill),
             contentAlignment = Alignment.Center
         ) {
             Text("♪", color = pal.label3, fontSize = 22.sp)
@@ -1988,6 +2002,7 @@ fun NativeCreateRoot() {
     var aiDialog by remember { mutableStateOf(false) }
     var aiTheme by remember { mutableStateOf("") }
     var menuWork by remember { mutableStateOf<CreateWork?>(null) }
+    var coverCardWork by remember { mutableStateOf<CreateWork?>(null) }
     var extendWork by remember { mutableStateOf<CreateWork?>(null) }
     var extendPrompt by remember { mutableStateOf("") }
     var extendAt by remember { mutableStateOf("") }
@@ -2387,6 +2402,45 @@ fun NativeCreateRoot() {
             }
         }
 
+        coverCardWork?.let { w0 ->
+            val w = st.works.firstOrNull { it.id == w0.id } ?: w0
+            CreateDialog("封面", pal, onDismiss = { coverCardWork = null }) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    WorkCover(w.cover, pal, 180)
+                }
+                Spacer(Modifier.height(16.dp))
+                Row {
+                    CreatePinkBtn("换封面", modifier = Modifier.weight(1f)) {
+                        coverCardWork = null
+                        MainActivity.instance?.pickCreateFile("image/*") { uri ->
+                            NativeCreateEngine.setCustomCover(w, uri)
+                        }
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    val canRestore = w.cover.startsWith("data:")
+                    Box(
+                        Modifier.weight(1f).height(46.dp)
+                            .clip(RoundedCornerShape(11.dp)).background(pal.fill)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                if (canRestore) {
+                                    coverCardWork = null
+                                    NativeCreateEngine.restoreCover(w)
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "恢复原封面", fontSize = 15.sp,
+                            color = if (canRestore) pal.label else pal.label3
+                        )
+                    }
+                }
+            }
+        }
+
         if (st.keyDialog) {
             CreateDialog("填 key", pal, onDismiss = { st.keyDialog = false }) {
                 Text(
@@ -2447,9 +2501,7 @@ fun NativeCreateRoot() {
         menuWork?.let { w ->
             CreateDialog(w.title.ifEmpty { "未命名" }, pal, onDismiss = { menuWork = null }) {
                 val opts = if (w.status == "completed") listOf(
-                    "播放", "下载到资料库", "换封面",
-                    *(if (w.cover.startsWith("data:")) arrayOf("恢复原封面")
-                    else emptyArray()),
+                    "播放", "下载到资料库", "封面",
                     "续写（0.6 元）", "翻唱（0.6 元）",
                     "母带重制（0.6 元）",
                     "用我的音色翻唱（1.2 元）", "再创作",
@@ -2466,11 +2518,7 @@ fun NativeCreateRoot() {
                                 when (opt) {
                                     "播放" -> NativeCreateEngine.play(w)
                                     "下载到资料库" -> NativeCreateEngine.download(w)
-                                    "恢复原封面" -> NativeCreateEngine.restoreCover(w)
-                                    "换封面" ->
-                                        MainActivity.instance?.pickCreateFile("image/*") { uri ->
-                                            NativeCreateEngine.setCustomCover(w, uri)
-                                        }
+                                    "封面" -> coverCardWork = w
                                     "续写（0.6 元）" -> {
                                         extendPrompt = ""
                                         extendAt = if (w.durSec > 40)
