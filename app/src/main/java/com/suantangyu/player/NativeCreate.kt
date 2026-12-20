@@ -1177,6 +1177,39 @@ object NativeCreateEngine {
         }
     }
 
+    /** -715：换封面同步资料库：喜欢/最近/已下载名单里同首歌的封面一起换，
+     *  已下载到本地的文件重写封面标签（本地列表封面从文件抠，跟着变） */
+    private fun syncLibraryCover(w: CreateWork, dataUri: String) {
+        try {
+            for (key in listOf("aq_fav", "aq_recent", "aq_dl")) {
+                val raw = NativeStorage.get(key) ?: continue
+                val arr = JSONArray(raw)
+                var changed = false
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    if (o.optString("songmid") == "suno_" + w.id ||
+                        (o.optString("source") == "suno" &&
+                            o.optString("songmid").removePrefix("suno_") == w.id)
+                    ) {
+                        o.put("cover", dataUri)
+                        changed = true
+                    }
+                }
+                if (changed) NativeStorage.set(key, arr.toString())
+            }
+            NativeLibEngine.onStorageChanged("aq_fav")
+        } catch (_: Exception) {
+        }
+        try {
+            val song = songJson(w)
+            KeepAliveService.instance?.retagDownloadCover(
+                AqData.keyOf(song), w.title, "AI 创作", dataUri
+            )
+            NativeLibEngine.onLocalChanged()
+        } catch (_: Exception) {
+        }
+    }
+
     /** -714：选图换封面（免费，纯本地）：居中裁方、压到 800px 存 data URI；
      *  刷新链接时见 data: 不覆盖（见 refreshUrls） */
     fun setCustomCover(w: CreateWork, uriStr: String) {
@@ -1209,10 +1242,15 @@ object NativeCreateEngine {
                 scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
                 val dataUri = "data:image/jpeg;base64," + android.util.Base64
                     .encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+                // -715：换新对象进列表，作品行立刻重画（原对象改字段列表不刷新）；
+                // 资料库喜欢/最近/已下载名单同步换，已下载文件重写封面标签
                 ui {
-                    w.cover = dataUri
-                    NativeCreateStore.touch()
+                    NativeCreateStore.works = NativeCreateStore.works.map {
+                        if (it.id == w.id) it.copy(cover = dataUri) else it
+                    }
+                    NativeCreateStore.persist()
                 }
+                syncLibraryCover(w, dataUri)
                 toast("封面换好了")
             } catch (e: Exception) {
                 toast(e.message ?: "换封面失败")

@@ -754,14 +754,26 @@ class KeepAliveService : Service() {
 
     /** 十八期下载写标签：FLAC 写 Vorbis 注释+图片块，MP3 写
      *  ID3v2.3（TIT2/TPE1/TALB/APIC）；m4a 暂不写。已有图片不覆盖。 */
+    /** -715：换封面同步已下载文件：按下载 key 找到本地文件重写封面 */
+    fun retagDownloadCover(key: String, name: String, artist: String, coverDataUri: String) {
+        val f = localFileForKey(key) ?: return
+        val ext = f.name.substringAfterLast('.', "").lowercase()
+        if (ext != "flac" && ext != "mp3") return
+        try {
+            tagDownloadedFile(f, ext, name, artist, "AI 创作", coverDataUri, forceCover = true)
+        } catch (_: Exception) {
+        }
+    }
+
     private fun tagDownloadedFile(
         file: java.io.File, ext: String, name: String, artist: String,
-        album: String, coverUrl: String, lyrics: String = ""
+        album: String, coverUrl: String, lyrics: String = "",
+        forceCover: Boolean = false
     ) {
         val coverBytes = fetchCoverBytesForTag(coverUrl)
         val tmp = java.io.File(file.parentFile, file.name + ".tag")
         val done = when (ext) {
-            "flac" -> tagFlac(file, tmp, name, artist, album, coverBytes, lyrics)
+            "flac" -> tagFlac(file, tmp, name, artist, album, coverBytes, lyrics, forceCover)
             "mp3" -> tagMp3(file, tmp, name, artist, album, coverBytes, lyrics)
             else -> false
         }
@@ -774,6 +786,18 @@ class KeepAliveService : Service() {
     }
 
     private fun fetchCoverBytesForTag(coverUrl: String): ByteArray? {
+        // -715：AI创作自选封面是 data URI，直接解码写进文件
+        if (coverUrl.startsWith("data:")) {
+            return try {
+                val comma = coverUrl.indexOf(',')
+                if (comma < 0) null
+                else android.util.Base64.decode(
+                    coverUrl.substring(comma + 1), android.util.Base64.DEFAULT
+                ).takeIf { it.size > 1000 }
+            } catch (_: Exception) {
+                null
+            }
+        }
         if (!coverUrl.startsWith("http")) return null
         return try {
             val conn = java.net.URL(coverUrl).openConnection()
@@ -822,7 +846,8 @@ class KeepAliveService : Service() {
 
     private fun tagFlac(
         src: java.io.File, dst: java.io.File, name: String, artist: String,
-        album: String, coverBytes: ByteArray?, lyrics: String = ""
+        album: String, coverBytes: ByteArray?, lyrics: String = "",
+        forceCover: Boolean = false
     ): Boolean {
         val head = ByteArray(4)
         val blocks = ArrayList<Pair<Int, ByteArray>>()
@@ -900,8 +925,8 @@ class KeepAliveService : Service() {
         val outBlocks = ArrayList<Pair<Int, ByteArray>>()
         outBlocks.add(blocks[0])
         outBlocks.add(4 to vc.toByteArray())
-        for (b in blocks.drop(1)) if (b.first != 4) outBlocks.add(b)
-        if (coverBytes != null && !hasPicture) {
+        for (b in blocks.drop(1)) if (b.first != 4 && !(forceCover && b.first == 6)) outBlocks.add(b)
+        if (coverBytes != null && (!hasPicture || forceCover)) {
             val pic = java.io.ByteArrayOutputStream()
             pic.write(be32(3)) // 封面
             val mime = coverMime(coverBytes).toByteArray(Charsets.US_ASCII)
