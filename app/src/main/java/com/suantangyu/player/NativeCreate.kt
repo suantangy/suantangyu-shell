@@ -1646,7 +1646,7 @@ object NativeCreateEngine {
 
 private class CreatePal(dark: Boolean) {
     val bg = if (dark) Color(0xFF000000) else Color(0xFFF3F3F6)
-    val card = if (dark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
+    val card = if (dark) Color(0xFF1C1C1E) else Color(0xFFFAFAFC) // -713 与主页/设置卡片同号，弹窗共用此色
     val fill = if (dark) Color(0xFF2C2C2E) else Color(0xFFEEEEEF)
     val label = if (dark) Color(0xFFF5F5F7) else Color(0xFF1C1C1E)
     val label2 = if (dark) Color(0x99EBEBF5) else Color(0xB83C3C43)
