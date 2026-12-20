@@ -492,7 +492,9 @@ object NativeCreateEngine {
                                 val cur = NativeCreateStore.works.firstOrNull { it.id == w.id }
                                 if (cur != null) {
                                     if (w.title.isNotEmpty()) cur.title = w.title
-                                    if (w.cover.isNotEmpty()) cur.cover = w.cover
+                                    if (w.cover.isNotEmpty() &&
+                                        !cur.cover.startsWith("data:")
+                                    ) cur.cover = w.cover
                                     if (w.url.isNotEmpty()) cur.url = w.url
                                     if (w.durSec > 0) cur.durSec = w.durSec
                                     if (w.lyrics.isNotEmpty()) cur.lyrics = w.lyrics
@@ -851,7 +853,11 @@ object NativeCreateEngine {
                 val nw = workOf(o, "") ?: continue
                 val s = map[nw.id] ?: continue
                 if (nw.url.isNotEmpty()) s.put("luri", nw.url)
-                if (nw.cover.isNotEmpty()) s.put("cover", nw.cover)
+                // -714：自选封面（data URI）优先，不被服务端封面盖掉
+                val cw = NativeCreateStore.works.firstOrNull { it.id == nw.id }
+                if (cw != null && cw.cover.startsWith("data:")) {
+                    s.put("cover", cw.cover)
+                } else if (nw.cover.isNotEmpty()) s.put("cover", nw.cover)
                 if (nw.lyrics.isNotEmpty()) s.put("lyrics", nw.lyrics)
                 // 顺带把时间轴补进作品存档
                 val w = NativeCreateStore.works.firstOrNull { it.id == nw.id }
@@ -949,7 +955,9 @@ object NativeCreateEngine {
                     cur.url = nw.url
                     changed = true
                 }
-                if (nw.cover.isNotEmpty() && nw.cover != cur.cover) {
+                if (nw.cover.isNotEmpty() && nw.cover != cur.cover &&
+                    !cur.cover.startsWith("data:")
+                ) {
                     cur.cover = nw.cover
                     changed = true
                 }
@@ -1165,6 +1173,49 @@ object NativeCreateEngine {
                 refreshVoices()
             } catch (e: Exception) {
                 toast(e.message ?: "删除失败")
+            }
+        }
+    }
+
+    /** -714：选图换封面（免费，纯本地）：居中裁方、压到 800px 存 data URI；
+     *  刷新链接时见 data: 不覆盖（见 refreshUrls） */
+    fun setCustomCover(w: CreateWork, uriStr: String) {
+        io.execute {
+            try {
+                val (_, bytes) = readUriBytes(uriStr)
+                    ?: throw ApiError("读不到这张图")
+                val bounds = android.graphics.BitmapFactory.Options()
+                    .apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                    throw ApiError("这张图打不开，换一张试试")
+                }
+                var sample = 1
+                while (bounds.outWidth / (sample * 2) >= 800 &&
+                    bounds.outHeight / (sample * 2) >= 800
+                ) sample *= 2
+                val opts = android.graphics.BitmapFactory.Options()
+                    .apply { inSampleSize = sample }
+                val bmp = android.graphics.BitmapFactory
+                    .decodeByteArray(bytes, 0, bytes.size, opts)
+                    ?: throw ApiError("这张图打不开，换一张试试")
+                val side = minOf(bmp.width, bmp.height)
+                val cropped = android.graphics.Bitmap.createBitmap(
+                    bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side
+                )
+                val scaled = if (side > 800) android.graphics.Bitmap
+                    .createScaledBitmap(cropped, 800, 800, true) else cropped
+                val out = java.io.ByteArrayOutputStream()
+                scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
+                val dataUri = "data:image/jpeg;base64," + android.util.Base64
+                    .encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+                ui {
+                    w.cover = dataUri
+                    NativeCreateStore.touch()
+                }
+                toast("封面换好了")
+            } catch (e: Exception) {
+                toast(e.message ?: "换封面失败")
             }
         }
     }
@@ -2291,7 +2342,7 @@ fun NativeCreateRoot() {
         menuWork?.let { w ->
             CreateDialog(w.title.ifEmpty { "未命名" }, pal, onDismiss = { menuWork = null }) {
                 val opts = if (w.status == "completed") listOf(
-                    "播放", "下载到资料库", "续写（0.6 元）", "翻唱（0.6 元）",
+                    "播放", "下载到资料库", "换封面（免费）", "续写（0.6 元）", "翻唱（0.6 元）",
                     "母带重制（0.6 元）",
                     "用我的音色翻唱（1.2 元）", "再创作",
                     "分轨", "编辑", "更多下载", "删除"
@@ -2307,6 +2358,10 @@ fun NativeCreateRoot() {
                                 when (opt) {
                                     "播放" -> NativeCreateEngine.play(w)
                                     "下载到资料库" -> NativeCreateEngine.download(w)
+                                    "换封面（免费）" ->
+                                        MainActivity.instance?.pickCreateFile("image/*") { uri ->
+                                            NativeCreateEngine.setCustomCover(w, uri)
+                                        }
                                     "续写（0.6 元）" -> {
                                         extendPrompt = ""
                                         extendAt = if (w.durSec > 40)
