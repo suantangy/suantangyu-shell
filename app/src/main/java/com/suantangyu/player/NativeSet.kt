@@ -1001,7 +1001,7 @@ NativeDockStore.accent
                                         )
                                     }
                                     val musicCfg =
-                                        if (NativeCreateStore.key().isEmpty()) "未配置"
+                                        if (!NativeCreateStore.keySet) "未配置"
                                         else "已配置"
                                     Box(
                                         Modifier.weight(1f).height(40.dp)

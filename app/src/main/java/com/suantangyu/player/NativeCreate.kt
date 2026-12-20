@@ -88,6 +88,7 @@ object NativeCreateStore {
     var dialogCount by mutableStateOf(0) // -719 卡片在场计数，返回先关卡
     var backSignal by mutableStateOf(0)
     var tabOn by mutableStateOf(NativeStorage.get("aq_create_tab") != "0") // -721 页签开关
+    var keySet by mutableStateOf((NativeStorage.get("aq_suno_key") ?: "").trim().isNotEmpty()) // -724 设置按钮立刻翻
     var loaded = false
 
     // 表单（切页签不丢）
@@ -2016,6 +2017,7 @@ fun NativeCreateKeyDialog() {
                     Row {
                         CreatePinkBtn("保存", modifier = Modifier.weight(1f)) {
                             NativeStorage.set("aq_suno_key", keyInput.trim())
+                            st.keySet = keyInput.trim().isNotEmpty()
                             st.keyDialog = false
                             NativeCreateEngine.refreshBalance()
                             NativeCreateEngine.pollPending()
@@ -2030,6 +2032,7 @@ fun NativeCreateKeyDialog() {
                                         indication = null
                                     ) {
                                         NativeStorage.del("aq_suno_key")
+                                    st.keySet = false
                                         st.keyDialog = false
                                         st.balanceText = ""
                                     },
