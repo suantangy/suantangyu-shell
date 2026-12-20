@@ -973,7 +973,7 @@ private fun DockTabBar(
                     Triple("lib", "资料库", 2),
                     Triple("create", "AI创作", 3),
                     Triple("set", "设置", 4)
-                )
+                ).filter { it.first != "create" || NativeCreateStore.tabOn }
                 for ((p, label, _) in tabs) {
                     val on = page == p
                     val col = if (on) accent else offColor

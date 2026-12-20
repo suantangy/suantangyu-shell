@@ -1496,42 +1496,7 @@ fun HomeHeaderNative() {
                 )
             )
         }
-        if (NativeDockStore.page == "create") {
-            // 创作页标题栏右侧不放平台胶囊，放余额＋填 key（固定在标题行）
-            Row(
-                Modifier.fillMaxWidth()
-                    .offset(y = with(density) { st.titleRectT.toDp() })
-                    .padding(end = 20.dp),
-                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (NativeCreateStore.balanceText.isNotEmpty()) {
-                    androidx.compose.material3.Text(
-                        NativeCreateStore.balanceText, color = pal.label2,
-                        fontSize = 13.sp
-                    )
-                    Spacer(Modifier.width(10.dp))
-                }
-                Box(
-                    Modifier.height(30.dp)
-                        .clip(RoundedCornerShape(15.dp))
-                        .background(if (st.dark) Color(0xFF2C2C2E) else Color(0xFFEEEEEF))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { NativeCreateStore.keyDialog = true }
-                        .padding(horizontal = 12.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    androidx.compose.material3.Text(
-                        if (NativeCreateStore.key().isEmpty()) "填 key" else "key 已填",
-                        color = if (NativeCreateStore.key().isEmpty())
-                            NativeDockStore.accent else pal.label2,
-                        fontSize = 13.sp, fontWeight = FontWeight(600)
-                    )
-                }
-            }
-        } else if (st.platRectW > 0) {
+        if (st.platRectW > 0) {
             HomePlatCapsule(st, pal, density)
         }
         }

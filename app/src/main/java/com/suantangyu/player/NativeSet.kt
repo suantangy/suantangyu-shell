@@ -979,8 +979,26 @@ fun NativeSetRoot(onAction: (String, String, String) -> Unit) {
                                 SetAiRow("歌曲故事", st.aiStory, 4f, 4f, pal) {
                                     onAction("ai", "story", "")
                                 }
-                                SetAiRow("AI搜索", st.aiSearch, 4f, 14f, pal) {
+                                SetAiRow("AI搜索", st.aiSearch, 4f, 4f, pal) {
                                     onAction("ai", "search", "")
+                                }
+                                SetAiRow(
+                                    "AI创作页签",
+                                    if (NativeCreateStore.tabOn) "开" else "关",
+                                    4f, 4f, pal
+                                ) {
+                                    NativeCreateStore.tabOn = !NativeCreateStore.tabOn
+                                    NativeStorage.set(
+                                        "aq_create_tab",
+                                        if (NativeCreateStore.tabOn) "1" else "0"
+                                    )
+                                }
+                                SetAiRow(
+                                    "AI创作 key",
+                                    if (NativeCreateStore.key().isEmpty()) "未填" else "已填",
+                                    4f, 14f, pal
+                                ) {
+                                    NativeCreateStore.keyDialog = true
                                 }
                             }
                         }

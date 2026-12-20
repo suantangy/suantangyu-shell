@@ -40,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -86,6 +87,7 @@ object NativeCreateStore {
     var keyDialog by mutableStateOf(false)
     var dialogCount by mutableStateOf(0) // -719 卡片在场计数，返回先关卡
     var backSignal by mutableStateOf(0)
+    var tabOn by mutableStateOf(NativeStorage.get("aq_create_tab") != "0") // -721 页签开关
     var loaded = false
 
     // 表单（切页签不丢）
@@ -203,7 +205,7 @@ object NativeCreateEngine {
         timeoutMs: Int = 60000, extraHeaders: Map<String, String> = emptyMap()
     ): String {
         val key = NativeCreateStore.key()
-        if (key.isEmpty()) throw ApiError("还没填 key")
+        if (key.isEmpty()) throw ApiError("去设置 → AI服务填 AI创作 key")
         var conn: HttpURLConnection? = null
         try {
             conn = URL(BASE + path).openConnection() as HttpURLConnection
@@ -341,7 +343,7 @@ object NativeCreateEngine {
         val st = NativeCreateStore
         if (st.submitting) return
         if (st.key().isEmpty()) {
-            toast("先填 key（去 suno-api.io 注册充值）")
+            toast("去设置 → AI服务填 AI创作 key")
             return
         }
         val style = st.fStyle.trim()
@@ -628,7 +630,7 @@ object NativeCreateEngine {
                     )
                     text = NativeAi.chat(msgs, 1200)
                 } else {
-                    throw ApiError("先填 key，或先在设置里配好 AI")
+                    throw ApiError("去设置 → AI服务填 AI创作 key，或先配好 AI通用配置")
                 }
                 if (text.trim().isEmpty()) throw ApiError("没写出来，再试一次")
                 ui { st.fLyrics = text.trim() }
@@ -650,7 +652,7 @@ object NativeCreateEngine {
         val st = NativeCreateStore
         if (st.submitting) return
         if (st.key().isEmpty()) {
-            toast("先填 key")
+            toast("去设置 → AI服务填 AI创作 key")
             return
         }
         st.submitting = true
@@ -985,7 +987,7 @@ object NativeCreateEngine {
         fileName: String, fileBytes: ByteArray, mime: String
     ): String {
         val key = NativeCreateStore.key()
-        if (key.isEmpty()) throw ApiError("还没填 key")
+        if (key.isEmpty()) throw ApiError("去设置 → AI服务填 AI创作 key")
         val boundary = "aq" + UUID.randomUUID().toString().replace("-", "")
         var conn: HttpURLConnection? = null
         try {
@@ -1349,7 +1351,7 @@ object NativeCreateEngine {
         val st = NativeCreateStore
         if (st.submitting) return
         if (st.key().isEmpty()) {
-            toast("先填 key")
+            toast("去设置 → AI服务填 AI创作 key")
             return
         }
         st.submitting = true
@@ -1413,7 +1415,7 @@ object NativeCreateEngine {
         val st = NativeCreateStore
         if (st.submitting) return
         if (st.key().isEmpty()) {
-            toast("先填 key")
+            toast("去设置 → AI服务填 AI创作 key")
             return
         }
         if (st.fStyle.trim().isEmpty()) {
@@ -1458,7 +1460,7 @@ object NativeCreateEngine {
     fun boostStyle() {
         val st = NativeCreateStore
         if (st.key().isEmpty()) {
-            toast("先填 key")
+            toast("去设置 → AI服务填 AI创作 key")
             return
         }
         if (st.fStyle.trim().isEmpty() && st.fLyrics.trim().isEmpty()) {
@@ -1487,7 +1489,7 @@ object NativeCreateEngine {
     fun promptSuggestions() {
         val st = NativeCreateStore
         if (st.key().isEmpty()) {
-            toast("先填 key")
+            toast("去设置 → AI服务填 AI创作 key")
             return
         }
         io.execute {
@@ -1663,7 +1665,7 @@ object NativeCreateEngine {
 
     private fun httpBytes(path: String, body: JSONObject?): ByteArray {
         val key = NativeCreateStore.key()
-        if (key.isEmpty()) throw ApiError("还没填 key")
+        if (key.isEmpty()) throw ApiError("去设置 → AI服务填 AI创作 key")
         var conn: HttpURLConnection? = null
         try {
             conn = URL(BASE + path).openConnection() as HttpURLConnection
@@ -1988,6 +1990,60 @@ private fun fmtDur(sec: Double): String {
     return (s / 60).toString() + ":" + String.format("%02d", s % 60)
 }
 
+/** -721：填 key 卡片共用（设置页打开；创作页不再放 key 入口） */
+@Composable
+fun NativeCreateKeyDialog() {
+    val st = NativeCreateStore
+    val dark = NativeDockStore.dark
+    val pal = remember(dark) { CreatePal(dark) }
+    var keyInput by remember { mutableStateOf("") }
+    LaunchedEffect(st.keyDialog) {
+        if (st.keyDialog) keyInput = st.key()
+    }
+    if (st.keyDialog) {
+        Box(Modifier.fillMaxSize().zIndex(6f)) {
+                CreateDialog("填 key", pal, onDismiss = { st.keyDialog = false }) {
+                    Text(
+                        "去 suno-api.io 注册充值后，在控制台创建 key 填到这里。key 只存在你手机里。",
+                        color = pal.label2, fontSize = 14.sp, lineHeight = 20.sp
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    CreateField(
+                        keyInput, { keyInput = it }, "sk-…", pal,
+                        Modifier.fillMaxWidth(), password = true
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Row {
+                        CreatePinkBtn("保存", modifier = Modifier.weight(1f)) {
+                            NativeStorage.set("aq_suno_key", keyInput.trim())
+                            st.keyDialog = false
+                            NativeCreateEngine.refreshBalance()
+                            NativeCreateEngine.pollPending()
+                        }
+                        if (st.key().isNotEmpty()) {
+                            Spacer(Modifier.width(10.dp))
+                            Box(
+                                Modifier.weight(1f).height(46.dp)
+                                    .clip(RoundedCornerShape(11.dp)).background(pal.fill)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) {
+                                        NativeStorage.del("aq_suno_key")
+                                        st.keyDialog = false
+                                        st.balanceText = ""
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("清除 key", color = pal.label, fontSize = 15.sp)
+                            }
+                        }
+                    }
+                }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NativeCreateRoot() {
@@ -1995,10 +2051,6 @@ fun NativeCreateRoot() {
     val dark = NativeDockStore.dark
     val pal = remember(dark) { CreatePal(dark) }
     val accent = NativeDockStore.accent
-    var keyInput by remember { mutableStateOf("") }
-    LaunchedEffect(st.keyDialog) {
-        if (st.keyDialog) keyInput = st.key()
-    }
     var aiDialog by remember { mutableStateOf(false) }
     var aiTheme by remember { mutableStateOf("") }
     var menuWork by remember { mutableStateOf<CreateWork?>(null) }
@@ -2286,10 +2338,34 @@ fun NativeCreateRoot() {
                         st.fVocal, pal
                     ) { st.fVocal = it }
                     Spacer(Modifier.height(16.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.height(46.dp)
+                            .clip(RoundedCornerShape(11.dp)).background(pal.fill)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                if (st.key().isEmpty()) {
+                                    NativeCreateEngine.toast(
+                                        "去设置 → AI服务填 AI创作 key"
+                                    )
+                                } else NativeCreateEngine.refreshBalance()
+                            }
+                            .padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            if (st.key().isEmpty()) "未填 key"
+                            else st.balanceText.ifEmpty { "余额 --" },
+                            color = if (st.key().isEmpty()) accent else pal.label,
+                            fontSize = 14.sp, fontWeight = FontWeight(600)
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
                     CreatePinkBtn(
                         when {
                             st.submitting -> st.submitLabel.ifEmpty { "生成中…" }
-                            st.key().isEmpty() -> "填 key 后生成"
                             st.selVoiceId.isNotEmpty() && st.fVocal != "inst" ->
                                 if (st.fMax) "用我的音色生成（2.4 元出 2 首）"
                                 else "用我的音色生成（1.2 元出 2 首）"
@@ -2297,14 +2373,14 @@ fun NativeCreateRoot() {
                             else "生成（0.6 元出 2 首）"
                         },
                         enabled = !st.submitting,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.weight(1f)
                     ) {
                         if (st.key().isEmpty()) {
-                            keyInput = ""
-                            st.keyDialog = true
+                            NativeCreateEngine.toast("去设置 → AI服务填 AI创作 key")
                         } else {
                             NativeCreateEngine.generate()
                         }
+                    }
                     }
                     if (st.key().isEmpty()) {
                         Spacer(Modifier.height(8.dp))
@@ -2436,47 +2512,6 @@ fun NativeCreateRoot() {
                             "恢复原封面", fontSize = 15.sp,
                             color = if (canRestore) pal.label else pal.label3
                         )
-                    }
-                }
-            }
-        }
-
-        if (st.keyDialog) {
-            CreateDialog("填 key", pal, onDismiss = { st.keyDialog = false }) {
-                Text(
-                    "去 suno-api.io 注册充值后，在控制台创建 key 填到这里。key 只存在你手机里。",
-                    color = pal.label2, fontSize = 14.sp, lineHeight = 20.sp
-                )
-                Spacer(Modifier.height(12.dp))
-                CreateField(
-                    keyInput, { keyInput = it }, "sk-…", pal,
-                    Modifier.fillMaxWidth(), password = true
-                )
-                Spacer(Modifier.height(16.dp))
-                Row {
-                    CreatePinkBtn("保存", modifier = Modifier.weight(1f)) {
-                        NativeStorage.set("aq_suno_key", keyInput.trim())
-                        st.keyDialog = false
-                        NativeCreateEngine.refreshBalance()
-                        NativeCreateEngine.pollPending()
-                    }
-                    if (st.key().isNotEmpty()) {
-                        Spacer(Modifier.width(10.dp))
-                        Box(
-                            Modifier.weight(1f).height(46.dp)
-                                .clip(RoundedCornerShape(11.dp)).background(pal.fill)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null
-                                ) {
-                                    NativeStorage.del("aq_suno_key")
-                                    st.keyDialog = false
-                                    st.balanceText = ""
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("清除 key", color = pal.label, fontSize = 15.sp)
-                        }
                     }
                 }
             }

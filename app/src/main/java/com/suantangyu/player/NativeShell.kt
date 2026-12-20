@@ -127,6 +127,7 @@ fun ShellRoot(
             ShellSlot(shown = NativeCreateStore.slotShown) {
                 NativeCreateRoot()
             }
+            NativeCreateKeyDialog()
 
             // 标题行：自带 headerNow() 门控，层序在页签页之上、详情之下
             Box(Modifier.fillMaxSize().zIndex(2f)) {
