@@ -1238,7 +1238,8 @@ object NativeCreateEngine {
         }
         try {
             val song = songJson(w)
-            KeepAliveService.instance?.retagDownloadCover(
+            KeepAliveService.instance?.updateCoverForSong("suno_" + w.id, dataUri)
+        KeepAliveService.instance?.retagDownloadCover(
                 AqData.keyOf(song), w.title, "AI 创作", dataUri
             )
             NativeLibEngine.onLocalChanged()

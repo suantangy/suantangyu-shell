@@ -382,6 +382,24 @@ class KeepAliveService : Service() {
     // —— 3.103.0：LX 残余原生化——音源测试与下载取址借脑子的引擎/配置 ——
 
     /** 3.105.0：播放器音质标签自给用——当前播放地址与设置档 */
+    /** -718：换封面同步正在播的这首：队列描述符＋迷你条/播放页/通知一起换 */
+    fun updateCoverForSong(songmid: String, cover: String) {
+        var curHit = false
+        for (s in brainQueue) {
+            if (s.optString("songmid") == songmid) {
+                s.put("cover", cover)
+                if (LxResolver.keyOfJson(s) == brainCurrentKey()) curHit = true
+            }
+        }
+        if (curHit && cover != coverUrl) {
+            coverUrl = cover
+            coverBitmap = null
+            if (cover.isNotEmpty()) Thread { downloadCover(cover) }.start()
+            updateSessionMetadata()
+            updateNotification()
+        }
+    }
+
     fun currentPlayUrl(): String = nativeUrl
 
     fun currentQualitySetting(): String = configQuality
@@ -3242,7 +3260,8 @@ class KeepAliveService : Service() {
                     "albumpic", "hts_albumpic", "img", "image", "albumImg"
                 )) {
                     val v = pd.optString(f, "")
-                    if (v.startsWith("http") || v.startsWith("localcover:")) { pcov = v; break }
+                    if (v.startsWith("http") || v.startsWith("localcover:") ||
+                        v.startsWith("data:")) { pcov = v; break }
                 }
                 return JSONObject()
                     .put("title", pd.optString("name"))
@@ -3318,7 +3337,8 @@ class KeepAliveService : Service() {
             var cover = ""
             for (f in coverFields) {
                 val v = o.optString(f, "")
-                if (v.startsWith("http") || v.startsWith("localcover:")) { cover = v; break }
+                if (v.startsWith("http") || v.startsWith("localcover:") ||
+                            v.startsWith("data:")) { cover = v; break }
             }
             arr.put(
                 JSONObject()
