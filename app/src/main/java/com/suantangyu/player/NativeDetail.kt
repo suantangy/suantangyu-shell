@@ -94,7 +94,8 @@ import org.json.JSONObject
  * 3.108.51：Dock 毛玻璃改走 Haze 同树采样，本视图不再录图层。 */
 data class DetailSong(
     val name: String, val artist: String, val album: String,
-    val cover: String, val durSec: Int, val liked: Boolean, val playing: Boolean
+    val cover: String, val durSec: Int, val liked: Boolean, val playing: Boolean,
+    val key: String = ""
 )
 
 object NativeDetailStore {
@@ -180,7 +181,8 @@ object NativeDetailStore {
                             cover = r.optString("c", ""),
                             durSec = r.optInt("d", 0),
                             liked = r.optBoolean("f", false),
-                            playing = r.optBoolean("p", false)
+                            playing = r.optBoolean("p", false),
+                            key = r.optString("k", "")
                         )
                     )
                 }
@@ -942,9 +944,12 @@ private fun DetailSongRow(
 ) {
     var pressed by remember { mutableStateOf(false) }
     var lastHeartAt by remember { mutableStateOf(0L) }
-    val nameColor = if (song.playing) accent else Color.White
-    val idxColor = if (song.playing) accent else Color.White.copy(alpha = 0.42f)
-    val durColor = if (song.playing) accent.copy(alpha = 0.7f)
+    // -728：红色跟正在播的歌实时走（数据页停载后快照 p 不再刷新）
+    val isPlaying = if (song.key.isNotEmpty())
+        song.key == NativeDockStore.trackKey else song.playing
+    val nameColor = if (isPlaying) accent else Color.White
+    val idxColor = if (isPlaying) accent else Color.White.copy(alpha = 0.42f)
+    val durColor = if (isPlaying) accent.copy(alpha = 0.7f)
     else Color.White.copy(alpha = 0.42f)
     Row(
         Modifier

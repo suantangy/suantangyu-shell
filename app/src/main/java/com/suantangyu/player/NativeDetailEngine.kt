@@ -111,6 +111,7 @@ object NativeDetailEngine {
             o.put("d", AqData.songDurationSec(sg))
             o.put("f", AqData.favKeys.contains(AqData.keyOf(sg)))
             o.put("p", curKey.isNotEmpty() && AqData.keyOf(sg) == curKey)
+            o.put("k", AqData.keyOf(sg))
             arr.put(o)
         }
         val root = JSONObject()
