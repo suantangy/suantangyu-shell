@@ -3020,20 +3020,25 @@ class KeepAliveService : Service() {
         // 两度实锤：缓冲无进展、0 字节、无任何错误，app 内网易全灭而浏览器
         // 同址能播）；Cronet 与浏览器同栈。建不起来时回落原通道。
         val cronetEng = obtainCronetEngine()
+        val httpFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent(ua)
+            .setAllowCrossProtocolRedirects(true)
+            .setDefaultRequestProperties(mapOf("Referer" to "https://m.858600.xyz/"))
+            .setConnectTimeoutMs(15000)
+            .setReadTimeoutMs(20000)
+        // -730：http 明文链（如酷狗万象 fs.youthandroid2.kugou.com，浏览器能
+        // 下载、Cronet 通道播不了 code=2001）走 HttpURLConnection 通道，
+        // https 仍走 Cronet。壳 usesCleartextTraffic 本就是 true、无白名单。
         val upstreamFactory: DataSource.Factory = if (cronetEng != null) {
-            androidx.media3.datasource.cronet.CronetDataSource.Factory(
+            val cronetFactory = androidx.media3.datasource.cronet.CronetDataSource.Factory(
                 cronetEng,
                 java.util.concurrent.Executors.newCachedThreadPool()
             )
                 .setUserAgent(ua)
                 .setDefaultRequestProperties(mapOf("Referer" to "https://m.858600.xyz/"))
+            SchemeDataSourceFactory(httpFactory, cronetFactory)
         } else {
-            DefaultHttpDataSource.Factory()
-                .setUserAgent(ua)
-                .setAllowCrossProtocolRedirects(true)
-                .setDefaultRequestProperties(mapOf("Referer" to "https://m.858600.xyz/"))
-                .setConnectTimeoutMs(15000)
-                .setReadTimeoutMs(20000)
+            httpFactory
         }
         val attrs = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
@@ -5035,6 +5040,41 @@ class KeepAliveService : Service() {
             lastNotifyMs = SystemClock.uptimeMillis()
             notificationManager.notify(NOTIFY_ID, buildNotification())
         } catch (_: Exception) {
+        }
+    }
+}
+
+
+/** -730：按协议分发上游：http 走 HttpURLConnection、https 走 Cronet */
+private class SchemeDataSourceFactory(
+    private val httpFactory: DataSource.Factory,
+    private val httpsFactory: DataSource.Factory
+) : DataSource.Factory {
+    override fun createDataSource(): DataSource = object : DataSource {
+        private var inner: DataSource? = null
+        private val listeners =
+            ArrayList<androidx.media3.datasource.TransferListener>()
+        override fun addTransferListener(
+            listener: androidx.media3.datasource.TransferListener
+        ) {
+            listeners.add(listener)
+            inner?.addTransferListener(listener)
+        }
+        override fun open(dataSpec: androidx.media3.datasource.DataSpec): Long {
+            val ds = if (dataSpec.uri.scheme == "http") httpFactory.createDataSource()
+            else httpsFactory.createDataSource()
+            for (l in listeners) ds.addTransferListener(l)
+            inner = ds
+            return ds.open(dataSpec)
+        }
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+            inner?.read(buffer, offset, length) ?: -1
+        override fun getUri(): android.net.Uri? = inner?.uri
+        override fun getResponseHeaders(): Map<String, List<String>> =
+            inner?.responseHeaders ?: emptyMap()
+        override fun close() {
+            inner?.close()
+            inner = null
         }
     }
 }
