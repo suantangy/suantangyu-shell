@@ -2165,25 +2165,6 @@ fun NativeCreateRoot() {
                     )
                     Spacer(Modifier.height(12.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                    CreatePinkBtn(
-                        when {
-                            st.submitting -> st.submitLabel.ifEmpty { "生成中…" }
-                            st.selVoiceId.isNotEmpty() && st.fVocal != "inst" ->
-                                if (st.fMax) "用我的音色生成（2.4 元出 2 首）"
-                                else "用我的音色生成（1.2 元出 2 首）"
-                            else -> if (st.fMax) "生成（1.2 元出 2 首）"
-                            else "生成（0.6 元出 2 首）"
-                        },
-                        enabled = !st.submitting,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        if (st.key().isEmpty()) {
-                            NativeCreateEngine.toast("去设置 → AI服务填音乐模型配置的 key")
-                        } else {
-                            NativeCreateEngine.generate()
-                        }
-                    }
-                    Spacer(Modifier.width(10.dp))
                         Text("歌词", color = pal.label, fontSize = 15.sp, fontWeight = FontWeight(600))
                         Spacer(Modifier.weight(1f))
                         Box(
@@ -2361,6 +2342,25 @@ fun NativeCreateRoot() {
                     ) { st.fVocal = it }
                     Spacer(Modifier.height(16.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                    CreatePinkBtn(
+                        when {
+                            st.submitting -> st.submitLabel.ifEmpty { "生成中…" }
+                            st.selVoiceId.isNotEmpty() && st.fVocal != "inst" ->
+                                if (st.fMax) "用我的音色生成（2.4 元出 2 首）"
+                                else "用我的音色生成（1.2 元出 2 首）"
+                            else -> if (st.fMax) "生成（1.2 元出 2 首）"
+                            else "生成（0.6 元出 2 首）"
+                        },
+                        enabled = !st.submitting,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        if (st.key().isEmpty()) {
+                            NativeCreateEngine.toast("去设置 → AI服务填音乐模型配置的 key")
+                        } else {
+                            NativeCreateEngine.generate()
+                        }
+                    }
+                    Spacer(Modifier.width(10.dp))
                     Box(
                         Modifier.height(46.dp)
                             .clip(RoundedCornerShape(11.dp)).background(pal.fill)
