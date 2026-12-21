@@ -2048,7 +2048,10 @@ class KeepAliveService : Service() {
                     engineLog(
                         "引擎：播放出错 " + title + " code=" + error.errorCode +
                             (if (httpCode > 0) " http=" + httpCode else "") +
-                            (if (host.isNotEmpty()) " host=" + host else "")
+                            (if (host.isNotEmpty()) " host=" + host else "") +
+                            " scheme=" + nativeUrl.substringBefore("://", "?") +
+                            " cause=" + (error.cause?.javaClass?.simpleName ?: "") +
+                            ":" + (error.cause?.message ?: "").take(80)
                     )
                 }
                 // 报错即救——死址作废、原歌钻回解析链重走（报错
@@ -5061,11 +5064,18 @@ private class SchemeDataSourceFactory(
             inner?.addTransferListener(listener)
         }
         override fun open(dataSpec: androidx.media3.datasource.DataSpec): Long {
-            val ds = if (dataSpec.uri.scheme == "http") httpFactory.createDataSource()
+            // -731：酷狗 fs 链只有 http、https 是死的，脚本/API 若给了
+            // https 降回 http 走明文通道
+            val host = dataSpec.uri.host ?: ""
+            val spec = if (dataSpec.uri.scheme == "https" && host.endsWith(".kugou.com"))
+                dataSpec.buildUpon()
+                    .setUri(dataSpec.uri.buildUpon().scheme("http").build()).build()
+            else dataSpec
+            val ds = if (spec.uri.scheme == "http") httpFactory.createDataSource()
             else httpsFactory.createDataSource()
             for (l in listeners) ds.addTransferListener(l)
             inner = ds
-            return ds.open(dataSpec)
+            return ds.open(spec)
         }
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
             inner?.read(buffer, offset, length) ?: -1
