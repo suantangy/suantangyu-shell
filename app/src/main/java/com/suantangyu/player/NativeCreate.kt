@@ -2168,7 +2168,7 @@ fun NativeCreateRoot() {
                         Text("歌词", color = pal.label, fontSize = 15.sp, fontWeight = FontWeight(600))
                         Spacer(Modifier.weight(1f))
                         Box(
-                            Modifier.clip(RoundedCornerShape(14.dp)).background(pal.fill)
+                            Modifier.clip(RoundedCornerShape(14.dp)).background(accent)
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null
@@ -2177,7 +2177,7 @@ fun NativeCreateRoot() {
                         ) {
                             Text(
                                 if (st.aiWriting) "AI 帮写中…" else "AI 帮写",
-                                color = accent, fontSize = 13.sp, fontWeight = FontWeight(600)
+                                color = Color.White, fontSize = 13.sp, fontWeight = FontWeight(600)
                             )
                         }
                     }
