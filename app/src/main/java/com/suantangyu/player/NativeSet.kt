@@ -1034,7 +1034,7 @@ Color.White
                                     onAction("ai", "search", "")
                                 }
                                 SetAiRow(
-                                    "AI创作页签",
+                                    "AI创作",
                                     if (NativeCreateStore.tabOn) "开" else "关",
                                     4f, 14f, pal
                                 ) {
