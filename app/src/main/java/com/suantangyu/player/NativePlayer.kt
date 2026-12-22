@@ -1225,7 +1225,12 @@ private fun ToolItem(
             .background(if (dragging) dragBg else Color.Transparent)
             .padding(vertical = 5.dp)
     ) {
-        if (kind == "sleep") SvgIcon(P_MOON, 24.dp, tint) else ToolIcon(kind, tint)
+        when (kind) {
+            "sleep" -> SvgIcon(P_MOON, 24.dp, tint)
+            "fav" -> if (on) SvgIcon(P_HEART, 24.dp, Color(0xFFFA2D48))
+                else SvgIconStroke(P_HEART, 24.dp, tint, 1.8.dp)
+            else -> ToolIcon(kind, tint)
+        }
         Spacer(Modifier.height(3.dp))
         Text(label, color = tint, fontSize = 11.sp, maxLines = 1, letterSpacing = (-0.11).sp)
     }
@@ -1812,8 +1817,15 @@ fun NativePlayerRoot(
         mutableStateOf(saved + defaultToolOrder.filter { it !in saved })
     }
     // 沉浸隐藏封面工具（cheng 定）
-    val visibleToolOrder =
-        if (immersive) toolOrder.filter { it != "cover" } else toolOrder
+    // 电台模式（cheng 2026-12-22 定）：工具栏只留收藏/定时/音效/封面
+    val isRadio = st.songKey.startsWith("radio_")
+    val visibleToolOrder = when {
+        isRadio -> listOf("fav") + toolOrder.filter {
+            it == "sleep" || it == "eq" || (it == "cover" && !immersive)
+        }
+        immersive -> toolOrder.filter { it != "cover" }
+        else -> toolOrder
+    }
     var toolArranging by remember { mutableStateOf(false) }
     var toolPressedId by remember { mutableStateOf<String?>(null) }
     var toolDraggingId by remember { mutableStateOf<String?>(null) }
@@ -2272,7 +2284,7 @@ fun NativePlayerRoot(
             // App 74px(≈35dp),差约 7dp,offset 2->9 补掉
             val label2 = if (darkUi) Color(0xFF3C3C43).copy(alpha = 0.72f)
                 else Color(0xFFEBEBF5).copy(alpha = 0.68f)
-            Row(
+            if (!isRadio) Row(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .offset(y = 9.dp)
                     .padding(horizontal = 24.dp),
@@ -2311,7 +2323,7 @@ fun NativePlayerRoot(
                     }
                 }
             }
-            if (immersive) {
+            if (immersive && !isRadio) {
                 // 右侧竖排：故事/评论/喜欢/译（cheng 定，治歌词重叠）
                 Column(
                     Modifier.align(Alignment.BottomEnd)
@@ -2474,6 +2486,14 @@ fun NativePlayerRoot(
                                             kotlin.math.abs(it - st.rate)
                                         } ?: 1f
                                         onRate(steps[(steps.indexOf(cur) + 1) % steps.size])
+                                    }
+                                }
+                                "fav" -> {
+                                    val cur = NativeRadioStore.currentStation()
+                                    label = "收藏"
+                                    on = cur != null && NativeRadioStore.isFav(cur)
+                                    action = {
+                                        if (cur != null) NativeRadioStore.toggleFav(cur)
                                     }
                                 }
                                 "sleep" -> {

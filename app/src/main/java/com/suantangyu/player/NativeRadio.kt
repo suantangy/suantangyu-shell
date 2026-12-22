@@ -90,14 +90,34 @@ object NativeRadioStore {
     var query by mutableStateOf("")
     var cat by mutableStateOf("全部") // 全部/音乐/新闻/收藏
     var favs by mutableStateOf<List<RadioStation>>(loadFavs())
+    var recent by mutableStateOf<List<RadioStation>>(loadList("aq_radio_recent"))
+    var current by mutableStateOf<RadioStation?>(null)
     var loadedOnce = false
 
-    private fun loadFavs(): List<RadioStation> = try {
-        val a = JSONArray(NativeStorage.get("aq_radio_favs")?.ifEmpty { "[]" } ?: "[]")
+    private fun loadFavs(): List<RadioStation> = loadList("aq_radio_favs")
+
+    private fun loadList(key: String): List<RadioStation> = try {
+        val a = JSONArray(NativeStorage.get(key)?.ifEmpty { "[]" } ?: "[]")
         (0 until a.length()).mapNotNull { RadioStation.of(a.optJSONObject(it) ?: JSONObject()) }
     } catch (_: Exception) { emptyList() }
 
     fun isFav(s: RadioStation): Boolean = favs.any { it.uuid == s.uuid && it.uuid.isNotEmpty() || it.url == s.url }
+
+    fun notePlayed(s: RadioStation) {
+        current = s
+        recent = (listOf(s) + recent.filterNot { it.url == s.url }).take(50)
+        val a = JSONArray(); for (f in recent) a.put(f.toJson())
+        NativeStorage.set("aq_radio_recent", a.toString())
+        NativeStorage.set("aq_radio_current", s.toJson().toString())
+    }
+
+    fun currentStation(): RadioStation? {
+        current?.let { return it }
+        return try {
+            val t = NativeStorage.get("aq_radio_current") ?: return null
+            RadioStation.of(JSONObject(t))?.also { current = it }
+        } catch (_: Exception) { null }
+    }
 
     fun toggleFav(s: RadioStation) {
         favs = if (isFav(s)) favs.filterNot { it.url == s.url } else favs + s
@@ -174,6 +194,7 @@ object NativeRadioEngine {
         .put("source", "radio")
 
     fun play(s: RadioStation, queue: List<RadioStation>) {
+        NativeRadioStore.notePlayed(s)
         try {
             val act = MainActivity.instance ?: return
             val arr = JSONArray(); for (x in queue) arr.put(songJson(x))
@@ -258,7 +279,7 @@ fun NativeRadioRoot() {
                 Modifier.padding(horizontal = 20.dp)
                     .horizontalScroll(rememberScrollState())
             ) {
-                for (c in listOf("全部", "音乐", "新闻", "谈话", "体育", "流行", "古典", "收藏")) {
+                for (c in listOf("全部", "最近", "收藏", "音乐", "新闻", "谈话", "体育", "流行", "古典")) {
                     val on = st.cat == c && st.query.isEmpty()
                     Box(
                         Modifier.clip(RoundedCornerShape(16.dp))
@@ -268,7 +289,7 @@ fun NativeRadioRoot() {
                                 indication = null
                             ) {
                                 st.cat = c; st.query = ""
-                                if (c != "收藏") NativeRadioEngine.load()
+                                if (c != "收藏" && c != "最近") NativeRadioEngine.load()
                             }
                             .padding(horizontal = 16.dp, vertical = 7.dp)
                     ) {
@@ -282,7 +303,12 @@ fun NativeRadioRoot() {
                 }
             }
             Spacer(Modifier.height(12.dp))
-            val list = if (st.cat == "收藏" && st.query.isEmpty()) st.favs else st.stations
+            val list = when {
+                st.query.isNotEmpty() -> st.stations
+                st.cat == "收藏" -> st.favs
+                st.cat == "最近" -> st.recent
+                else -> st.stations
+            }
             when {
                 st.loading && list.isEmpty() -> Box(
                     Modifier.fillMaxWidth().padding(top = 60.dp),
@@ -293,8 +319,11 @@ fun NativeRadioRoot() {
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 40.dp)
                 )
                 list.isEmpty() -> Text(
-                    if (st.cat == "收藏") "还没有收藏的电台，点台右侧的心收藏"
-                    else "没找到电台",
+                    when (st.cat) {
+                        "收藏" -> "还没有收藏的电台，点台右侧的心收藏"
+                        "最近" -> "还没有听过的电台"
+                        else -> "没找到电台"
+                    },
                     color = pal.label2, fontSize = 15.sp,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 40.dp)
                 )
