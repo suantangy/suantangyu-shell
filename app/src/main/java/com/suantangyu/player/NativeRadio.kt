@@ -6,6 +6,7 @@ package com.suantangyu.player
 
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -52,6 +53,9 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.util.concurrent.Executors
+
+private const val RADIO_HEART_PATH =
+    "M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"
 
 data class RadioStation(
     val uuid: String,
@@ -408,17 +412,50 @@ fun NativeRadioRoot() {
                                 }
                             }
                             val fav = st.isFav(s)
-                            Text(
-                                if (fav) "♥" else "♡",
-                                color = if (fav) Color(0xFFFA2D48) else pal.label3,
-                                fontSize = 20.sp,
-                                modifier = Modifier
+                            // 红心向主页看齐＋动效（cheng 2026-12-22 定）
+                            Box(
+                                Modifier.size(34.dp)
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null
-                                    ) { st.toggleFav(s) }
-                                    .padding(horizontal = 6.dp, vertical = 4.dp)
-                            )
+                                    ) {
+                                        val was = st.isFav(s)
+                                        st.toggleFav(s)
+                                        if (!was) {
+                                            try { NativeLikeFxStore.play() } catch (_: Exception) {
+                                            }
+                                        } else {
+                                            NativeLikeFxStore.kind = ""
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                val heartPath = remember {
+                                    androidx.compose.ui.graphics.vector.PathParser()
+                                        .parsePathString(RADIO_HEART_PATH).toPath()
+                                }
+                                Canvas(Modifier.size(20.dp).likeFxAnchor()) {
+                                    val scale = size.minDimension / 24f
+                                    val path = androidx.compose.ui.graphics.Path().apply {
+                                        addPath(heartPath)
+                                        transform(
+                                            androidx.compose.ui.graphics.Matrix().apply {
+                                                scale(scale, scale, 1f)
+                                            }
+                                        )
+                                    }
+                                    if (fav) {
+                                        drawPath(path, color = Color(0xFFFA2D48))
+                                    } else {
+                                        drawPath(
+                                            path, color = pal.label3,
+                                            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                                width = 2.15f * scale
+                                            )
+                                        )
+                                    }
+                                }
+                            }
                         }
                         Spacer(Modifier.height(8.dp))
                     }

@@ -165,9 +165,16 @@ object NativeDockStore {
         if (playing && anchorAtMs > 0) {
             p += ((SystemClock.elapsedRealtime() - anchorAtMs) * rate).toLong()
         }
-        if (durMs > 0) p = p.coerceIn(0, durMs)
+        if (durMs > 0 && !trackKey.startsWith("radio_")) p = p.coerceIn(0, durMs)
         return maxOf(0, p)
     }
+
+    /** 电台进度 5 分钟一圈，与播放页统一（cheng 2026-12-22 定） */
+    fun frac(): Float =
+        if (trackKey.startsWith("radio_"))
+            ((livePosMs() % 300000L).toFloat() / 300000f).coerceIn(0f, 1f)
+        else if (durMs > 0) (livePosMs().toFloat() / durMs).coerceIn(0f, 1f)
+        else 0f
 }
 
 private const val D_PLAY = "M8 5v14l11-7z"
@@ -454,7 +461,7 @@ private fun DockLyricLine(text: String, color: Color) {
 private fun fracOfTick(tick: State<Int>): Float {
     tick.value
     val st = NativeDockStore
-    return if (st.durMs > 0) (st.livePosMs().toFloat() / st.durMs).coerceIn(0f, 1f) else 0f
+    return st.frac()
 }
 
 /** 进度环（网易风/黑胶盘）：36px 画布、r16、描边 2.4、-90° 起、圆头 */
@@ -715,7 +722,7 @@ private fun DockMiniBar(
             withFrameMillis { fm ->
                 particleFrame = fm
                 particles.removeAll { fm - it.bornAt > it.durMs + 80 }
-                val fracNow = if (st.durMs > 0) st.livePosMs().toFloat() / st.durMs else 0f
+                val fracNow = st.frac()
                 if (fm - lastSpawn >= 250 && barWpx > 0 && barHpx > 0 &&
                     fracNow > 0.001f && fracNow < 0.999f
                 ) {
@@ -838,7 +845,12 @@ private fun DockMiniBar(
                     DockCover(coverS, spin, bmp, dark)
                     Spacer(Modifier.width(10.dp))
                 }
-                Column(Modifier.weight(1f)) {
+                Column(
+                    Modifier.weight(1f),
+                    verticalArrangement = if (st.trackKey.startsWith("radio_"))
+                        androidx.compose.foundation.layout.Arrangement.Center
+                    else androidx.compose.foundation.layout.Arrangement.Top
+                ) {
                     Text(
                         st.title, color = nameColor, fontSize = nameSp.sp,
                         fontWeight = nameWeight, maxLines = 1,
@@ -849,7 +861,7 @@ private fun DockMiniBar(
                     // 网页 .mini-sub 恒高 20px：收起时塌的只有歌手自己
                     // （.mini-artist max-height/opacity），歌词行常显——旧版把
                     // 歌词塞进歌手的塌高槽，收起时歌词被一起挤没（3.85.17 修）
-                    Box(
+                    if (!st.trackKey.startsWith("radio_")) Box(
                         Modifier.fillMaxWidth().height(20.dp).clipToBounds()
                     ) {
                         if (lyricText.isNotEmpty()) {
@@ -1064,7 +1076,7 @@ private fun DockRootContent(
         derivedStateOf {
             tickState.value
             val lines = NativePlayerStore.lyrics
-            if (lines.isEmpty()) "" else {
+            if (st.trackKey.startsWith("radio_") || lines.isEmpty()) "" else {
                 val posL = st.livePosMs() + 150
                 var txt = ""
                 for (ln in lines) {
