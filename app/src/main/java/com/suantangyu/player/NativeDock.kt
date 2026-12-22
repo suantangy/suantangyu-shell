@@ -709,6 +709,7 @@ private fun DockMiniBar(
     val dens = LocalDensity.current.density
     // —— 琉璃光粒子：播时从未播区飞向进度前沿（网页 spawnMiniParticles）——
     val particles = remember { mutableStateListOf<DockParticle>() }
+    val prevFracBox = remember { floatArrayOf(0f) }
     var particleFrame by remember { mutableStateOf(0L) }
     LaunchedEffect(st.intent, isLiuli, st.hasTrack) {
         if (!st.intent || !isLiuli || !st.hasTrack) {
@@ -723,6 +724,11 @@ private fun DockMiniBar(
                 particleFrame = fm
                 particles.removeAll { fm - it.bornAt > it.durMs + 80 }
                 val fracNow = st.frac()
+                // 电台满圈：清旧粒子从新一圈重攒
+                if (st.trackKey.startsWith("radio_") &&
+                    fracNow < prevFracBox[0] - 0.5f
+                ) particles.clear()
+                prevFracBox[0] = fracNow
                 if (fm - lastSpawn >= 250 && barWpx > 0 && barHpx > 0 &&
                     fracNow > 0.001f && fracNow < 0.999f
                 ) {

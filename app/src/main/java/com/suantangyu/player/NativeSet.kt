@@ -559,11 +559,11 @@ private fun SetHeadRow(
 @Composable
 private fun SetAiRow(
     label: String, btnText: String, topPad: Float, botPad: Float,
-    pal: SetPal, onClick: () -> Unit
+    pal: SetPal, inset: Float = 16f, onClick: () -> Unit
 ) {
     Box(
         Modifier.fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = topPad.dp, bottom = botPad.dp)
+            .padding(start = inset.dp, end = inset.dp, top = topPad.dp, bottom = botPad.dp)
     ) {
         Row(
             Modifier.fillMaxWidth().height(36.dp)
@@ -970,19 +970,17 @@ fun NativeSetRoot(onAction: (String, String, String) -> Unit) {
                                     "使用自己的 API Key 接入大模型，驱动智能推荐、AI创作等功能",
                                     pal, divider = false
                                 )
-                                Row(
+                                SetHairline(pal)
+                                Box(
                                     Modifier.fillMaxWidth()
                                         .padding(
                                             start = 16.dp, end = 16.dp,
-                                            top = 2.dp, bottom = 12.dp
-                                        ),
-                                    horizontalArrangement =
-                                        androidx.compose.foundation.layout.Arrangement
-                                            .spacedBy(10.dp)
+                                            top = 12.dp, bottom = 12.dp
+                                        )
                                 ) {
                                     val langCfg = st.aiConfig.ifEmpty { "未配置" }
                                     Box(
-                                        Modifier.weight(1f).height(40.dp)
+                                        Modifier.fillMaxWidth().height(40.dp)
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(NativeDockStore.accent)
                                             .clickable(
@@ -993,37 +991,13 @@ fun NativeSetRoot(onAction: (String, String, String) -> Unit) {
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            "语言模型" + langCfg, maxLines = 1,
+                                            "AI通用配置" + langCfg, maxLines = 1,
                                             style = searchTextStyle(
-                                                13f, 16f,
-Color.White
-                                            ).copy(fontWeight = FontWeight(600))
-                                        )
-                                    }
-                                    val musicCfg =
-                                        if (!NativeCreateStore.keySet) "未配置"
-                                        else "已配置"
-                                    Box(
-                                        Modifier.weight(1f).height(40.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(NativeDockStore.accent)
-                                            .clickable(
-                                                interactionSource =
-                                                    remember { MutableInteractionSource() },
-                                                indication = null
-                                            ) { NativeCreateStore.keyDialog = true },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            "音乐模型" + musicCfg, maxLines = 1,
-                                            style = searchTextStyle(
-                                                13f, 16f,
-Color.White
+                                                13f, 16f, Color.White
                                             ).copy(fontWeight = FontWeight(600))
                                         )
                                     }
                                 }
-                                SetHairline(pal)
                                 SetAiRow("智能推荐", st.aiRec, 14f, 4f, pal) {
                                     onAction("ai", "rec", "")
                                 }
@@ -1043,16 +1017,45 @@ Color.White
                                     "AI创作关掉只藏入口；电台关掉同时停播退出",
                                     pal, divider = false
                                 )
-                                SetAiRow(
-                                    "AI创作",
-                                    if (NativeCreateStore.tabOn) "开" else "关",
-                                    2f, 4f, pal
+                                Row(
+                                    Modifier.fillMaxWidth()
+                                        .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 4.dp),
+                                    horizontalArrangement =
+                                        androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    NativeCreateStore.tabOn = !NativeCreateStore.tabOn
-                                    NativeStorage.set(
-                                        "aq_create_tab",
-                                        if (NativeCreateStore.tabOn) "1" else "0"
-                                    )
+                                    Box(Modifier.weight(1f)) {
+                                        SetAiRow(
+                                            "AI创作",
+                                            if (NativeCreateStore.tabOn) "开" else "关",
+                                            0f, 0f, pal, inset = 0f
+                                        ) {
+                                            NativeCreateStore.tabOn = !NativeCreateStore.tabOn
+                                            NativeStorage.set(
+                                                "aq_create_tab",
+                                                if (NativeCreateStore.tabOn) "1" else "0"
+                                            )
+                                        }
+                                    }
+                                    Box(
+                                        Modifier.width(76.dp).height(36.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(NativeDockStore.accent)
+                                            .clickable(
+                                                interactionSource =
+                                                    remember { MutableInteractionSource() },
+                                                indication = null
+                                            ) { NativeCreateStore.keyDialog = true },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            if (NativeCreateStore.keySet) "已配置" else "未配置",
+                                            maxLines = 1,
+                                            style = searchTextStyle(
+                                                12f, 16f, Color.White
+                                            ).copy(fontWeight = FontWeight(600))
+                                        )
+                                    }
                                 }
                                 SetAiRow(
                                     "电台",

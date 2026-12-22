@@ -1232,8 +1232,10 @@ private fun ToolItem(
     ) {
         when (kind) {
             "sleep" -> SvgIcon(P_MOON, 24.dp, tint)
-            "fav" -> if (on) SvgIcon(P_HEART, 24.dp, Color(0xFFFA2D48))
+            "fav" -> Box(Modifier.likeFxAnchor()) {
+                if (on) SvgIcon(P_HEART, 24.dp, Color(0xFFFA2D48))
                 else SvgIconStroke(P_HEART, 24.dp, tint, 1.8.dp)
+            }
             else -> ToolIcon(kind, tint)
         }
         Spacer(Modifier.height(3.dp))
@@ -2522,7 +2524,18 @@ fun NativePlayerRoot(
                                     label = "收藏"
                                     on = cur != null && NativeRadioStore.isFav(cur)
                                     action = {
-                                        if (cur != null) NativeRadioStore.toggleFav(cur)
+                                        if (cur != null) {
+                                            val was = NativeRadioStore.isFav(cur)
+                                            NativeRadioStore.toggleFav(cur)
+                                            if (!was) {
+                                                try {
+                                                    NativeLikeFxStore.play()
+                                                } catch (_: Exception) {
+                                                }
+                                            } else {
+                                                NativeLikeFxStore.kind = ""
+                                            }
+                                        }
                                     }
                                 }
                                 "sleep" -> {
