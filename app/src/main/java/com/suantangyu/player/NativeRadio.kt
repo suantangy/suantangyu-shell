@@ -197,7 +197,10 @@ object NativeRadioEngine {
         NativeRadioStore.notePlayed(s)
         try {
             val act = MainActivity.instance ?: return
-            val arr = JSONArray(); for (x in queue) arr.put(songJson(x))
+            // 队列最多 100 个台，从点的台往后取（cheng 2026-12-22 定）
+            val idx = queue.indexOfFirst { it.url == s.url }.coerceAtLeast(0)
+            val capped = queue.drop(idx).take(100)
+            val arr = JSONArray(); for (x in capped) arr.put(songJson(x))
             val snap = JSONObject().put("v", 3).put("mode", "list")
                 .put("curKey", AqData.keyOf(songJson(s))).put("queue", arr)
             act.startService(
