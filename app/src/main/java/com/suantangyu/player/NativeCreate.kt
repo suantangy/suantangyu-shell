@@ -206,7 +206,7 @@ object NativeCreateEngine {
         timeoutMs: Int = 60000, extraHeaders: Map<String, String> = emptyMap()
     ): String {
         val key = NativeCreateStore.key()
-        if (key.isEmpty()) throw ApiError("去设置 → AI服务填音乐模型配置的 key")
+        if (key.isEmpty()) throw ApiError("去设置 → 底部页签，点 AI创作旁边的按钮填 key")
         var conn: HttpURLConnection? = null
         try {
             conn = URL(BASE + path).openConnection() as HttpURLConnection
@@ -344,7 +344,7 @@ object NativeCreateEngine {
         val st = NativeCreateStore
         if (st.submitting) return
         if (st.key().isEmpty()) {
-            toast("去设置 → AI服务填音乐模型配置的 key")
+            toast("去设置 → 底部页签，点 AI创作旁边的按钮填 key")
             return
         }
         val style = st.fStyle.trim()
@@ -631,7 +631,7 @@ object NativeCreateEngine {
                     )
                     text = NativeAi.chat(msgs, 1200)
                 } else {
-                    throw ApiError("去设置 → AI服务填音乐模型配置的 key，或先配好语言模型配置")
+                    throw ApiError("去设置 → 底部页签，点 AI创作旁边的按钮填 key，或先配好 AI通用配置")
                 }
                 if (text.trim().isEmpty()) throw ApiError("没写出来，再试一次")
                 ui { st.fLyrics = text.trim() }
@@ -653,7 +653,7 @@ object NativeCreateEngine {
         val st = NativeCreateStore
         if (st.submitting) return
         if (st.key().isEmpty()) {
-            toast("去设置 → AI服务填音乐模型配置的 key")
+            toast("去设置 → 底部页签，点 AI创作旁边的按钮填 key")
             return
         }
         st.submitting = true
@@ -988,7 +988,7 @@ object NativeCreateEngine {
         fileName: String, fileBytes: ByteArray, mime: String
     ): String {
         val key = NativeCreateStore.key()
-        if (key.isEmpty()) throw ApiError("去设置 → AI服务填音乐模型配置的 key")
+        if (key.isEmpty()) throw ApiError("去设置 → 底部页签，点 AI创作旁边的按钮填 key")
         val boundary = "aq" + UUID.randomUUID().toString().replace("-", "")
         var conn: HttpURLConnection? = null
         try {
@@ -1352,7 +1352,7 @@ object NativeCreateEngine {
         val st = NativeCreateStore
         if (st.submitting) return
         if (st.key().isEmpty()) {
-            toast("去设置 → AI服务填音乐模型配置的 key")
+            toast("去设置 → 底部页签，点 AI创作旁边的按钮填 key")
             return
         }
         st.submitting = true
@@ -1416,7 +1416,7 @@ object NativeCreateEngine {
         val st = NativeCreateStore
         if (st.submitting) return
         if (st.key().isEmpty()) {
-            toast("去设置 → AI服务填音乐模型配置的 key")
+            toast("去设置 → 底部页签，点 AI创作旁边的按钮填 key")
             return
         }
         if (st.fStyle.trim().isEmpty()) {
@@ -1461,7 +1461,7 @@ object NativeCreateEngine {
     fun boostStyle() {
         val st = NativeCreateStore
         if (st.key().isEmpty()) {
-            toast("去设置 → AI服务填音乐模型配置的 key")
+            toast("去设置 → 底部页签，点 AI创作旁边的按钮填 key")
             return
         }
         if (st.fStyle.trim().isEmpty() && st.fLyrics.trim().isEmpty()) {
@@ -1490,7 +1490,7 @@ object NativeCreateEngine {
     fun promptSuggestions() {
         val st = NativeCreateStore
         if (st.key().isEmpty()) {
-            toast("去设置 → AI服务填音乐模型配置的 key")
+            toast("去设置 → 底部页签，点 AI创作旁边的按钮填 key")
             return
         }
         io.execute {
@@ -1666,7 +1666,7 @@ object NativeCreateEngine {
 
     private fun httpBytes(path: String, body: JSONObject?): ByteArray {
         val key = NativeCreateStore.key()
-        if (key.isEmpty()) throw ApiError("去设置 → AI服务填音乐模型配置的 key")
+        if (key.isEmpty()) throw ApiError("去设置 → 底部页签，点 AI创作旁边的按钮填 key")
         var conn: HttpURLConnection? = null
         try {
             conn = URL(BASE + path).openConnection() as HttpURLConnection
@@ -2355,7 +2355,7 @@ fun NativeCreateRoot() {
                         modifier = Modifier.weight(1f)
                     ) {
                         if (st.key().isEmpty()) {
-                            NativeCreateEngine.toast("去设置 → AI服务填音乐模型配置的 key")
+                            NativeCreateEngine.toast("去设置 → 底部页签，点 AI创作旁边的按钮填 key")
                         } else {
                             NativeCreateEngine.generate()
                         }
@@ -2370,7 +2370,7 @@ fun NativeCreateRoot() {
                             ) {
                                 if (st.key().isEmpty()) {
                                     NativeCreateEngine.toast(
-                                        "去设置 → AI服务填音乐模型配置的 key"
+                                        "去设置 → 底部页签，点 AI创作旁边的按钮填 key"
                                     )
                                 } else NativeCreateEngine.refreshBalance()
                             }
