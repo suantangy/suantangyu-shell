@@ -909,12 +909,16 @@ private fun ProgressSeek(
     durMs: Long, style: String, playing: Boolean,
     darkUi: Boolean, npAccent: Color, fg: Color,
     seekingState: MutableState<Boolean>, seekPosState: MutableState<Long>,
-    onSeek: (Long) -> Unit
+    onSeek: (Long) -> Unit,
+    live: Boolean = false
 ) {
     val dur = maxOf(durMs, 1L)
     // 3.84.39:durMs=0(切歌先行展示期、真时长未到)时进度必须为空——旧写法把 dur
     // 兜底成 1ms,进度只要涨过 1ms 就拉满整条(点下一首画面跳过去了、进度条却是满的)。
-    val seekFrac = if (durMs > 0) {
+    val seekFrac = if (live) {
+        // 直播无总时长：按已听时长在一小时里走，样式照常
+        (posState.value.toFloat() / 3600000f).coerceIn(0f, 1f)
+    } else if (durMs > 0) {
         (posState.value.toFloat() / dur).coerceIn(0f, 1f)
     } else {
         0f
@@ -929,7 +933,8 @@ private fun ProgressSeek(
     }
     Box(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp).height(seekH)
-            .pointerInput(dur) {
+            .pointerInput(dur, live) {
+                if (live) return@pointerInput
                 fun fracOf(x: Float) = (x / size.width).coerceIn(0f, 1f)
                 detectDragGestures(
                     onDragStart = { o ->
@@ -2375,12 +2380,10 @@ fun NativePlayerRoot(
             Spacer(Modifier.height(6.dp))
             // 进度(四种样式与网页版一致:orbit 星轨/heart 心跳波/
             // bar 线条/glow 流光,跟随网页设置 aq_np_seek)
-            if (isRadio) {
-                Spacer(Modifier.height(64.dp))
-            } else {
             ProgressSeek(
                 shownPosState, st.durMs, st.seekStyle, st.playing,
-                darkUi, st.npAccent, wht, seekingState, seekPosState, onSeek
+                darkUi, st.npAccent, wht, seekingState, seekPosState, onSeek,
+                live = isRadio
             )
             // 时间行留白对齐网页 .np-time(padding 4/24/8,3.84.25):
             // 此前原生是光秃一行字、比网页少 12dp——这才是进度条
@@ -2392,8 +2395,10 @@ fun NativePlayerRoot(
             ) {
                 ElapsedTimeText(shownPosState, w55)
                 Spacer(Modifier.weight(1f))
-                Text(fmtTime(st.durMs), color = w55, fontSize = 11.sp, letterSpacing = (-0.11).sp)
-            }
+                Text(
+                    if (isRadio) "直播" else fmtTime(st.durMs),
+                    color = w55, fontSize = 11.sp, letterSpacing = (-0.11).sp
+                )
             }
             // 控制行(网页 .np-controls:padding 8/18/10、gap 26)
             Spacer(Modifier.height(8.dp))

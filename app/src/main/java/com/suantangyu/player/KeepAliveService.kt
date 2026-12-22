@@ -3956,6 +3956,9 @@ class KeepAliveService : Service() {
                             }
                             brainHistory.clear()
                             lyricLine = ""
+                            positionMs = 0L
+                            anchorPosMs = 0L
+                            anchorAtMs = SystemClock.elapsedRealtime()
                             // 展示字段回填上次音乐（暂停态，不自动播）
                             val sj = currentSongJson()
                             if (sj != null) {
