@@ -3867,6 +3867,18 @@ class KeepAliveService : Service() {
                         intent.getStringExtra("platLabel").orEmpty()
                     )
                     "eq" -> handleEqCmd(intent.getStringExtra("json").orEmpty())
+                    "stopradio" -> {
+                        // 关电台页签即退出电台（cheng 2026-12-22 定）
+                        if (brainCurKey.startsWith("radio_")) {
+                            stopNative()
+                            brainQueue = ArrayList()
+                            brainQueueKeys = ArrayList()
+                            brainCurKey = ""
+                            brainHistory.clear()
+                            persistBrainSoon()
+                            engineLog("引擎：电台页签关闭，退出电台播放")
+                        }
+                    }
                 }
             }
             ACTION_BRAIN_SLEEP -> {

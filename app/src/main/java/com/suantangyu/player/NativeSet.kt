@@ -1064,6 +1064,22 @@ Color.White
                                         "aq_radio_tab",
                                         if (NativeRadioStore.tabOn) "1" else "0"
                                     )
+                                    if (!NativeRadioStore.tabOn) {
+                                        // 关页签隐藏并退出电台（cheng 定）
+                                        try {
+                                            val act = MainActivity.instance
+                                            act?.startService(
+                                                android.content.Intent(
+                                                    act, KeepAliveService::class.java
+                                                ).setAction(KeepAliveService.ACTION_BRAIN_CMD)
+                                                    .putExtra("cmd", "stopradio")
+                                            )
+                                            if (NativeDockStore.page == "radio") {
+                                                act?.goPageNative("home")
+                                            }
+                                        } catch (_: Exception) {
+                                        }
+                                    }
                                 }
                             }
                         }
