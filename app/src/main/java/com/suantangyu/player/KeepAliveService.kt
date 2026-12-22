@@ -291,6 +291,7 @@ class KeepAliveService : Service() {
     private var engineErrCount = 0
     // 3.3.5 出错自救：连续跳过计数（真出声即清零）
     private var errSkipCount = 0
+    private var radioRetryKey: String = ""
     // 救援状态（3.13.0 阶梯拆并）：原「重试→换源→跳过」阶梯撤除——同址
     // 重试实测零救回、重解析 6/6 无新链；报错改为直接强制换源重解析，
     // 形从落雪（报错→钻回取址链换源→跳过）。以下三旗供 12 秒帽看门狗
@@ -1894,6 +1895,22 @@ class KeepAliveService : Service() {
             playing = isPlaying
             if (isPlaying) {
                 errSkipCount = 0
+                radioRetryKey = ""
+                // 电台真出声才记最近（死台不进最近）
+                if (nativeKey.startsWith("radio_")) {
+                    try {
+                        val sj = songJsonForKey(nativeKey)
+                        if (sj != null) NativeRadioStore.notePlayed(
+                            RadioStation(
+                                sj.optString("songmid").removePrefix("radio_"),
+                                sj.optString("name"),
+                                sj.optString("luri"),
+                                sj.optString("cover")
+                            )
+                        )
+                    } catch (_: Exception) {
+                    }
+                }
                 // 3.18.0：回链候选真正出声才记「回链成功」并收工关会话
                 // （3.17.0 记在拿到新址时——《半壶纱》那种拿到址没出声
                 // 又死的也被记成成功，日后数自救占比会虚高）；别的歌
@@ -2021,6 +2038,30 @@ class KeepAliveService : Service() {
                 engineLog("引擎：本地文件播放失败，跳过 " + title)
                 val p = player
                 if (p != null) doSkipAfterError(p)
+                return
+            }
+            // 死台处理（cheng 2026-12-22 定）：重试一次原流，还死跳下一台，
+            // 不走听歌 12 秒回链，连跳不设 3 次上限
+            if (nativeKey.startsWith("radio_")) {
+                val rk = nativeKey
+                val ru = nativeUrl
+                engineLog("引擎：电台出错 " + title + " code=" + error.errorCode)
+                if (radioRetryKey != rk) {
+                    radioRetryKey = rk
+                    tickHandler.postDelayed({
+                        if (nativeActive && nativeKey == rk) {
+                            try {
+                                player?.prepare(); player?.play()
+                            } catch (_: Exception) {
+                            }
+                        }
+                    }, 1000)
+                } else {
+                    radioRetryKey = ""
+                    tickHandler.postDelayed({
+                        if (nativeActive && nativeKey == rk) brainManualNext()
+                    }, 300)
+                }
                 return
             }
             // 3.3.5：错误留痕进引擎日志 + 壳内自救。解析成功不等于流能播，
@@ -3433,6 +3474,7 @@ class KeepAliveService : Service() {
         lastAdvancedKey = ""
         lastAdvancedUrl = ""
         try {
+            player?.playWhenReady = false
             player?.stop()
             player?.clearMediaItems()
         } catch (_: Exception) {
@@ -3868,6 +3910,14 @@ class KeepAliveService : Service() {
                         intent.getStringExtra("platLabel").orEmpty()
                     )
                     "eq" -> handleEqCmd(intent.getStringExtra("json").orEmpty())
+                    "randomradio" -> {
+                        val pool = brainQueueKeys.filter {
+                            it.startsWith("radio_") && it != brainCurKey
+                        }
+                        if (pool.isNotEmpty()) {
+                            brainPlayKey(pool.random(), true)
+                        }
+                    }
                     "stopradio" -> {
                         // 关电台页签即退出电台，恢复上次音乐（cheng 2026-12-22 定）
                         if (brainCurKey.startsWith("radio_") ||
@@ -4149,6 +4199,10 @@ class KeepAliveService : Service() {
         try {
             val newRadio = ks.firstOrNull()?.startsWith("radio_") == true
             val oldRadio = brainQueueKeys.firstOrNull()?.startsWith("radio_") == true
+            if (newRadio && brainSleepAfterTrack) {
+                brainSleepAfterTrack = false
+                engineLog("引擎：进电台取消「播完本首」定时")
+            }
             if (newRadio && !oldRadio && brainQueue.isNotEmpty()) {
                 val po = JSONObject()
                 po.put("queue", org.json.JSONArray(brainQueue))
@@ -4195,23 +4249,6 @@ class KeepAliveService : Service() {
     /** 每有一首真正开始播（页面起播/原生接播/脑内切歌/回链成功都经此）记一笔 */
     private fun noteBrainStarted(key: String) {
         if (key.isEmpty()) return
-        // 电台真正起播就记最近（迷你条/通知栏换台也记）
-        if (key.startsWith("radio_")) {
-            try {
-                val sj = songJsonForKey(key)
-                if (sj != null) {
-                    NativeRadioStore.notePlayed(
-                        RadioStation(
-                            sj.optString("songmid").removePrefix("radio_"),
-                            sj.optString("name"),
-                            sj.optString("luri"),
-                            sj.optString("cover")
-                        )
-                    )
-                }
-            } catch (_: Exception) {
-            }
-        }
         // 3.47.0：歌真正出声了，手动切歌的意图已兑现（或被别的起播顶掉），清掉
         brainIntendedKey = ""
         brainIntendedCause = ""

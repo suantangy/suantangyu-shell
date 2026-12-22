@@ -1819,13 +1819,6 @@ fun NativePlayerRoot(
     // 沉浸隐藏封面工具（cheng 定）
     // 电台模式（cheng 2026-12-22 定）：工具栏只留收藏/定时/音效/封面
     val isRadio = st.songKey.startsWith("radio_")
-    // 换台同步当前台/最近（收藏认准正在播的台）
-    LaunchedEffect(st.songKey) {
-        if (st.songKey.startsWith("radio_")) {
-            NativeRadioStore.stationForKey(st.songKey, st.title, st.cover)
-                ?.let { NativeRadioStore.notePlayed(it) }
-        }
-    }
     val visibleToolOrder = when {
         isRadio -> listOf("fav") + toolOrder.filter {
             it == "sleep" || it == "eq" || (it == "cover" && !immersive)
@@ -2411,11 +2404,25 @@ fun NativePlayerRoot(
             ) {
                 val sideTint = wht.copy(alpha = 0.88f)
                 Box(
-                    Modifier.size(40.dp).clip(CircleShape)
-                        .then(if (isRadio) Modifier else Modifier.aqClickable { onMode() }),
+                    Modifier.size(40.dp).clip(CircleShape).aqClickable {
+                        if (isRadio) {
+                            // 随机换台（cheng 2026-12-22 定，队列内随机）
+                            try {
+                                val act = MainActivity.instance
+                                act?.startService(
+                                    android.content.Intent(act, KeepAliveService::class.java)
+                                        .setAction(KeepAliveService.ACTION_BRAIN_CMD)
+                                        .putExtra("cmd", "randomradio")
+                                )
+                            } catch (_: Exception) {
+                            }
+                        } else onMode()
+                    },
                     contentAlignment = Alignment.Center
                 ) {
-                    if (!isRadio) {
+                    if (isRadio) {
+                        SvgIcon(P_SHUFFLE, 22.dp, sideTint)
+                    } else {
                     when (st.mode) {
                         "shuffle" -> SvgIcon(P_SHUFFLE, 22.dp, sideTint)
                         "single" -> Box(contentAlignment = Alignment.Center) {
