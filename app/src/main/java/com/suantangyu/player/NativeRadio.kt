@@ -9,6 +9,8 @@ import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -133,13 +135,19 @@ object NativeRadioEngine {
             val path = if (q.isNotEmpty()) {
                 "/json/stations/search?name=" + URLEncoder.encode(q, "UTF-8") +
                     "&countrycode=CN&order=clickcount&reverse=true&limit=100&hidebroken=true"
-            } else when (st.cat) {
-                "音乐" -> "/json/stations/search?countrycode=CN&tag=music" +
-                    "&order=clickcount&reverse=true&limit=100&hidebroken=true"
-                "新闻" -> "/json/stations/search?countrycode=CN&tag=news" +
-                    "&order=clickcount&reverse=true&limit=100&hidebroken=true"
-                else -> "/json/stations/bycountrycodeexact/CN" +
-                    "?order=clickcount&reverse=true&limit=100&hidebroken=true"
+            } else {
+                val tag = when (st.cat) {
+                    "音乐" -> "music"; "新闻" -> "news"; "谈话" -> "talk"
+                    "体育" -> "sports"; "流行" -> "pop"; "古典" -> "classical"
+                    else -> ""
+                }
+                if (tag.isNotEmpty()) {
+                    "/json/stations/search?countrycode=CN&tag=" + tag +
+                        "&order=clickcount&reverse=true&limit=200&hidebroken=true"
+                } else {
+                    "/json/stations/bycountrycodeexact/CN" +
+                        "?order=clickcount&reverse=true&limit=500&hidebroken=true"
+                }
             }
             val text = get(path)
             val list = try {
@@ -246,8 +254,11 @@ fun NativeRadioRoot() {
             }
             Spacer(Modifier.height(12.dp))
             // 分类
-            Row(Modifier.padding(horizontal = 20.dp)) {
-                for (c in listOf("全部", "音乐", "新闻", "收藏")) {
+            Row(
+                Modifier.padding(horizontal = 20.dp)
+                    .horizontalScroll(rememberScrollState())
+            ) {
+                for (c in listOf("全部", "音乐", "新闻", "谈话", "体育", "流行", "古典", "收藏")) {
                     val on = st.cat == c && st.query.isEmpty()
                     Box(
                         Modifier.clip(RoundedCornerShape(16.dp))
