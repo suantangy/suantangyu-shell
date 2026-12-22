@@ -3868,15 +3868,71 @@ class KeepAliveService : Service() {
                     )
                     "eq" -> handleEqCmd(intent.getStringExtra("json").orEmpty())
                     "stopradio" -> {
-                        // 关电台页签即退出电台（cheng 2026-12-22 定）
-                        if (brainCurKey.startsWith("radio_")) {
+                        // 关电台页签即退出电台，恢复上次音乐（cheng 2026-12-22 定）
+                        if (brainCurKey.startsWith("radio_") ||
+                            brainQueueKeys.firstOrNull()?.startsWith("radio_") == true
+                        ) {
                             stopNative()
-                            brainQueue = ArrayList()
-                            brainQueueKeys = ArrayList()
-                            brainCurKey = ""
+                            var restored = false
+                            try {
+                                val f = java.io.File(filesDir, "pre_radio.json")
+                                if (f.exists()) {
+                                    val po = JSONObject(f.readText(Charsets.UTF_8))
+                                    val arr = po.optJSONArray("queue")
+                                    val qs = ArrayList<org.json.JSONObject>()
+                                    val ks = ArrayList<String>()
+                                    if (arr != null) for (i in 0 until arr.length()) {
+                                        val sj = arr.optJSONObject(i) ?: continue
+                                        val k = LxResolver.keyOfJson(sj)
+                                        if (k.isEmpty() || k.startsWith("radio_")) continue
+                                        qs.add(sj); ks.add(k)
+                                    }
+                                    if (qs.isNotEmpty()) {
+                                        brainQueue = qs
+                                        brainQueueKeys = ks
+                                        brainCurKey = po.optString("curKey")
+                                            .takeIf { ks.contains(it) } ?: ks.first()
+                                        brainMode = po.optString("mode").ifEmpty { "list" }
+                                        restored = true
+                                    }
+                                }
+                            } catch (_: Exception) {
+                            }
+                            if (!restored) {
+                                brainQueue = ArrayList()
+                                brainQueueKeys = ArrayList()
+                                brainCurKey = ""
+                            }
                             brainHistory.clear()
+                            lyricLine = ""
+                            // 展示字段回填上次音乐（暂停态，不自动播）
+                            val sj = currentSongJson()
+                            if (sj != null) {
+                                title = sj.optString("name").ifEmpty { "酸汤鱼音乐" }
+                                artist = sj.optString("artist")
+                                    .ifEmpty { sj.optString("singer") }
+                                    .ifEmpty { "准备播放" }
+                                var cov = ""
+                                for (fld in arrayOf("cover", "pic", "albumPic", "picUrl", "img", "image")) {
+                                    val v = sj.optString(fld, "")
+                                    if (v.startsWith("http") || v.startsWith("localcover:") ||
+                                        v.startsWith("data:")) { cov = v; break }
+                                }
+                                if (cov != coverUrl) {
+                                    coverUrl = cov; coverBitmap = null
+                                    if (cov.startsWith("http")) Thread { downloadCover(cov) }.start()
+                                }
+                                val iv = sj.optLong("interval", 0)
+                                durationMs = if (iv > 0) iv * 1000 else 0L
+                            } else {
+                                title = "酸汤鱼音乐"; artist = "准备播放"
+                                coverUrl = ""; coverBitmap = null; durationMs = 0L
+                            }
+                            updateSessionMetadata()
+                            updateNotification()
                             persistBrainSoon()
-                            engineLog("引擎：电台页签关闭，退出电台播放")
+                            engineLog("引擎：电台页签关闭，退出电台" +
+                                if (restored) "，已恢复上次音乐队列" else "")
                         }
                     }
                 }
@@ -4088,6 +4144,20 @@ class KeepAliveService : Service() {
             ks.add(k)
         }
         if (qs.isEmpty()) return
+        // 进电台前存一份音乐队列，关页签退出时恢复（cheng 2026-12-22 定）
+        try {
+            val newRadio = ks.firstOrNull()?.startsWith("radio_") == true
+            val oldRadio = brainQueueKeys.firstOrNull()?.startsWith("radio_") == true
+            if (newRadio && !oldRadio && brainQueue.isNotEmpty()) {
+                val po = JSONObject()
+                po.put("queue", org.json.JSONArray(brainQueue))
+                po.put("curKey", brainCurKey)
+                po.put("mode", brainMode)
+                java.io.File(filesDir, "pre_radio.json")
+                    .writeText(po.toString(), Charsets.UTF_8)
+            }
+        } catch (_: Exception) {
+        }
         brainQueue = qs
         brainQueueKeys = ks
         val newMode = o.optString("mode").ifEmpty { "list" }

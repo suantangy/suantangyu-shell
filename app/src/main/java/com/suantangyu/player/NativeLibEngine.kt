@@ -64,7 +64,7 @@ object NativeLibEngine {
     }
 
     private fun listOf(key: String): List<JSONObject> = when (key) {
-        "fav" -> readArr("aq_fav")
+        "fav" -> readArr("aq_fav").filter { it.optString("source") != "radio" }
         "favPl" -> readArr("aq_fav_pl")
         "recent" -> readArr("aq_recent").filter { it.optString("source") != "radio" }
         "local" -> localList()

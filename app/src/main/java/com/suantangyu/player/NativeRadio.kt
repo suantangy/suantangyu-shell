@@ -111,6 +111,20 @@ object NativeRadioStore {
         NativeStorage.set("aq_radio_current", s.toJson().toString())
     }
 
+    /** 按正在播的键认台（换台后收藏/最近认准新台，cheng 2026-12-22） */
+    fun stationForKey(songKey: String, name: String, cover: String): RadioStation? {
+        if (!songKey.startsWith("radio_")) return null
+        val uuid = songKey.removePrefix("radio_").substringBefore("|")
+        val all = favs + recent + stations
+        all.firstOrNull { it.uuid == uuid }?.let { return it }
+        val sj = try {
+            KeepAliveService.instance?.songJsonForKey(songKey)
+        } catch (_: Exception) { null }
+        val url = sj?.optString("luri").orEmpty()
+        if (url.isEmpty()) return currentStation()
+        return RadioStation(uuid, name, url, cover, "", "", 0)
+    }
+
     fun currentStation(): RadioStation? {
         current?.let { return it }
         return try {
@@ -252,6 +266,20 @@ fun NativeRadioRoot() {
         } else 51.dp
         Column(Modifier.fillMaxSize()) {
             Spacer(Modifier.height(topInset))
+            val list = when {
+                st.query.isNotEmpty() -> st.stations
+                st.cat == "收藏" -> st.favs
+                st.cat == "最近" -> st.recent
+                else -> st.stations
+            }
+            // 搜索框+分类随列表滚动，只留标题顶栏（cheng 2026-12-22 定）
+            LazyColumn(
+                Modifier.weight(1f),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                    bottom = 150.dp
+                )
+            ) {
+            item {
             // 搜索框
             Box(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp)
@@ -306,22 +334,17 @@ fun NativeRadioRoot() {
                 }
             }
             Spacer(Modifier.height(12.dp))
-            val list = when {
-                st.query.isNotEmpty() -> st.stations
-                st.cat == "收藏" -> st.favs
-                st.cat == "最近" -> st.recent
-                else -> st.stations
             }
             when {
-                st.loading && list.isEmpty() -> Box(
+                st.loading && list.isEmpty() -> item { Box(
                     Modifier.fillMaxWidth().padding(top = 60.dp),
                     contentAlignment = Alignment.Center
-                ) { CircularProgressIndicator(color = accent) }
-                st.err.isNotEmpty() && list.isEmpty() -> Text(
+                ) { CircularProgressIndicator(color = accent) } }
+                st.err.isNotEmpty() && list.isEmpty() -> item { Text(
                     st.err, color = pal.label2, fontSize = 15.sp,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 40.dp)
-                )
-                list.isEmpty() -> Text(
+                ) }
+                list.isEmpty() -> item { Text(
                     when (st.cat) {
                         "收藏" -> "还没有收藏的电台，点台右侧的心收藏"
                         "最近" -> "还没有听过的电台"
@@ -329,14 +352,8 @@ fun NativeRadioRoot() {
                     },
                     color = pal.label2, fontSize = 15.sp,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 40.dp)
-                )
-                else -> LazyColumn(
-                    Modifier.weight(1f),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                        start = 20.dp, end = 20.dp, bottom = 150.dp
-                    )
-                ) {
-                    items(list, key = { it.url }) { s ->
+                ) }
+                else -> items(list, key = { it.url }) { s ->
                         val playing = NativeDockStore.trackKey ==
                             AqData.keyOf(
                                 JSONObject()
@@ -344,7 +361,7 @@ fun NativeRadioRoot() {
                                     .put("name", s.name)
                             )
                         Row(
-                            Modifier.fillMaxWidth()
+                            Modifier.fillMaxWidth().padding(horizontal = 20.dp)
                                 .clip(RoundedCornerShape(14.dp)).background(pal.card)
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },

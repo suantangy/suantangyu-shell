@@ -1017,7 +1017,9 @@ fun NativeQueueRoot(
                     .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 12.dp)
             ) {
                 Text(
-                    text = "播放列表 · ${items.size} 首",
+                    text = if (items.firstOrNull()?.key?.startsWith("radio_") == true)
+                        "电台列表 · ${items.size} 个台"
+                    else "播放列表 · ${items.size} 首",
                     fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                     color = titleColor, letterSpacing = 0.3.sp,
                     modifier = Modifier.align(Alignment.Center)
@@ -1148,6 +1150,7 @@ fun NativeQueueRoot(
                                     color = if (on) accent else nameColor,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis
                                 )
+                                if (!item.key.startsWith("radio_")) {
                                 Spacer(Modifier.height(3.dp))
                                 Text(
                                     text = item.artist,
@@ -1155,6 +1158,7 @@ fun NativeQueueRoot(
                                     color = subColor,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis
                                 )
+                                }
                             }
                             if (on) PlayingWave(accent, store.playing)
                             if (store.editMode) {

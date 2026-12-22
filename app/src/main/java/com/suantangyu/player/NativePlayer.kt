@@ -1819,6 +1819,13 @@ fun NativePlayerRoot(
     // 沉浸隐藏封面工具（cheng 定）
     // 电台模式（cheng 2026-12-22 定）：工具栏只留收藏/定时/音效/封面
     val isRadio = st.songKey.startsWith("radio_")
+    // 换台同步当前台/最近（收藏认准正在播的台）
+    LaunchedEffect(st.songKey) {
+        if (st.songKey.startsWith("radio_")) {
+            NativeRadioStore.stationForKey(st.songKey, st.title, st.cover)
+                ?.let { NativeRadioStore.notePlayed(it) }
+        }
+    }
     val visibleToolOrder = when {
         isRadio -> listOf("fav") + toolOrder.filter {
             it == "sleep" || it == "eq" || (it == "cover" && !immersive)
@@ -2266,8 +2273,8 @@ fun NativePlayerRoot(
             // 只各露一行)。改同构:外 Box 占满弹性区(空态同理,
             // 3.84.26),故事行改浮层贴框底,列表直抵进度区间距
             Box(Modifier.fillMaxWidth().weight(1f)) {
-            // -611:当前行在 LyricsListContent 体内读进度 State,200ms 只刷歌词区
-            LyricsListContent(
+            // 电台无歌词区（cheng 2026-12-22 定藏）
+            if (!isRadio) LyricsListContent(
                 shownPosState, st.lyrics, lyOn, wht, darkUi, accent,
                 st.transOn, st.ktvOn, ktvPosState, w50, w70, onSeek, onTool,
                 full = false,
@@ -2375,6 +2382,9 @@ fun NativePlayerRoot(
             Spacer(Modifier.height(6.dp))
             // 进度(四种样式与网页版一致:orbit 星轨/heart 心跳波/
             // bar 线条/glow 流光,跟随网页设置 aq_np_seek)
+            if (isRadio) {
+                Spacer(Modifier.height(64.dp))
+            } else {
             ProgressSeek(
                 shownPosState, st.durMs, st.seekStyle, st.playing,
                 darkUi, st.npAccent, wht, seekingState, seekPosState, onSeek
@@ -2391,6 +2401,7 @@ fun NativePlayerRoot(
                 Spacer(Modifier.weight(1f))
                 Text(fmtTime(st.durMs), color = w55, fontSize = 11.sp, letterSpacing = (-0.11).sp)
             }
+            }
             // 控制行(网页 .np-controls:padding 8/18/10、gap 26)
             Spacer(Modifier.height(8.dp))
             Row(
@@ -2400,9 +2411,11 @@ fun NativePlayerRoot(
             ) {
                 val sideTint = wht.copy(alpha = 0.88f)
                 Box(
-                    Modifier.size(40.dp).clip(CircleShape).aqClickable { onMode() },
+                    Modifier.size(40.dp).clip(CircleShape)
+                        .then(if (isRadio) Modifier else Modifier.aqClickable { onMode() }),
                     contentAlignment = Alignment.Center
                 ) {
+                    if (!isRadio) {
                     when (st.mode) {
                         "shuffle" -> SvgIcon(P_SHUFFLE, 22.dp, sideTint)
                         "single" -> Box(contentAlignment = Alignment.Center) {
@@ -2414,6 +2427,7 @@ fun NativePlayerRoot(
                             )
                         }
                         else -> SvgIcon(P_REPEAT, 22.dp, sideTint)
+                    }
                     }
                 }
                 Box(
@@ -2450,7 +2464,8 @@ fun NativePlayerRoot(
                 "${st.rate.toLong()}.0x"
             } else "${st.rate}x"
             BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
-                val cellW = (maxWidth - 12.dp - 6.dp) / 5.28f
+                val cellW = if (isRadio) (maxWidth - 12.dp) / 4f
+                    else (maxWidth - 12.dp - 6.dp) / 5.28f
                 Box(
                     Modifier.fillMaxWidth()
                         .onGloballyPositioned { c ->
@@ -2489,7 +2504,9 @@ fun NativePlayerRoot(
                                     }
                                 }
                                 "fav" -> {
-                                    val cur = NativeRadioStore.currentStation()
+                                    val cur = NativeRadioStore.stationForKey(
+                                        st.songKey, st.title, st.cover
+                                    )
                                     label = "收藏"
                                     on = cur != null && NativeRadioStore.isFav(cur)
                                     action = {
@@ -2977,7 +2994,7 @@ fun NativePlayerRoot(
                     fontWeight = FontWeight(600),
                     modifier = Modifier.padding(start = 12.dp, top = 6.dp, bottom = 4.dp)
                 )
-                val sOpts = listOf(
+                val sOptsAll = listOf(
                     Triple(0, false, "关闭定时" to "取消倒计时"),
                     Triple(15, false, "15 分钟" to ""),
                     Triple(30, false, "30 分钟" to ""),
@@ -2985,6 +3002,7 @@ fun NativePlayerRoot(
                     Triple(60, false, "60 分钟" to ""),
                     Triple(0, true, "播完本首" to "本曲结束后停止")
                 )
+                val sOpts = if (isRadio) sOptsAll.filter { !it.second } else sOptsAll
                 sOpts.forEach { (mins, after, nameSub) ->
                     val (name, sub) = nameSub
                     val label = when {

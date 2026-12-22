@@ -1040,7 +1040,7 @@ Color.White
                             SetCard(pal) {
                                 SetHeadRow(
                                     "底部页签",
-                                    "关掉只藏底部入口，功能和数据不受影响",
+                                    "AI创作关掉只藏入口；电台关掉同时停播退出",
                                     pal, divider = false
                                 )
                                 SetAiRow(
