@@ -1872,7 +1872,7 @@ fun NativePlayerRoot(
     val toolBarLeftPx = with(density) { 18.dp.toPx() }
     val toolBarRightPx = with(density) { (conf.screenWidthDp.dp - 18.dp).toPx() }
     fun enterToolArrange() {
-        if (toolArranging) return
+        if (toolArranging || isRadio) return // 电台四工具不编排，免弄乱听歌顺序
         toolArranging = true
         try { toolHaptic.performHapticFeedback(HapticFeedbackType.LongPress) } catch (_: Exception) {}
         try {
@@ -2142,7 +2142,7 @@ fun NativePlayerRoot(
                             }
                         )
                     )
-                    if (st.dmOn) {
+                    if (st.dmOn && !isRadio) {
                         // 弹幕位置对齐经典封面区，不贴顶（cheng 定）
                         DanmakuLayer(
                             st.songKey, st.playing,
@@ -2251,7 +2251,7 @@ fun NativePlayerRoot(
             ) {
                 val bmp = CoverBitmap(shownCover)
                 CoverArt(coverStyle, bmp, st.title, st.playing, accent, artSize)
-                if (st.dmOn) {
+                if (st.dmOn && !isRadio) {
                     // 弹幕整屏宽:右边缘进、左边缘出(照网页 dmLayer 铺满 wrap)
                     DanmakuLayer(
                         st.songKey, st.playing,
@@ -2464,7 +2464,7 @@ fun NativePlayerRoot(
                 "${st.rate.toLong()}.0x"
             } else "${st.rate}x"
             BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
-                val cellW = if (isRadio) (maxWidth - 12.dp) / 4f
+                val cellW = if (isRadio) (maxWidth - 12.dp) / visibleToolOrder.size.coerceAtLeast(1).toFloat()
                     else (maxWidth - 12.dp - 6.dp) / 5.28f
                 Box(
                     Modifier.fillMaxWidth()

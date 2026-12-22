@@ -3408,7 +3408,8 @@ class KeepAliveService : Service() {
         anchorPosMs = 0
         anchorAtMs = SystemClock.elapsedRealtime()
         try {
-            p.setPlaybackSpeed(pendingRate)
+            // 电台恒 1 倍速，听歌倍速不带进来
+            p.setPlaybackSpeed(if (key.startsWith("radio_")) 1f else pendingRate)
         } catch (_: Exception) {
         }
         p.setMediaItem(MediaItem.Builder().setUri(url).setMediaId(key.ifEmpty { url }).build())
@@ -4194,6 +4195,23 @@ class KeepAliveService : Service() {
     /** 每有一首真正开始播（页面起播/原生接播/脑内切歌/回链成功都经此）记一笔 */
     private fun noteBrainStarted(key: String) {
         if (key.isEmpty()) return
+        // 电台真正起播就记最近（迷你条/通知栏换台也记）
+        if (key.startsWith("radio_")) {
+            try {
+                val sj = songJsonForKey(key)
+                if (sj != null) {
+                    NativeRadioStore.notePlayed(
+                        RadioStation(
+                            sj.optString("songmid").removePrefix("radio_"),
+                            sj.optString("name"),
+                            sj.optString("luri"),
+                            sj.optString("cover")
+                        )
+                    )
+                }
+            } catch (_: Exception) {
+            }
+        }
         // 3.47.0：歌真正出声了，手动切歌的意图已兑现（或被别的起播顶掉），清掉
         brainIntendedKey = ""
         brainIntendedCause = ""
