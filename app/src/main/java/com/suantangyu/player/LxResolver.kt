@@ -252,8 +252,15 @@ object LxResolver {
         s
     }
 
-    private fun httpsUp(s: String): String =
-        s.trim().replace(Regex("^http://", RegexOption.IGNORE_CASE), "https://")
+    // -732：酷狗 fs 域名只有 http、https 是死的（万象酷狗链），
+    // 升级会把能播能下的链升死——该域名豁免，保持 http 原样
+    private fun httpsUp(s: String): String {
+        val t = s.trim()
+        val host = t.substringAfter("://", "").substringBefore("/")
+            .substringBefore(":").substringBefore("?").lowercase()
+        if (host.endsWith(".kugou.com")) return t
+        return t.replace(Regex("^http://", RegexOption.IGNORE_CASE), "https://")
+    }
 
     private fun codeIs0(res: JSONObject): Boolean = res.optString("code") == "0"
     private fun codeIs(res: JSONObject, v: Int): Boolean = res.optString("code") == v.toString()
