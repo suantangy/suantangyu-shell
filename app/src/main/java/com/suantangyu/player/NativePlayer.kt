@@ -916,8 +916,8 @@ private fun ProgressSeek(
     // 3.84.39:durMs=0(切歌先行展示期、真时长未到)时进度必须为空——旧写法把 dur
     // 兜底成 1ms,进度只要涨过 1ms 就拉满整条(点下一首画面跳过去了、进度条却是满的)。
     val seekFrac = if (live) {
-        // 直播无总时长：按已听时长在一小时里走，样式照常
-        (posState.value.toFloat() / 3600000f).coerceIn(0f, 1f)
+        // 直播无总时长：5 分钟走满一圈循环（cheng 2026-12-22 定）
+        ((posState.value % 300000L).toFloat() / 300000f).coerceIn(0f, 1f)
     } else if (durMs > 0) {
         (posState.value.toFloat() / dur).coerceIn(0f, 1f)
     } else {

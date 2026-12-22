@@ -292,6 +292,9 @@ class KeepAliveService : Service() {
     // 3.3.5 出错自救：连续跳过计数（真出声即清零）
     private var errSkipCount = 0
     private var radioRetryKey: String = ""
+    private var radioElapsedKey: String = ""
+    private var radioElapsedBaseMs: Long = 0L
+    private var radioElapsedSinceMs: Long = 0L
     // 救援状态（3.13.0 阶梯拆并）：原「重试→换源→跳过」阶梯撤除——同址
     // 重试实测零救回、重解析 6/6 无新链；报错改为直接强制换源重解析，
     // 形从落雪（报错→钻回取址链换源→跳过）。以下三旗供 12 秒帽看门狗
@@ -1893,6 +1896,22 @@ class KeepAliveService : Service() {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (!nativeActive) return
             playing = isPlaying
+            // 电台已听时长自己计时：起播从 0、暂停停、换台清零
+            if (nativeKey.startsWith("radio_")) {
+                if (radioElapsedKey != nativeKey) {
+                    radioElapsedKey = nativeKey
+                    radioElapsedBaseMs = 0L
+                    radioElapsedSinceMs = 0L
+                }
+                if (isPlaying) {
+                    if (radioElapsedSinceMs == 0L)
+                        radioElapsedSinceMs = SystemClock.elapsedRealtime()
+                } else if (radioElapsedSinceMs > 0) {
+                    radioElapsedBaseMs +=
+                        SystemClock.elapsedRealtime() - radioElapsedSinceMs
+                    radioElapsedSinceMs = 0L
+                }
+            }
             if (isPlaying) {
                 errSkipCount = 0
                 radioRetryKey = ""
@@ -3293,10 +3312,15 @@ class KeepAliveService : Service() {
     /** 3.82.0:原生播放页读脑快照(标题/歌手/封面/播放态/进度锚点估算/时长/模式/倍速) */
     fun playerUiSnapshot(): JSONObject {
         var pos = positionMs
-        if (playing && anchorAtMs > 0) {
-            pos = anchorPosMs + ((SystemClock.elapsedRealtime() - anchorAtMs) * pendingRate).toLong()
+        if (nativeKey.startsWith("radio_") && radioElapsedKey == nativeKey) {
+            pos = radioElapsedBaseMs + if (radioElapsedSinceMs > 0)
+                SystemClock.elapsedRealtime() - radioElapsedSinceMs else 0L
+        } else {
+            if (playing && anchorAtMs > 0) {
+                pos = anchorPosMs + ((SystemClock.elapsedRealtime() - anchorAtMs) * pendingRate).toLong()
+            }
+            if (durationMs > 0) pos = pos.coerceIn(0, durationMs) else pos = maxOf(0, pos)
         }
-        if (durationMs > 0) pos = pos.coerceIn(0, durationMs) else pos = maxOf(0, pos)
         // 3.84.38：先行展示——目标歌还没落地时快照先报目标歌，
         // 页面标题/封面/进度立刻翻过去（pos/dur 归零，落地后转实值）
         val pk = brainUiPaintKey
