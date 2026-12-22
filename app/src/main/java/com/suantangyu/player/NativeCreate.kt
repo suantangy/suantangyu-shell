@@ -1919,6 +1919,14 @@ private fun CreateDialog(
             onDismiss()
         }
     }
+    // 卡片全盖 Dock：走系统 Dialog 窗口，迷你条导航栏一起变灰点不了
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(0.45f))
             .clickable(
@@ -1940,6 +1948,7 @@ private fun CreateDialog(
             Spacer(Modifier.height(14.dp))
             content()
         }
+    }
     }
 }
 
