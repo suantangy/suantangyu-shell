@@ -2003,7 +2003,7 @@ fun NativeCreateKeyDialog() {
     }
     if (st.keyDialog) {
         Box(Modifier.fillMaxSize().zIndex(6f)) {
-                CreateDialog("音乐模型配置", pal, onDismiss = { st.keyDialog = false }) {
+                CreateDialog("AI创作配置", pal, onDismiss = { st.keyDialog = false }) {
                     Text(
                         "去 suno-api.io 注册充值后，在控制台创建 key 填到这里。key 只存在你手机里。",
                         color = pal.label2, fontSize = 14.sp, lineHeight = 20.sp

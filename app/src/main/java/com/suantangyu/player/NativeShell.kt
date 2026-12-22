@@ -130,7 +130,6 @@ fun ShellRoot(
             ShellSlot(shown = NativeRadioStore.slotShown) {
                 NativeRadioRoot()
             }
-            NativeCreateKeyDialog()
 
             // 标题行：自带 headerNow() 门控，层序在页签页之上、详情之下
             Box(Modifier.fillMaxSize().zIndex(2f)) {
@@ -156,6 +155,11 @@ fun ShellRoot(
                 onSelect = onPlatMenuSelect,
                 onDismiss = onPlatMenuDismiss
             )
+        }
+
+        // AI创作配置卡：盖住 Dock，迷你条导航栏一起变灰点不了
+        Box(Modifier.fillMaxSize().zIndex(5f)) {
+            NativeCreateKeyDialog()
         }
 
         Box(Modifier.fillMaxSize().zIndex(4f)) {
