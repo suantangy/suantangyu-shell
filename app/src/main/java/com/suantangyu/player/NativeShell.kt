@@ -127,6 +127,9 @@ fun ShellRoot(
             ShellSlot(shown = NativeCreateStore.slotShown) {
                 NativeCreateRoot()
             }
+            ShellSlot(shown = NativeRadioStore.slotShown) {
+                NativeRadioRoot()
+            }
             NativeCreateKeyDialog()
 
             // 标题行：自带 headerNow() 门控，层序在页签页之上、详情之下
@@ -146,7 +149,8 @@ fun ShellRoot(
         if (NativeHomeStore.platMenuShown &&
             (NativeDockStore.page == "home" || NativeDockStore.page == "search" ||
                 NativeDockStore.page == "lib" || NativeDockStore.page == "set" ||
-                NativeDockStore.page == "create")
+                NativeDockStore.page == "create" ||
+                NativeDockStore.page == "radio")
         ) {
             HomePlatMenu(
                 onSelect = onPlatMenuSelect,

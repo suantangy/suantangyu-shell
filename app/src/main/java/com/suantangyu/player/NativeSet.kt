@@ -1030,18 +1030,39 @@ Color.White
                                 SetAiRow("歌曲故事", st.aiStory, 4f, 4f, pal) {
                                     onAction("ai", "story", "")
                                 }
-                                SetAiRow("AI搜索", st.aiSearch, 4f, 4f, pal) {
+                                SetAiRow("AI搜索", st.aiSearch, 4f, 14f, pal) {
                                     onAction("ai", "search", "")
                                 }
+                            }
+                        }
+                        item(key = "set-gap1b") { Spacer(Modifier.height(20.dp)) }
+                        item(key = "set-b1b") {
+                            SetCard(pal) {
+                                SetHeadRow(
+                                    "底部页签",
+                                    "关掉只藏底部入口，功能和数据不受影响",
+                                    pal, divider = false
+                                )
                                 SetAiRow(
                                     "AI创作",
                                     if (NativeCreateStore.tabOn) "开" else "关",
-                                    4f, 14f, pal
+                                    2f, 4f, pal
                                 ) {
                                     NativeCreateStore.tabOn = !NativeCreateStore.tabOn
                                     NativeStorage.set(
                                         "aq_create_tab",
                                         if (NativeCreateStore.tabOn) "1" else "0"
+                                    )
+                                }
+                                SetAiRow(
+                                    "电台",
+                                    if (NativeRadioStore.tabOn) "开" else "关",
+                                    4f, 14f, pal
+                                ) {
+                                    NativeRadioStore.tabOn = !NativeRadioStore.tabOn
+                                    NativeStorage.set(
+                                        "aq_radio_tab",
+                                        if (NativeRadioStore.tabOn) "1" else "0"
                                     )
                                 }
                             }

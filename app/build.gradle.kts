@@ -79,6 +79,7 @@ dependencies {
     implementation("androidx.webkit:webkit:1.10.0")
     // phase-2 原生播放：ExoPlayer 在前台服务里解码，音频脱离 WebView
     implementation("androidx.media3:media3-exoplayer:1.4.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.4.1")
     implementation("androidx.media3:media3-common:1.4.1")
     // 3.33.0：Chromium 网络栈（Cronet 内嵌版）作播放通道（同 3.28.0）
     implementation("androidx.media3:media3-datasource-cronet:1.4.1")

@@ -235,7 +235,9 @@ class MainActivity : AppCompatActivity() {
                 goPageNative("home")
             } else if (NativeCreateStore.dialogCount > 0) {
                 NativeCreateStore.backSignal++
-            } else if (NativeDockStore.page == "create") {
+            } else if (NativeDockStore.page == "create" ||
+                NativeDockStore.page == "radio"
+            ) {
                 NativeDockStore.collapsed = false
                 goPageNative("home")
             } else if (NativeDockStore.page == "set" && NativeSetStore.popReady &&
@@ -912,6 +914,7 @@ class MainActivity : AppCompatActivity() {
             try { syncLibView() } catch (_: Exception) {}
             try { syncSetView() } catch (_: Exception) {}
             try { syncCreateView() } catch (_: Exception) {}
+            try { syncRadioView() } catch (_: Exception) {}
         } else {
             runJsOnPage("window.__aqDockGo&&window.__aqDockGo('$p')")
         }
@@ -967,6 +970,7 @@ class MainActivity : AppCompatActivity() {
                 syncLibView()
                 syncSetView()
                 syncCreateView()
+                syncRadioView()
             } catch (_: Exception) {
             }
         }
@@ -1259,6 +1263,11 @@ class MainActivity : AppCompatActivity() {
     /** AI 创作页显隐：纯原生页，只看页签 */
     private fun syncCreateView() {
         NativeCreateStore.slotShown = NativeDockStore.page == "create"
+    }
+
+    /** 电台页显隐：纯原生页，只看页签 */
+    private fun syncRadioView() {
+        NativeRadioStore.slotShown = NativeDockStore.page == "radio"
     }
 
     /** 3.86.5：主页独立视图的显隐与位置（跟快照 rect 走；INVISIBLE 保住滚动状态） */
