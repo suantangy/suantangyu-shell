@@ -104,11 +104,21 @@ object NativeRadioStore {
     fun logoFor(s: RadioStation): String {
         val n = normRadioName(s.name)
         if (n.isEmpty()) return s.favicon
+        // 主源 fanmingming 台标库精确匹配
+        RADIO_ICONS[n]?.let { return "https://live.fanmingming.cn/" + it }
         logoMap[n]?.let { return it }
-        for ((k, v) in logoMap) {
-            if (k.length >= 4 && (n.contains(k) || k.contains(n))) return v
+        // 模糊只许台名包含台标名（防音乐之声配上广东音乐之声）
+        var best: String? = null; var bestLen = 3
+        for ((k, v) in RADIO_ICONS) {
+            if (k.length > bestLen && n.contains(k)) {
+                best = "https://live.fanmingming.cn/" + v; bestLen = k.length
+            }
         }
-        return s.favicon
+        if (best != null) return best
+        for ((k, v) in logoMap) {
+            if (k.length > bestLen && n.contains(k)) { best = v; bestLen = k.length }
+        }
+        return best ?: s.favicon
     }
 
     private fun loadFavs(): List<RadioStation> = loadList("aq_radio_favs")
@@ -166,6 +176,7 @@ fun normRadioName(name: String): String {
     n = n.replace(Regex("am\\s*[0-9.]+"), "")
     n = n.replace(Regex("cnr[-0-9]*"), "")
     n = n.replace(Regex("[\\s·・—_-]+"), "")
+    n = n.replace(Regex("[0-9.]+$"), "")
     return n.trim()
 }
 
@@ -231,8 +242,7 @@ object NativeRadioEngine {
     private fun loadLogos() {
         val st = NativeRadioStore
         if (st.logosLoaded) return
-        st.logosLoaded = true
-        io.execute {
+        Thread {
             val map = HashMap<String, String>()
             var offset: Int? = 0
             var guard = 0
@@ -263,11 +273,12 @@ object NativeRadioEngine {
                 }
             }
             if (map.isNotEmpty()) {
+                st.logosLoaded = true
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
                     st.logoMap = map
                 }
             }
-        }
+        }.start()
     }
 
     private fun songJson(s: RadioStation): JSONObject = JSONObject()
