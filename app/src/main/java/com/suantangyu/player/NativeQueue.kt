@@ -111,7 +111,7 @@ object NativeQueueStore {
  *  适配：咱们 QQ 封面有 T001（歌手）/T002（专辑）两种，规则扩到
  *  T00[12]；其余平台（咪咕等）无统一尺寸段，原样返回 */
 fun coverUrlAt(url: String, px: Int): String {
-    if (url.isBlank() || (url.startsWith("data:") || url.startsWith("localcover:"))) return url
+    if (url.isBlank() || (url.startsWith("data:") || url.startsWith("localcover:") || url.startsWith("asset:"))) return url
     val tier = intArrayOf(240, 480, 800).firstOrNull { it >= px } ?: 800
     if (url.contains("{size}") && KUGOU_HOST.containsMatchIn(url))
         return url.replace("{size}", tier.toString())
@@ -176,7 +176,7 @@ object CoverCache {
     /** 十五期：本地导入封面是 data URI（抠图缓存），此前只认 http
      *  全界面占位；data: 直接解码，本地图已压到 256px 不再采样 */
     private fun dataBytes(url: String): ByteArray? = try {
-        val dataUri = if (url.startsWith("localcover:")) {
+        val dataUri = if (url.startsWith("localcover:") || url.startsWith("asset:")) {
             BaoBridge.instance?.computeLocalCoverDataUri(
                 url.removePrefix("localcover:")
             ) ?: ""
@@ -192,9 +192,9 @@ object CoverCache {
         dataBytes(url)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
 
     suspend fun load(url: String): Bitmap? {
-        if (url.isEmpty() || !(url.startsWith("http") || (url.startsWith("data:") || url.startsWith("localcover:")))) return null
+        if (url.isEmpty() || !(url.startsWith("http") || (url.startsWith("data:") || url.startsWith("localcover:") || url.startsWith("asset:")))) return null
         cache.get(url)?.let { return it }
-        if ((url.startsWith("data:") || url.startsWith("localcover:"))) {
+        if ((url.startsWith("data:") || url.startsWith("localcover:") || url.startsWith("asset:"))) {
             val bmp = withContext(Dispatchers.IO) { decodeDataUri(url) }
             if (bmp != null) cache.put(url, bmp)
             return bmp
@@ -223,10 +223,10 @@ object CoverCache {
      * 详情页 hero/墙要铺满整屏、半分辨率拉伸出发糊发毛(cheng 报背景
      * 不丝滑,实测清晰度差一倍)。键加 |full 后缀独立缓存,只给大图用 */
     suspend fun loadFull(url: String): Bitmap? {
-        if (url.isEmpty() || !(url.startsWith("http") || (url.startsWith("data:") || url.startsWith("localcover:")))) return null
+        if (url.isEmpty() || !(url.startsWith("http") || (url.startsWith("data:") || url.startsWith("localcover:") || url.startsWith("asset:")))) return null
         val key = "$url|full"
         cache.get(key)?.let { return it }
-        if ((url.startsWith("data:") || url.startsWith("localcover:"))) {
+        if ((url.startsWith("data:") || url.startsWith("localcover:") || url.startsWith("asset:"))) {
             val bmp = withContext(Dispatchers.IO) { decodeDataUri(url) }
             if (bmp != null) cache.put(key, bmp)
             return bmp
@@ -252,7 +252,7 @@ object CoverCache {
 
     /** 低清版(24px):给播放页氛围底当模糊源,键加 |tiny 后缀独立缓存 */
     suspend fun loadTiny(url: String): Bitmap? {
-        if (url.isEmpty() || !(url.startsWith("http") || (url.startsWith("data:") || url.startsWith("localcover:")))) return null
+        if (url.isEmpty() || !(url.startsWith("http") || (url.startsWith("data:") || url.startsWith("localcover:") || url.startsWith("asset:")))) return null
         val key = "$url|tiny"
         cache.get(key)?.let { return it }
         val full = load(url) ?: return null
@@ -274,7 +274,7 @@ object CoverCache {
      *  糊度由 21 首网页版截图离线全栈模拟拟合(条带均差 8.2);
      *  键加 |blur 后缀独立缓存 */
     suspend fun loadBlurred(url: String): Bitmap? {
-        if (url.isEmpty() || !(url.startsWith("http") || (url.startsWith("data:") || url.startsWith("localcover:")))) return null
+        if (url.isEmpty() || !(url.startsWith("http") || (url.startsWith("data:") || url.startsWith("localcover:") || url.startsWith("asset:")))) return null
         val key = "$url|blur"
         cache.get(key)?.let { return it }
         val full = load(url) ?: return null
@@ -432,7 +432,7 @@ object CoverCache {
     /** 取图：先磁盘、后网络；小档位地址失败回退原地址（规则对不上
      *  的平台不至于黑图）；下到写磁盘 */
     private fun fetchCoverBytes(url: String, px: Int): ByteArray? {
-        if ((url.startsWith("data:") || url.startsWith("localcover:"))) return dataBytes(url)
+        if ((url.startsWith("data:") || url.startsWith("localcover:") || url.startsWith("asset:"))) return dataBytes(url)
         val tierUrl = coverUrlAt(url, px)
         val file = diskFile(tierUrl)
         if (file != null && file.exists() && file.length() > 0) {
@@ -500,7 +500,7 @@ object CoverCache {
     /** 瓷砖图：480 档小图（瓷砖 96–200dp，物理像素约 340–700，
      *  480 档够清晰且只有几十 KB），解码封顶 400px */
     suspend fun loadTile(url: String): Bitmap? {
-        if (url.isEmpty() || !(url.startsWith("http") || (url.startsWith("data:") || url.startsWith("localcover:")))) return null
+        if (url.isEmpty() || !(url.startsWith("http") || (url.startsWith("data:") || url.startsWith("localcover:") || url.startsWith("asset:")))) return null
         val key = "$url|tile"
         tileCache.get(key)?.let { return it }
         return merged(key) {
@@ -513,7 +513,7 @@ object CoverCache {
     /** 八期：海报墙氛围底预合成——饱和 1.2 + 压暗 0.4 烘进像素，
      *  绘制时不再逐帧套 ColorMatrix；源图与焦点卡共用 pblur 小图 */
     suspend fun loadPosterAmb(url: String): Bitmap? {
-        if (url.isEmpty() || !(url.startsWith("http") || (url.startsWith("data:") || url.startsWith("localcover:")))) return null
+        if (url.isEmpty() || !(url.startsWith("http") || (url.startsWith("data:") || url.startsWith("localcover:") || url.startsWith("asset:")))) return null
         val key = "$url|pamb"
         tileCache.get(key)?.let { return it }
         return merged(key) {
@@ -550,7 +550,7 @@ object CoverCache {
 
     /** 焦点卡大图：800 档，解码封顶 800px，同走磁盘缓存 */
     suspend fun loadCard(url: String): Bitmap? {
-        if (url.isEmpty() || !(url.startsWith("http") || (url.startsWith("data:") || url.startsWith("localcover:")))) return null
+        if (url.isEmpty() || !(url.startsWith("http") || (url.startsWith("data:") || url.startsWith("localcover:") || url.startsWith("asset:")))) return null
         val key = "$url|card"
         tileCache.get(key)?.let { return it }
         return merged(key) {
@@ -564,7 +564,7 @@ object CoverCache {
      *  源图取 240 小档走磁盘缓存即可，不再下原图（播放页 loadBlurred
      *  不动）；几何与 loadBlurred 同一套 blurFrom */
     suspend fun loadPosterBlurred(url: String): Bitmap? {
-        if (url.isEmpty() || !(url.startsWith("http") || (url.startsWith("data:") || url.startsWith("localcover:")))) return null
+        if (url.isEmpty() || !(url.startsWith("http") || (url.startsWith("data:") || url.startsWith("localcover:") || url.startsWith("asset:")))) return null
         val key = "$url|pblur"
         tileCache.get(key)?.let { return it }
         return merged(key) {
@@ -589,7 +589,7 @@ object CoverCache {
     /** 取色+浅底合成背景一次备好(后台线程调用):播放页打开首帧
      *  即完整,不再等取色门、滑动中途也不必现算 stackBlur */
     suspend fun precompute(url: String, w: Int, h: Int) {
-        if (url.isEmpty() || !(url.startsWith("http") || (url.startsWith("data:") || url.startsWith("localcover:")))) return
+        if (url.isEmpty() || !(url.startsWith("http") || (url.startsWith("data:") || url.startsWith("localcover:") || url.startsWith("asset:")))) return
         if (paletteCache.get(url) != null) return
         val full = load(url) ?: return
         val pal = try {

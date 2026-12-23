@@ -175,10 +175,7 @@ private val GENERIC_RADIO_NAMES = setOf(
 )
 
 /** 台标地址中文/空格编码 */
-fun iconUrl(path: String): String =
-    "https://live.fanmingming.cn/" + path.split("/").joinToString("/") {
-        java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20")
-    }
+fun iconUrl(file: String): String = "asset:radio_icons/" + file
 
 /** 台名归一：去括号英文、频率、空格、CNR 前缀，方便两源对名 */
 fun normRadioName(name: String): String {
