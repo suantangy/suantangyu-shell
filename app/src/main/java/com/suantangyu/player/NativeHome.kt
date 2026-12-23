@@ -663,17 +663,13 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 3.dp)
-                            // 3.86.32:盒高对齐网页真值 32.86,子项底对齐(网页页签底与头底齐)
-                            .height(30.86.dp),
-                        verticalAlignment = Alignment.Bottom,
+                            .padding(bottom = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
                     ) {
                         androidx.compose.material3.Text(
                             if (st.chView == "playlist") "热门歌单" else "频道",
                             color = pal.label, fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                            // 3.86.33:标题单独顶对齐(底对齐时字比网页低 8 截图px;页签簇仍底对齐)
-                            modifier = Modifier.align(Alignment.Top),
                             letterSpacing = (-0.66).sp, lineHeight = 29.14.sp,
                             style = androidx.compose.ui.text.TextStyle(
                                 platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
