@@ -176,7 +176,11 @@ object CoverCache {
     /** 十五期：本地导入封面是 data URI（抠图缓存），此前只认 http
      *  全界面占位；data: 直接解码，本地图已压到 256px 不再采样 */
     private fun dataBytes(url: String): ByteArray? = try {
-        val dataUri = if (url.startsWith("localcover:") || url.startsWith("asset:")) {
+        if (url.startsWith("asset:")) {
+            MainActivity.instance?.assets?.open(url.removePrefix("asset:"))
+                ?.use { it.readBytes() }
+        } else {
+        val dataUri = if (url.startsWith("localcover:")) {
             BaoBridge.instance?.computeLocalCoverDataUri(
                 url.removePrefix("localcover:")
             ) ?: ""
@@ -184,6 +188,7 @@ object CoverCache {
         val comma = dataUri.indexOf(',')
         if (comma < 0) null
         else android.util.Base64.decode(dataUri.substring(comma + 1), android.util.Base64.DEFAULT)
+        }
     } catch (_: Exception) {
         null
     }
