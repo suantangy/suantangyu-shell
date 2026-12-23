@@ -663,7 +663,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 7.dp),
+                            .padding(bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
                     ) {
@@ -857,7 +857,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         // 3.86.34:字比网页低约 1.8(两组双图实测 +4 截图px),offset 上移校准(不占布局、盒不动)
                         // 3.86.36:字上移后「字→盒底」比网页多约 4.0(offset 1.8 + Trim 字落点约 2.2),卡片随之低 9 截图px;
                         // 底距 14→10 按实测补回,字不动、卡与以下整体上移对齐网页(标题字→卡顶 94→85 截图px)
-                        modifier = Modifier.padding(bottom = 1.dp).offset(y = (-1.8).dp)
+                        modifier = Modifier.padding(bottom = 0.5.dp).offset(y = (-1.8).dp)
                     )
                 }
                 item(key = "nsGrid") {
@@ -1261,7 +1261,7 @@ private fun SecHead(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(bottom = 7.dp),
+            .padding(bottom = 6.5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
     ) {
