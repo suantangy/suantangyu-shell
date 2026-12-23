@@ -761,19 +761,15 @@ object NativeHomeEngine {
         // AI音乐板块：本平台搜 AI翻唱+AI歌曲（cheng 2026-12-23 定）
         io.execute {
             val plat = AqData.plat()
-            val a = try { AqData.searchSongs("AI翻唱", 1, plat) } catch (_: Exception) { emptyList() }
-            val b = try { AqData.searchSongs("AI歌曲", 1, plat) } catch (_: Exception) { emptyList() }
-            if (gen != loadGen) return@execute
-            val seen = HashSet<String>(); val out = ArrayList<JSONObject>()
-            var i = 0
-            while (out.size < 24 && (i < a.size || i < b.size)) {
-                for (s in listOfNotNull(a.getOrNull(i), b.getOrNull(i))) {
-                    if (out.size >= 24) break
-                    if (seen.add(AqData.keyOf(s))) out.add(s)
-                }
-                i++
+            val pool = ArrayList<JSONObject>(); val seen = HashSet<String>()
+            for (kw in listOf("AI翻唱", "AI歌曲")) for (page in 1..2) {
+                val r = try { AqData.searchSongs(kw, page, plat) } catch (_: Exception) { emptyList() }
+                for (s in r) if (seen.add(AqData.keyOf(s))) pool.add(s)
             }
-            aiMusicList = out
+            if (gen != loadGen) return@execute
+            // 每天按日期种子从池子抽24首（cheng 2026-12-23 定，不加换一批）
+            val day = java.time.LocalDate.now().toEpochDay()
+            aiMusicList = pool.shuffled(java.util.Random(day)).take(24)
             push()
         }
         // 猜你喜欢
