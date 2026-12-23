@@ -1,6 +1,6 @@
 package com.suantangyu.player
 
-// 电台（cheng 2026-12-22 定版）：接 radio-browser.info 免费开源库，
+// 电台（cheng 2026-12-22 定版）：接云听官方目录（2026-12-23 定，只留云听），
 // 国内台按热度排、可搜台名、可收藏。直播流走现有脑队列（luri 直播），
 // 无进度、上下首换台。页签开关在设置「底部页签」卡。
 
@@ -97,42 +97,7 @@ object NativeRadioStore {
     var recent by mutableStateOf<List<RadioStation>>(loadList("aq_radio_recent"))
     var current by mutableStateOf<RadioStation?>(null)
     var loadedOnce = false
-    // 256 台标表（Online Radios，中国台按名匹配；匹配不上用旧 favicon）
-    var logoMap by mutableStateOf<Map<String, String>>(emptyMap())
-    var logosLoaded = false
-
-    /** 有打包台标才进浏览列表（cheng 2026-12-23 定） */
-    fun hasIcon(s: RadioStation): Boolean {
-        val n = normRadioName(s.name)
-        if (n.isEmpty()) return false
-        if (RADIO_ICONS.containsKey(n)) return true
-        return RADIO_ICONS.keys.any {
-            it.length > 3 && it !in GENERIC_RADIO_NAMES && n.contains(it)
-        }
-    }
-
-    fun logoFor(s: RadioStation): String {
-        // 云听官方台标优先
-        if (s.favicon.contains("ytmedia.radio.cn")) return s.favicon
-        val n = normRadioName(s.name)
-        if (n.isEmpty()) return s.favicon
-        // 主源 fanmingming 台标库精确匹配
-        RADIO_ICONS[n]?.let { return iconUrl(it) }
-        logoMap[n]?.let { return it }
-        // 模糊只许台名包含台标名（防音乐之声配上广东音乐之声）
-        var best: String? = null; var bestLen = 3
-        for ((k, v) in RADIO_ICONS) {
-            if (k.length > bestLen && n.contains(k)) {
-                if (k in GENERIC_RADIO_NAMES) continue
-                best = iconUrl(v); bestLen = k.length
-            }
-        }
-        if (best != null) return best
-        for ((k, v) in logoMap) {
-            if (k.length > bestLen && n.contains(k)) { best = v; bestLen = k.length }
-        }
-        return best ?: s.favicon
-    }
+    fun logoFor(s: RadioStation): String = s.favicon
 
     private fun loadFavs(): List<RadioStation> = loadList("aq_radio_favs")
 
@@ -180,47 +145,8 @@ object NativeRadioStore {
     }
 }
 
-/** 通用台名只许精确匹配，防地名台配上央广标 */
-private val GENERIC_RADIO_NAMES = setOf(
-    "音乐之声", "新闻广播", "交通广播", "经济之声", "中国之声", "文艺之声",
-    "经典音乐广播", "环球资讯", "新闻之声", "音乐广播", "综合广播"
-)
-
-/** 台标地址中文/空格编码 */
-fun iconUrl(file: String): String = "asset:radio_icons/" + file
-
-/** 台名归一：去括号英文、频率、空格、CNR 前缀，方便两源对名 */
-fun normRadioName(name: String): String {
-    var n = name.lowercase()
-    n = n.replace(Regex("\\([^)]*\\)"), "")
-    n = n.replace(Regex("（[^）]*）"), "")
-    n = n.replace(Regex("fm\\s*[0-9.]+"), "")
-    n = n.replace(Regex("am\\s*[0-9.]+"), "")
-    n = n.replace(Regex("cnr[-0-9]*"), "")
-    n = n.replace(Regex("[\\s·・—_-]+"), "")
-    n = n.replace(Regex("[0-9]+\\.[0-9]+$"), "")
-    return n.trim()
-}
-
 object NativeRadioEngine {
     private val io = Executors.newSingleThreadExecutor()
-    private val hosts = listOf("de1", "nl1", "at1")
-
-    private fun get(path: String): String? {
-        for (h in hosts) {
-            try {
-                val c = URL("https://$h.api.radio-browser.info$path")
-                    .openConnection() as HttpURLConnection
-                c.connectTimeout = 8000; c.readTimeout = 12000
-                c.setRequestProperty("User-Agent", "suantangyu/3.108.52")
-                if (c.responseCode == 200) {
-                    return c.inputStream.bufferedReader().use { it.readText() }
-                }
-            } catch (_: Exception) {
-            }
-        }
-        return null
-    }
 
     // 云听目录缓存（分类 -> 台表），进程内有效
     private val ytCache = HashMap<String, List<RadioStation>>()
@@ -294,7 +220,6 @@ object NativeRadioEngine {
 
     fun load() {
         val st = NativeRadioStore
-        loadLogos()
         if (st.loading) return
         st.loading = true; st.err = ""
         io.execute {
@@ -302,21 +227,8 @@ object NativeRadioEngine {
             var list: List<RadioStation> = emptyList()
             var failed = false
             if (q.isNotEmpty()) {
-                // 搜索先云听全目录，搜不到再电台库兜底
                 list = ytCatalog("0").filter { it.name.contains(q) }
-                if (list.isEmpty()) {
-                    val text = get(
-                        "/json/stations/search?name=" + URLEncoder.encode(q, "UTF-8") +
-                            "&countrycode=CN&order=clickcount&reverse=true&limit=100&hidebroken=true"
-                    )
-                    if (text == null) failed = true
-                    list = try {
-                        val a = JSONArray(text ?: "[]")
-                        (0 until a.length()).mapNotNull {
-                            RadioStation.of(a.optJSONObject(it) ?: JSONObject())
-                        }.distinctBy { it.url }
-                    } catch (_: Exception) { emptyList() }
-                }
+                if (list.isEmpty()) failed = ytCatalog("0").isEmpty()
             } else {
                 val catId = when (st.cat) {
                     "热门" -> "7"; "综合" -> "2120776302536601600"
@@ -326,21 +238,7 @@ object NativeRadioEngine {
                     else -> "0"
                 }
                 list = ytCatalog(catId)
-                if (list.isEmpty()) {
-                    // 云听断了退回电台库有台标列表
-                    val text = get(
-                        "/json/stations/bycountrycodeexact/CN" +
-                            "?order=clickcount&reverse=true&limit=3000&hidebroken=true"
-                    )
-                    if (text == null) failed = true
-                    list = try {
-                        val a = JSONArray(text ?: "[]")
-                        (0 until a.length()).mapNotNull {
-                            RadioStation.of(a.optJSONObject(it) ?: JSONObject())
-                        }.distinctBy { it.url }
-                            .filter { NativeRadioStore.hasIcon(it) }
-                    } catch (_: Exception) { emptyList() }
-                }
+                if (list.isEmpty()) failed = true
             }
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 st.loading = false
@@ -348,48 +246,6 @@ object NativeRadioEngine {
                 else { st.stations = list; st.loadedOnce = true }
             }
         }
-    }
-
-    private fun loadLogos() {
-        val st = NativeRadioStore
-        if (st.logosLoaded) return
-        Thread {
-            val map = HashMap<String, String>()
-            var offset: Int? = 0
-            var guard = 0
-            while (offset != null && guard < 5) {
-                guard++
-                try {
-                    val c = URL(
-                        "https://www.onlineradios.app/api/v1/stations" +
-                            "?country=CN&limit=100&offset=" + offset
-                    ).openConnection() as HttpURLConnection
-                    c.connectTimeout = 8000; c.readTimeout = 12000
-                    c.setRequestProperty("User-Agent", "suantangyu/3.108.52")
-                    if (c.responseCode != 200) break
-                    val o = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
-                    val a = o.optJSONArray("stations") ?: JSONArray()
-                    for (i in 0 until a.length()) {
-                        val x = a.optJSONObject(i) ?: continue
-                        val logo = x.optString("logo_url")
-                        val key = normRadioName(x.optString("name"))
-                        if (logo.isNotEmpty() && key.isNotEmpty() && !map.containsKey(key)) {
-                            map[key] = logo
-                        }
-                    }
-                    offset = if (o.isNull("next_offset")) null
-                    else o.optInt("next_offset", -1).takeIf { it >= 0 }
-                } catch (_: Exception) {
-                    break
-                }
-            }
-            if (map.isNotEmpty()) {
-                st.logosLoaded = true
-                android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    st.logoMap = map
-                }
-            }
-        }.start()
     }
 
     private fun songJson(s: RadioStation): JSONObject = JSONObject()
@@ -422,8 +278,6 @@ object NativeRadioEngine {
                     .putExtra("cmd", "playkey")
                     .putExtra("key", AqData.keyOf(songJson(s)))
             )
-            // 给电台库报一次点击（热度排序靠它），失败无所谓
-            if (s.uuid.isNotEmpty()) io.execute { get("/json/url/" + s.uuid) }
         } catch (_: Exception) {
             try {
                 Toast.makeText(MainActivity.instance, "播放失败", Toast.LENGTH_SHORT).show()
