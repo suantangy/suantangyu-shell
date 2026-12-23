@@ -613,7 +613,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             }
                         }
                     }
-                    Spacer(Modifier.height(28.dp))
+                    Spacer(Modifier.height(20.dp))
                 }
                 // —— 为你推荐 ——
                 item(key = "recHead") {
@@ -656,14 +656,14 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     }
                     // 3.86.37:网页真机双图实测频道整段比网页高 3 截图px(约1.34dp),差在此区间
                     // (原生歌手行盒底比网页 17.43 行盒离字形底更近),间距 28→29.34 补回
-                    Spacer(Modifier.height(28.dp))
+                    Spacer(Modifier.height(11.dp))
                 }
                 // —— 频道/歌单 ——
                 item(key = "chHead") {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 12.dp)
+                            .padding(bottom = 7.dp)
                             // 3.86.32:盒高对齐网页真值 32.86,子项底对齐(网页页签底与头底齐)
                             .height(32.86.dp),
                         verticalAlignment = Alignment.Bottom,
@@ -842,7 +842,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         }
                     }
                     // 网页边距折叠:max(频道区 mb 28, 新歌区 mt 30) = 30
-                    Spacer(Modifier.height(28.dp))
+                    Spacer(Modifier.height(18.dp))
                 }
                 // —— 新歌首发 ——
                 item(key = "nsHead") {
@@ -861,7 +861,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         // 3.86.34:字比网页低约 1.8(两组双图实测 +4 截图px),offset 上移校准(不占布局、盒不动)
                         // 3.86.36:字上移后「字→盒底」比网页多约 4.0(offset 1.8 + Trim 字落点约 2.2),卡片随之低 9 截图px;
                         // 底距 14→10 按实测补回,字不动、卡与以下整体上移对齐网页(标题字→卡顶 94→85 截图px)
-                        modifier = Modifier.padding(bottom = 12.dp).offset(y = (-1.8).dp)
+                        modifier = Modifier.padding(bottom = 7.dp).offset(y = (-1.8).dp)
                     )
                 }
                 item(key = "nsGrid") {
@@ -949,7 +949,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             if (st.nsCards.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
-                    Spacer(Modifier.height(28.dp))
+                    Spacer(Modifier.height(18.dp))
                 }
                 // —— 热门歌曲 ——
                 item(key = "hotHead") {
@@ -958,7 +958,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                 item(key = "hotList") {
                     Column {
                         st.hot.forEachIndexed { i, s ->
-                            HotRow(s, pal, i == st.hot.lastIndex,
+                            HotRow(s, pal, i == st.hot.lastIndex, first = i == 0,
                                 onClick = { onAction("hot", i.toString()) },
                                 onLike = { onAction("hotLike", i.toString()) },
                                 onLong = {
@@ -971,7 +971,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                 })
                         }
                     }
-                    Spacer(Modifier.height(28.dp))
+                    Spacer(Modifier.height(12.dp))
                 }
                 // —— 精品榜单 ——
                 item(key = "rankHead") {
@@ -1034,7 +1034,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             }
                         }
                     }
-                    Spacer(Modifier.height(28.dp))
+                    Spacer(Modifier.height(16.dp))
                 }
                 // —— AI音乐（cheng 2026-12-23 定：新歌精选样式，每页4首共6页，右边红心） ——
                 if (st.aiMusic.isNotEmpty()) {
@@ -1265,7 +1265,7 @@ private fun SecHead(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(bottom = 12.dp),
+            .padding(bottom = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
     ) {
@@ -1378,7 +1378,7 @@ private fun DuoCard(
 
 @Composable
 private fun HotRow(
-    s: HomeHot, pal: HomePal, isLast: Boolean,
+    s: HomeHot, pal: HomePal, isLast: Boolean, first: Boolean = false,
     onClick: () -> Unit, onLike: () -> Unit, onLong: () -> Unit
 ) {
     // 3.89.0：按压整行瞬间淡到 0.72（网页 .song:active，全 App 歌曲行
@@ -1406,7 +1406,7 @@ private fun HotRow(
                         }
                     )
                 }
-                .padding(vertical = 12.dp),
+                .padding(top = if (first) 0.dp else 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             HomeCover(s.cover, Modifier.size(56.dp), 8.dp, pal.surface)
