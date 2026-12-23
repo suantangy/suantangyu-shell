@@ -101,6 +101,16 @@ object NativeRadioStore {
     var logoMap by mutableStateOf<Map<String, String>>(emptyMap())
     var logosLoaded = false
 
+    /** 有打包台标才进浏览列表（cheng 2026-12-23 定） */
+    fun hasIcon(s: RadioStation): Boolean {
+        val n = normRadioName(s.name)
+        if (n.isEmpty()) return false
+        if (RADIO_ICONS.containsKey(n)) return true
+        return RADIO_ICONS.keys.any {
+            it.length > 3 && it !in GENERIC_RADIO_NAMES && n.contains(it)
+        }
+    }
+
     fun logoFor(s: RadioStation): String {
         val n = normRadioName(s.name)
         if (n.isEmpty()) return s.favicon
@@ -228,10 +238,10 @@ object NativeRadioEngine {
                 }
                 if (tag.isNotEmpty()) {
                     "/json/stations/search?countrycode=CN&tag=" + tag +
-                        "&order=clickcount&reverse=true&limit=200&hidebroken=true"
+                        "&order=clickcount&reverse=true&limit=1000&hidebroken=true"
                 } else {
                     "/json/stations/bycountrycodeexact/CN" +
-                        "?order=clickcount&reverse=true&limit=500&hidebroken=true"
+                        "?order=clickcount&reverse=true&limit=3000&hidebroken=true"
                 }
             }
             val text = get(path)
@@ -240,6 +250,11 @@ object NativeRadioEngine {
                 (0 until a.length()).mapNotNull {
                     RadioStation.of(a.optJSONObject(it) ?: JSONObject())
                 }.distinctBy { it.url }
+                    .let { all ->
+                        // 浏览只显示有台标的；搜索不藏（cheng 2026-12-23 定）
+                        if (q.isNotEmpty()) all
+                        else all.filter { NativeRadioStore.hasIcon(it) }
+                    }
             } catch (_: Exception) { emptyList() }
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 st.loading = false
