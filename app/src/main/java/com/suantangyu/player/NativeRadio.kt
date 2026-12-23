@@ -138,6 +138,36 @@ object NativeRadioStore {
         } catch (_: Exception) { null }
     }
 
+    private fun saveList(key: String, list: List<RadioStation>) {
+        val a = JSONArray(); for (f in list) a.put(f.toJson())
+        NativeStorage.set(key, a.toString())
+    }
+
+    /** 旧收藏/最近迁云听：按台名对上换云听台（节目名刷新），对不上删（cheng 2026-12-23 定） */
+    fun migrateToYt(catalog: List<RadioStation>) {
+        fun norm(n: String) = n.lowercase()
+            .replace(Regex("\\([^)]*\\)"), "").replace(Regex("（[^）]*）"), "")
+            .replace(Regex("fm\\s*[0-9.]+"), "").replace(Regex("[\\s·・—_-]+"), "")
+        val byName = catalog.associateBy { norm(it.name) }
+        fun mapOne(s: RadioStation): RadioStation? {
+            if (s.uuid.startsWith("yt")) {
+                return catalog.firstOrNull { it.uuid == s.uuid }
+                    ?: byName[norm(s.name)]
+            }
+            byName[norm(s.name)]?.let { return it }
+            val n = norm(s.name)
+            return catalog.firstOrNull {
+                val k = norm(it.name); k.length > 3 && n.contains(k)
+            }
+        }
+        favs = favs.mapNotNull { mapOne(it) }.distinctBy { it.uuid }
+        recent = recent.mapNotNull { mapOne(it) }.distinctBy { it.uuid }
+        current?.let { current = mapOne(it) }
+        saveList("aq_radio_favs", favs)
+        saveList("aq_radio_recent", recent)
+        current?.let { NativeStorage.set("aq_radio_current", it.toJson().toString()) }
+    }
+
     fun toggleFav(s: RadioStation) {
         favs = if (isFav(s)) favs.filterNot { it.url == s.url } else favs + s
         val a = JSONArray(); for (f in favs) a.put(f.toJson())
@@ -181,14 +211,18 @@ object NativeRadioEngine {
         val codes = (0 until provinces.length()).mapNotNull {
             provinces.optJSONObject(it)?.optInt("provinceCode", -1)?.takeIf { x -> x >= 0 }
         }
-        val out = java.util.Collections.synchronizedList(ArrayList<RadioStation>())
+        val out = java.util.Collections.synchronizedList(
+            ArrayList<Triple<Int, Int, RadioStation>>()
+        )
+        val failed = java.util.concurrent.atomic.AtomicInteger(0)
         val pool = Executors.newFixedThreadPool(8)
         val latch = java.util.concurrent.CountDownLatch(codes.size)
-        for (code in codes) {
+        for ((pi, code) in codes.withIndex()) {
             pool.execute {
                 try {
                     val q = "categoryId=" + catId + "&provinceCode=" + code
                     val a = ytGet("/web/appBroadcast/list?" + q, q)
+                    if (a == null) failed.incrementAndGet()
                     if (a != null) {
                         for (i in 0 until a.length()) {
                             val o = a.optJSONObject(i) ?: continue
@@ -197,14 +231,14 @@ object NativeRadioEngine {
                                 .ifEmpty { o.optString("playUrlMulti") }
                                 .ifEmpty { o.optString("playUrlLow") }
                             if (name.isEmpty() || url.isEmpty()) continue
-                            out.add(
+                            out.add(Triple(pi, i,
                                 RadioStation(
                                     "yt" + o.optString("contentId"), name, url,
                                     o.optString("image"),
                                     o.optString("subtitle")
                                         .removePrefix("正在直播："), "m3u8", 0
                                 )
-                            )
+                            ))
                         }
                     }
                 } finally { latch.countDown() }
@@ -212,15 +246,19 @@ object NativeRadioEngine {
         }
         latch.await(60, java.util.concurrent.TimeUnit.SECONDS)
         pool.shutdown()
-        val list = out.distinctBy { it.uuid }
-            .sortedBy { if (it.uuid.startsWith("yt") && it.name in setOf("中国之声", "经济之声", "音乐之声")) 0 else 1 }
-        if (list.isNotEmpty()) ytCache[catId] = list
+        // 按省份顺序＋云听原顺序固定排（cheng 2026-12-23 修）
+        val list = out.sortedWith(compareBy({ it.first }, { it.second }))
+            .map { it.third }.distinctBy { it.uuid }
+        // 有省拉失败不缓存，下次重试补齐
+        if (list.isNotEmpty() && failed.get() == 0) ytCache[catId] = list
         return list
     }
 
+    private var loadGen = 0
+
     fun load() {
         val st = NativeRadioStore
-        if (st.loading) return
+        val gen = ++loadGen
         st.loading = true; st.err = ""
         io.execute {
             val q = st.query.trim()
@@ -240,7 +278,14 @@ object NativeRadioEngine {
                 list = ytCatalog(catId)
                 if (list.isEmpty()) failed = true
             }
+            // 目录到手先迁旧收藏/最近（只迁一次也无妨，幂等）
+            if (q.isEmpty() && st.cat == "全部" && list.isNotEmpty()) {
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    NativeRadioStore.migrateToYt(list)
+                }
+            }
             android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if (gen != loadGen) return@post
                 st.loading = false
                 if (failed && list.isEmpty()) st.err = "电台连不上，稍后再试"
                 else { st.stations = list; st.loadedOnce = true }
@@ -258,7 +303,8 @@ object NativeRadioEngine {
         .put("source", "radio")
 
     fun play(s: RadioStation, queue: List<RadioStation>) {
-        NativeRadioStore.notePlayed(s)
+        // 最近由服务真出声时记（cheng 2026-12-22 定），这里只记当前台
+        NativeRadioStore.current = s
         try {
             val act = MainActivity.instance ?: return
             // 队列最多 100 个台，从点的台往后取（cheng 2026-12-22 定）
