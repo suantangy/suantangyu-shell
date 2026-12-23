@@ -105,13 +105,14 @@ object NativeRadioStore {
         val n = normRadioName(s.name)
         if (n.isEmpty()) return s.favicon
         // 主源 fanmingming 台标库精确匹配
-        RADIO_ICONS[n]?.let { return "https://live.fanmingming.cn/" + it }
+        RADIO_ICONS[n]?.let { return iconUrl(it) }
         logoMap[n]?.let { return it }
         // 模糊只许台名包含台标名（防音乐之声配上广东音乐之声）
         var best: String? = null; var bestLen = 3
         for ((k, v) in RADIO_ICONS) {
             if (k.length > bestLen && n.contains(k)) {
-                best = "https://live.fanmingming.cn/" + v; bestLen = k.length
+                if (k in GENERIC_RADIO_NAMES) continue
+                best = iconUrl(v); bestLen = k.length
             }
         }
         if (best != null) return best
@@ -167,6 +168,18 @@ object NativeRadioStore {
     }
 }
 
+/** 通用台名只许精确匹配，防地名台配上央广标 */
+private val GENERIC_RADIO_NAMES = setOf(
+    "音乐之声", "新闻广播", "交通广播", "经济之声", "中国之声", "文艺之声",
+    "经典音乐广播", "环球资讯", "新闻之声", "音乐广播", "综合广播"
+)
+
+/** 台标地址中文/空格编码 */
+fun iconUrl(path: String): String =
+    "https://live.fanmingming.cn/" + path.split("/").joinToString("/") {
+        java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20")
+    }
+
 /** 台名归一：去括号英文、频率、空格、CNR 前缀，方便两源对名 */
 fun normRadioName(name: String): String {
     var n = name.lowercase()
@@ -176,7 +189,7 @@ fun normRadioName(name: String): String {
     n = n.replace(Regex("am\\s*[0-9.]+"), "")
     n = n.replace(Regex("cnr[-0-9]*"), "")
     n = n.replace(Regex("[\\s·・—_-]+"), "")
-    n = n.replace(Regex("[0-9.]+$"), "")
+    n = n.replace(Regex("[0-9]+\\.[0-9]+$"), "")
     return n.trim()
 }
 
@@ -454,7 +467,7 @@ fun NativeRadioRoot() {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             val logo = st.logoFor(s)
-                            val bmp = if (logo.isNotEmpty()) CoverBitmap(logo) else null
+                            val bmp = if (logo.isNotEmpty()) CoverBitmap(logo, tile = true) else null
                             Box(
                                 Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))
                                     .background(pal.fill),
