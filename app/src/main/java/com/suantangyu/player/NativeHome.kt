@@ -126,6 +126,7 @@ object NativeHomeStore {
     var nsMsg by mutableStateOf("")
     var nsCards by mutableStateOf<List<List<HomeNsRow>>>(emptyList())
     var hot by mutableStateOf<List<HomeHot>>(emptyList())
+    var aiMusic by mutableStateOf<List<HomeNsRow>>(emptyList())
     var hotRefresh by mutableStateOf(false)
     var rankMsg by mutableStateOf("")
     // 3.90.0：热门歌单网格的空态文案（网页 #homePlGrid .empty，如
@@ -345,6 +346,11 @@ object NativeHomeStore {
                     c.optString("dur"), c.optString("src"), c.optString("srcPlat"),
                     c.optBoolean("fav")
                 )
+            }
+            val aiArr = o.optJSONArray("aiMusic")
+            aiMusic = List(aiArr?.length() ?: 0) { i ->
+                val c = aiArr!!.optJSONObject(i) ?: JSONObject()
+                HomeNsRow(c.optString("cover"), c.optString("name"), c.optString("sub"), c.optBoolean("fav"))
             }
             rankMsg = o.optString("rankMsg", "")
             val rkArr = o.optJSONArray("ranks")
@@ -837,6 +843,90 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     }
                     // 网页边距折叠:max(频道区 mb 28, 新歌区 mt 30) = 30
                     Spacer(Modifier.height(30.dp))
+                }
+                // —— AI音乐（cheng 2026-12-23 定：新歌精选样式，每页4首共6页，右边红心） ——
+                if (st.aiMusic.isNotEmpty()) {
+                    item(key = "aiHead") {
+                        SecHead("AI音乐", null, pal) {}
+                    }
+                    item(key = "aiGrid") {
+                        val pages = (st.aiMusic.size + 3) / 4
+                        val pagerState = androidx.compose.foundation.pager
+                            .rememberPagerState(pageCount = { pages })
+                        androidx.compose.foundation.pager.HorizontalPager(
+                            state = pagerState,
+                            contentPadding = androidx.compose.foundation.layout
+                                .PaddingValues(end = 36.dp),
+                            pageSpacing = 12.dp
+                        ) { page ->
+                            Column(
+                                Modifier.clip(RoundedCornerShape(14.dp))
+                                    .background(pal.nsBg)
+                                    .border(1.dp, pal.nsBorder, RoundedCornerShape(14.dp))
+                                    .padding(vertical = 4.dp)
+                            ) {
+                                for (ri in 0 until 4) {
+                                    val idx = page * 4 + ri
+                                    val row = st.aiMusic.getOrNull(idx) ?: break
+                                    Row(
+                                        Modifier.fillMaxWidth()
+                                            .homePress { onAction("aiMusic", idx.toString()) }
+                                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        HomeCover(row.cover, Modifier.size(52.dp), 8.dp, pal.surface)
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            NsNameText(row.name, pal.label)
+                                            Spacer(Modifier.height(4.dp))
+                                            androidx.compose.material3.Text(
+                                                row.sub, color = pal.label2, fontSize = 12.sp,
+                                                maxLines = 1, overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Box(
+                                            Modifier.size(34.dp).homePress {
+                                                onAction("aiMusicLike", idx.toString())
+                                                if (!row.fav) {
+                                                    try { NativeLikeFxStore.play() } catch (_: Exception) {}
+                                                }
+                                            },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            val heartPath = remember {
+                                                androidx.compose.ui.graphics.vector.PathParser()
+                                                    .parsePathString(HEART_PATH).toPath()
+                                            }
+                                            androidx.compose.foundation.Canvas(
+                                                Modifier.size(20.dp).likeFxAnchor()
+                                            ) {
+                                                val scale = size.minDimension / 24f
+                                                val path = androidx.compose.ui.graphics.Path().apply {
+                                                    addPath(heartPath)
+                                                    transform(
+                                                        androidx.compose.ui.graphics.Matrix().apply {
+                                                            scale(scale, scale, 1f)
+                                                        }
+                                                    )
+                                                }
+                                                if (row.fav) {
+                                                    drawPath(path, color = Color(0xFFFA2D48))
+                                                } else {
+                                                    drawPath(
+                                                        path, color = pal.label3,
+                                                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                                            width = 2.15f * scale
+                                                        )
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(28.dp))
+                    }
                 }
                 // —— 新歌首发 ——
                 item(key = "nsHead") {

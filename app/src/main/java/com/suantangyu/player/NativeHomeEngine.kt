@@ -58,6 +58,7 @@ object NativeHomeEngine {
     @Volatile var nsList: List<JSONObject> = emptyList()
     @Volatile var nsMsg = "新歌首发暂不可用"
     @Volatile var hotSongs: List<JSONObject> = emptyList()
+    @Volatile var aiMusicList: List<JSONObject> = emptyList()
     @Volatile var hotWin: List<JSONObject> = emptyList()
     @Volatile var rankPool: List<JSONObject> = emptyList()
     @Volatile var rankShown: List<JSONObject> = emptyList()
@@ -343,6 +344,16 @@ object NativeHomeEngine {
         val hot = JSONArray()
         for (s in hotWin) hot.put(homeHotOf(s))
         o.put("hot", hot)
+        val aiMusic = JSONArray()
+        for (s in aiMusicList) {
+            val ro = JSONObject()
+            ro.put("cover", AqData.songCover(s))
+            ro.put("name", s.optString("name", ""))
+            ro.put("sub", s.optString("artist", "").ifEmpty { s.optString("singer", "") }.ifEmpty { "未知" })
+            ro.put("fav", AqData.favKeys.contains(AqData.keyOf(s)))
+            aiMusic.put(ro)
+        }
+        o.put("aiMusic", aiMusic)
         o.put("hotRefresh", hotSongs.size > 8)
         o.put("rankMsg", rankMsg)
         val ranks = JSONArray()
@@ -747,6 +758,24 @@ object NativeHomeEngine {
         }
         // AI 智能推荐（3.104.0 原生生成）
         loadAi()
+        // AI音乐板块：本平台搜 AI翻唱+AI歌曲（cheng 2026-12-23 定）
+        io.execute {
+            val plat = AqData.plat()
+            val a = try { AqData.searchSongs("AI翻唱", 1, plat) } catch (_: Exception) { emptyList() }
+            val b = try { AqData.searchSongs("AI歌曲", 1, plat) } catch (_: Exception) { emptyList() }
+            if (gen != loadGen) return@execute
+            val seen = HashSet<String>(); val out = ArrayList<JSONObject>()
+            var i = 0
+            while (out.size < 24 && (i < a.size || i < b.size)) {
+                for (s in listOfNotNull(a.getOrNull(i), b.getOrNull(i))) {
+                    if (out.size >= 24) break
+                    if (seen.add(AqData.keyOf(s))) out.add(s)
+                }
+                i++
+            }
+            aiMusicList = out
+            push()
+        }
         // 猜你喜欢
         io.execute {
             val list = try { AqData.fetchGuessLike(40) } catch (_: Exception) { emptyList() }
@@ -898,6 +927,11 @@ object NativeHomeEngine {
                 if (!NativeDownloads.download(it.toString())) {
                     runJs("window.__aqDownloadSong&&window.__aqDownloadSong('" + escJs(it.toString()) + "')")
                 }
+            }
+            "aiMusic" -> aiMusicList.getOrNull(idx)?.let { playQueue(aiMusicList, it) }
+            "aiMusicLike" -> aiMusicList.getOrNull(idx)?.let {
+                if (NativeFavs.owns()) NativeFavs.toggleSong(it)
+                push()
             }
             "hotRefresh" -> refreshHotWindow()
             "rankRefresh" -> {

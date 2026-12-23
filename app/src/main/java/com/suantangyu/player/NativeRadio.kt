@@ -156,8 +156,11 @@ object NativeRadioStore {
             }
             byName[norm(s.name)]?.let { return it }
             val n = norm(s.name)
+            val generic = setOf("音乐之声", "新闻广播", "交通广播", "经济之声",
+                "中国之声", "综合广播", "音乐广播")
             return catalog.firstOrNull {
-                val k = norm(it.name); k.length > 3 && n.contains(k)
+                val k = norm(it.name)
+                k.length > 3 && k !in generic && n.contains(k)
             }
         }
         favs = favs.mapNotNull { mapOne(it) }.distinctBy { it.uuid }
@@ -180,6 +183,7 @@ object NativeRadioEngine {
 
     // 云听目录缓存（分类 -> 台表），进程内有效
     private val ytCache = HashMap<String, List<RadioStation>>()
+    @Volatile private var ytComplete = false
 
     private fun ytGet(path: String, query: String): JSONArray? {
         return try {
@@ -251,6 +255,7 @@ object NativeRadioEngine {
             .map { it.third }.distinctBy { it.uuid }
         // 有省拉失败不缓存，下次重试补齐
         if (list.isNotEmpty() && failed.get() == 0) ytCache[catId] = list
+        if (catId == "0") ytComplete = failed.get() == 0 && list.isNotEmpty()
         return list
     }
 
@@ -279,7 +284,8 @@ object NativeRadioEngine {
                 if (list.isEmpty()) failed = true
             }
             // 目录到手先迁旧收藏/最近（只迁一次也无妨，幂等）
-            if (q.isEmpty() && st.cat == "全部" && list.isNotEmpty()) {
+            // 目录没拉全不迁移，防误删收藏（cheng 2026-12-23 定）
+            if (q.isEmpty() && st.cat == "全部" && list.isNotEmpty() && ytComplete) {
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
                     NativeRadioStore.migrateToYt(list)
                 }
