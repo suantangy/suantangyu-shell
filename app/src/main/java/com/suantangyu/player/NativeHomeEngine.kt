@@ -349,8 +349,8 @@ object NativeHomeEngine {
             val ro = JSONObject()
             ro.put("cover", AqData.songCover(s))
             ro.put("name", s.optString("name", ""))
-            ro.put("sub", s.optString("artist", "").ifEmpty { s.optString("singer", "") }.ifEmpty { "未知" } +
-                " · " + AqData.platNameFull(AqData.plat()))
+            ro.put("sub", s.optString("artist", "").ifEmpty { s.optString("singer", "") }.ifEmpty { "未知" })
+            ro.put("src", AqData.platName(AqData.plat())); ro.put("srcPlat", AqData.plat())
             ro.put("fav", AqData.favKeys.contains(AqData.keyOf(s)))
             aiMusic.put(ro)
         }

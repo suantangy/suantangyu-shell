@@ -101,7 +101,7 @@ data class HomePlat(val id: String, val name: String, val tail: String, val on: 
 data class HomeDuo(val show: Boolean, val title: String, val sub: String, val cover: String)
 data class HomeCard(val cover: String, val name: String, val sub: String)
 data class HomeChannel(val name: String, val mark: String, val g1: String, val g2: String)
-data class HomeNsRow(val cover: String, val name: String, val sub: String, val fav: Boolean)
+data class HomeNsRow(val cover: String, val name: String, val sub: String, val fav: Boolean, val src: String = "", val srcPlat: String = "")
 data class HomeHot(
     val cover: String, val name: String, val sub: String, val dur: String,
     val src: String, val srcPlat: String, val fav: Boolean
@@ -335,7 +335,7 @@ object NativeHomeStore {
                 val card = nsArr!!.optJSONArray(ci)
                 List(card?.length() ?: 0) { ri ->
                     val c = card!!.optJSONObject(ri) ?: JSONObject()
-                    HomeNsRow(c.optString("cover"), c.optString("name"), c.optString("sub"), c.optBoolean("fav"))
+                    HomeNsRow(c.optString("cover"), c.optString("name"), c.optString("sub"), c.optBoolean("fav"), c.optString("src"), c.optString("srcPlat"))
                 }
             }
             val hotArr = o.optJSONArray("hot")
@@ -857,7 +857,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         // 3.86.34:字比网页低约 1.8(两组双图实测 +4 截图px),offset 上移校准(不占布局、盒不动)
                         // 3.86.36:字上移后「字→盒底」比网页多约 4.0(offset 1.8 + Trim 字落点约 2.2),卡片随之低 9 截图px;
                         // 底距 14→10 按实测补回,字不动、卡与以下整体上移对齐网页(标题字→卡顶 94→85 截图px)
-                        modifier = Modifier.padding(bottom = 0.5.dp).offset(y = (-1.8).dp)
+                        modifier = Modifier.padding(bottom = 3.1.dp).offset(y = (-1.8).dp)
                     )
                 }
                 item(key = "nsGrid") {
@@ -1075,10 +1075,26 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                         Column(Modifier.weight(1f)) {
                                             NsNameText(row.name, pal.label)
                                             Spacer(Modifier.height(4.dp))
-                                            androidx.compose.material3.Text(
-                                                row.sub, color = pal.label2, fontSize = 12.sp,
-                                                maxLines = 1, overflow = TextOverflow.Ellipsis
-                                            )
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                if (row.src.isNotEmpty()) {
+                                                    val sc = SRC_COLORS[row.srcPlat] ?: NativeDockStore.accent
+                                                    Box(
+                                                        Modifier.clip(RoundedCornerShape(4.dp))
+                                                            .background(sc.copy(alpha = 0.14f))
+                                                            .padding(horizontal = 6.dp, vertical = 1.dp)
+                                                    ) {
+                                                        androidx.compose.material3.Text(
+                                                            row.src, color = sc, fontSize = 10.sp,
+                                                            letterSpacing = 0.2.sp, fontWeight = FontWeight.Bold
+                                                        )
+                                                    }
+                                                    Spacer(Modifier.width(6.dp))
+                                                }
+                                                androidx.compose.material3.Text(
+                                                    row.sub, color = pal.label2, fontSize = 12.sp,
+                                                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
                                         }
                                         Box(
                                             Modifier.size(34.dp).homePress {
