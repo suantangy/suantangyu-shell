@@ -112,6 +112,8 @@ object NativeRadioStore {
     }
 
     fun logoFor(s: RadioStation): String {
+        // 云听官方台标优先
+        if (s.favicon.contains("ytmedia.radio.cn")) return s.favicon
         val n = normRadioName(s.name)
         if (n.isEmpty()) return s.favicon
         // 主源 fanmingming 台标库精确匹配
@@ -220,6 +222,76 @@ object NativeRadioEngine {
         return null
     }
 
+    // 云听目录缓存（分类 -> 台表），进程内有效
+    private val ytCache = HashMap<String, List<RadioStation>>()
+
+    private fun ytGet(path: String, query: String): JSONArray? {
+        return try {
+            val ts = System.currentTimeMillis().toString()
+            val text = (if (query.isNotEmpty()) query + "&" else "") +
+                "timestamp=" + ts + "&key=f0fc4c668392f9f9a447e48584c214ee"
+            val sign = java.security.MessageDigest.getInstance("MD5")
+                .digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+                .uppercase()
+            val c = URL("https://ytmsout.radio.cn" + path)
+                .openConnection() as HttpURLConnection
+            c.connectTimeout = 8000; c.readTimeout = 12000
+            c.setRequestProperty("timestamp", ts)
+            c.setRequestProperty("sign", sign)
+            c.setRequestProperty("Content-Type", "application/json")
+            c.setRequestProperty("equipmentId", "0000")
+            c.setRequestProperty("platformCode", "WEB")
+            c.setRequestProperty("User-Agent", "Mozilla/5.0")
+            if (c.responseCode != 200) return null
+            JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+                .optJSONArray("data")
+        } catch (_: Exception) { null }
+    }
+
+    /** 云听全目录：32 省并发拉、按 contentId 去重（cheng 2026-12-23 定云听主力） */
+    private fun ytCatalog(catId: String): List<RadioStation> {
+        ytCache[catId]?.let { return it }
+        val provinces = ytGet("/web/appProvince/list/all", "") ?: return emptyList()
+        val codes = (0 until provinces.length()).mapNotNull {
+            provinces.optJSONObject(it)?.optInt("provinceCode", -1)?.takeIf { x -> x >= 0 }
+        }
+        val out = java.util.Collections.synchronizedList(ArrayList<RadioStation>())
+        val pool = Executors.newFixedThreadPool(8)
+        val latch = java.util.concurrent.CountDownLatch(codes.size)
+        for (code in codes) {
+            pool.execute {
+                try {
+                    val q = "categoryId=" + catId + "&provinceCode=" + code
+                    val a = ytGet("/web/appBroadcast/list?" + q, q)
+                    if (a != null) {
+                        for (i in 0 until a.length()) {
+                            val o = a.optJSONObject(i) ?: continue
+                            val name = o.optString("title").trim()
+                            val url = o.optString("mp3PlayUrlHigh")
+                                .ifEmpty { o.optString("playUrlMulti") }
+                                .ifEmpty { o.optString("playUrlLow") }
+                            if (name.isEmpty() || url.isEmpty()) continue
+                            out.add(
+                                RadioStation(
+                                    "yt" + o.optString("contentId"), name, url,
+                                    o.optString("image"),
+                                    o.optString("subtitle")
+                                        .removePrefix("正在直播："), "m3u8", 0
+                                )
+                            )
+                        }
+                    }
+                } finally { latch.countDown() }
+            }
+        }
+        latch.await(60, java.util.concurrent.TimeUnit.SECONDS)
+        pool.shutdown()
+        val list = out.distinctBy { it.uuid }
+            .sortedBy { if (it.uuid.startsWith("yt") && it.name in setOf("中国之声", "经济之声", "音乐之声")) 0 else 1 }
+        if (list.isNotEmpty()) ytCache[catId] = list
+        return list
+    }
+
     fun load() {
         val st = NativeRadioStore
         loadLogos()
@@ -227,38 +299,52 @@ object NativeRadioEngine {
         st.loading = true; st.err = ""
         io.execute {
             val q = st.query.trim()
-            val path = if (q.isNotEmpty()) {
-                "/json/stations/search?name=" + URLEncoder.encode(q, "UTF-8") +
-                    "&countrycode=CN&order=clickcount&reverse=true&limit=100&hidebroken=true"
-            } else {
-                val tag = when (st.cat) {
-                    "音乐" -> "music"; "新闻" -> "news"; "谈话" -> "talk"
-                    "体育" -> "sports"; "流行" -> "pop"; "古典" -> "classical"
-                    else -> ""
+            var list: List<RadioStation> = emptyList()
+            var failed = false
+            if (q.isNotEmpty()) {
+                // 搜索先云听全目录，搜不到再电台库兜底
+                list = ytCatalog("0").filter { it.name.contains(q) }
+                if (list.isEmpty()) {
+                    val text = get(
+                        "/json/stations/search?name=" + URLEncoder.encode(q, "UTF-8") +
+                            "&countrycode=CN&order=clickcount&reverse=true&limit=100&hidebroken=true"
+                    )
+                    if (text == null) failed = true
+                    list = try {
+                        val a = JSONArray(text ?: "[]")
+                        (0 until a.length()).mapNotNull {
+                            RadioStation.of(a.optJSONObject(it) ?: JSONObject())
+                        }.distinctBy { it.url }
+                    } catch (_: Exception) { emptyList() }
                 }
-                if (tag.isNotEmpty()) {
-                    "/json/stations/search?countrycode=CN&tag=" + tag +
-                        "&order=clickcount&reverse=true&limit=1000&hidebroken=true"
-                } else {
-                    "/json/stations/bycountrycodeexact/CN" +
-                        "?order=clickcount&reverse=true&limit=3000&hidebroken=true"
+            } else {
+                val catId = when (st.cat) {
+                    "热门" -> "7"; "综合" -> "2120776302536601600"
+                    "新闻" -> "9"; "财经" -> "11"; "生活" -> "13"
+                    "交通" -> "15"; "综艺" -> "17"; "音乐" -> "5"
+                    "故事" -> "19"; "民族" -> "21"
+                    else -> "0"
+                }
+                list = ytCatalog(catId)
+                if (list.isEmpty()) {
+                    // 云听断了退回电台库有台标列表
+                    val text = get(
+                        "/json/stations/bycountrycodeexact/CN" +
+                            "?order=clickcount&reverse=true&limit=3000&hidebroken=true"
+                    )
+                    if (text == null) failed = true
+                    list = try {
+                        val a = JSONArray(text ?: "[]")
+                        (0 until a.length()).mapNotNull {
+                            RadioStation.of(a.optJSONObject(it) ?: JSONObject())
+                        }.distinctBy { it.url }
+                            .filter { NativeRadioStore.hasIcon(it) }
+                    } catch (_: Exception) { emptyList() }
                 }
             }
-            val text = get(path)
-            val list = try {
-                val a = JSONArray(text ?: "[]")
-                (0 until a.length()).mapNotNull {
-                    RadioStation.of(a.optJSONObject(it) ?: JSONObject())
-                }.distinctBy { it.url }
-                    .let { all ->
-                        // 浏览只显示有台标的；搜索不藏（cheng 2026-12-23 定）
-                        if (q.isNotEmpty()) all
-                        else all.filter { NativeRadioStore.hasIcon(it) }
-                    }
-            } catch (_: Exception) { emptyList() }
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 st.loading = false
-                if (text == null) st.err = "电台库连不上，稍后再试"
+                if (failed && list.isEmpty()) st.err = "电台连不上，稍后再试"
                 else { st.stations = list; st.loadedOnce = true }
             }
         }
@@ -418,7 +504,7 @@ fun NativeRadioRoot() {
                 Modifier.padding(horizontal = 20.dp)
                     .horizontalScroll(rememberScrollState())
             ) {
-                for (c in listOf("全部", "最近", "收藏", "音乐", "新闻", "谈话", "体育", "流行", "古典")) {
+                for (c in listOf("全部", "最近", "收藏", "热门", "综合", "新闻", "财经", "生活", "交通", "综艺", "音乐", "故事", "民族")) {
                     val on = st.cat == c && st.query.isEmpty()
                     Box(
                         Modifier.clip(RoundedCornerShape(16.dp))
