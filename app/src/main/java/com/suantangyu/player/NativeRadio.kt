@@ -374,7 +374,19 @@ fun NativeRadioRoot() {
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            val bmp = if (s.favicon.isNotEmpty()) CoverBitmap(s.favicon, tiny = true) else null
+                            // 临时验 AVIF 台标（-749）：四台换 onlineradios 256 图
+                            val testLogo = when {
+                                s.name.contains("经济之声") ->
+                                    "https://cdn.onlineradios.app/414052.avif"
+                                s.name.contains("南京音乐") ->
+                                    "https://cdn.onlineradios.app/413358.avif"
+                                s.name.contains("北京新闻") ->
+                                    "https://cdn.onlineradios.app/395018.avif"
+                                s.name.contains("北京音乐") ->
+                                    "https://cdn.onlineradios.app/412924.avif"
+                                else -> s.favicon
+                            }
+                            val bmp = if (testLogo.isNotEmpty()) CoverBitmap(testLogo, tiny = true) else null
                             Box(
                                 Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))
                                     .background(pal.fill),
