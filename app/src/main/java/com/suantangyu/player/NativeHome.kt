@@ -350,7 +350,7 @@ object NativeHomeStore {
             val aiArr = o.optJSONArray("aiMusic")
             aiMusic = List(aiArr?.length() ?: 0) { i ->
                 val c = aiArr!!.optJSONObject(i) ?: JSONObject()
-                HomeNsRow(c.optString("cover"), c.optString("name"), c.optString("sub"), c.optBoolean("fav"))
+                HomeNsRow(c.optString("cover"), c.optString("name"), c.optString("sub"), c.optBoolean("fav"), c.optString("src"), c.optString("srcPlat"))
             }
             rankMsg = o.optString("rankMsg", "")
             val rkArr = o.optJSONArray("ranks")
