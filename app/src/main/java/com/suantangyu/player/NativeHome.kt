@@ -613,7 +613,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             }
                         }
                     }
-                    Spacer(Modifier.height(22.dp))
+                    Spacer(Modifier.height(28.dp))
                 }
                 // —— 为你推荐 ——
                 item(key = "recHead") {
@@ -656,7 +656,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     }
                     // 3.86.37:网页真机双图实测频道整段比网页高 3 截图px(约1.34dp),差在此区间
                     // (原生歌手行盒底比网页 17.43 行盒离字形底更近),间距 28→29.34 补回
-                    Spacer(Modifier.height(29.34.dp))
+                    Spacer(Modifier.height(28.dp))
                 }
                 // —— 频道/歌单 ——
                 item(key = "chHead") {
@@ -842,7 +842,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         }
                     }
                     // 网页边距折叠:max(频道区 mb 28, 新歌区 mt 30) = 30
-                    Spacer(Modifier.height(30.dp))
+                    Spacer(Modifier.height(28.dp))
                 }
                 // —— 新歌首发 ——
                 item(key = "nsHead") {
@@ -861,7 +861,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         // 3.86.34:字比网页低约 1.8(两组双图实测 +4 截图px),offset 上移校准(不占布局、盒不动)
                         // 3.86.36:字上移后「字→盒底」比网页多约 4.0(offset 1.8 + Trim 字落点约 2.2),卡片随之低 9 截图px;
                         // 底距 14→10 按实测补回,字不动、卡与以下整体上移对齐网页(标题字→卡顶 94→85 截图px)
-                        modifier = Modifier.padding(bottom = 10.dp).offset(y = (-1.8).dp)
+                        modifier = Modifier.padding(bottom = 12.dp).offset(y = (-1.8).dp)
                     )
                 }
                 item(key = "nsGrid") {
@@ -1034,8 +1034,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             }
                         }
                     }
-                    // 3.86.11 照源码:.rank-sec padding-bottom 12
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(28.dp))
                 }
                 // —— AI音乐（cheng 2026-12-23 定：新歌精选样式，每页4首共6页，右边红心） ——
                 if (st.aiMusic.isNotEmpty()) {
@@ -1061,6 +1060,14 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                 for (ri in 0 until 4) {
                                     val idx = page * 4 + ri
                                     val row = st.aiMusic.getOrNull(idx) ?: break
+                                    if (ri > 0) {
+                                        Box(
+                                            Modifier.fillMaxWidth()
+                                                .padding(horizontal = 14.dp)
+                                                .height(0.5.dp)
+                                                .background(pal.separator)
+                                        )
+                                    }
                                     Row(
                                         Modifier.fillMaxWidth()
                                             .homePress { onAction("aiMusic", idx.toString()) }
