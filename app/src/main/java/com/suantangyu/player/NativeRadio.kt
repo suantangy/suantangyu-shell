@@ -97,6 +97,19 @@ object NativeRadioStore {
     var recent by mutableStateOf<List<RadioStation>>(loadList("aq_radio_recent"))
     var current by mutableStateOf<RadioStation?>(null)
     var loadedOnce = false
+    // 256 台标表（Online Radios，中国台按名匹配；匹配不上用旧 favicon）
+    var logoMap by mutableStateOf<Map<String, String>>(emptyMap())
+    var logosLoaded = false
+
+    fun logoFor(s: RadioStation): String {
+        val n = normRadioName(s.name)
+        if (n.isEmpty()) return s.favicon
+        logoMap[n]?.let { return it }
+        for ((k, v) in logoMap) {
+            if (k.length >= 4 && (n.contains(k) || k.contains(n))) return v
+        }
+        return s.favicon
+    }
 
     private fun loadFavs(): List<RadioStation> = loadList("aq_radio_favs")
 
@@ -144,6 +157,18 @@ object NativeRadioStore {
     }
 }
 
+/** 台名归一：去括号英文、频率、空格、CNR 前缀，方便两源对名 */
+fun normRadioName(name: String): String {
+    var n = name.lowercase()
+    n = n.replace(Regex("\\([^)]*\\)"), "")
+    n = n.replace(Regex("（[^）]*）"), "")
+    n = n.replace(Regex("fm\\s*[0-9.]+"), "")
+    n = n.replace(Regex("am\\s*[0-9.]+"), "")
+    n = n.replace(Regex("cnr[-0-9]*"), "")
+    n = n.replace(Regex("[\\s·・—_-]+"), "")
+    return n.trim()
+}
+
 object NativeRadioEngine {
     private val io = Executors.newSingleThreadExecutor()
     private val hosts = listOf("de1", "nl1", "at1")
@@ -166,6 +191,7 @@ object NativeRadioEngine {
 
     fun load() {
         val st = NativeRadioStore
+        loadLogos()
         if (st.loading) return
         st.loading = true; st.err = ""
         io.execute {
@@ -202,12 +228,54 @@ object NativeRadioEngine {
         }
     }
 
+    private fun loadLogos() {
+        val st = NativeRadioStore
+        if (st.logosLoaded) return
+        st.logosLoaded = true
+        io.execute {
+            val map = HashMap<String, String>()
+            var offset: Int? = 0
+            var guard = 0
+            while (offset != null && guard < 5) {
+                guard++
+                try {
+                    val c = URL(
+                        "https://www.onlineradios.app/api/v1/stations" +
+                            "?country=CN&limit=100&offset=" + offset
+                    ).openConnection() as HttpURLConnection
+                    c.connectTimeout = 8000; c.readTimeout = 12000
+                    c.setRequestProperty("User-Agent", "suantangyu/3.108.52")
+                    if (c.responseCode != 200) break
+                    val o = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+                    val a = o.optJSONArray("stations") ?: JSONArray()
+                    for (i in 0 until a.length()) {
+                        val x = a.optJSONObject(i) ?: continue
+                        val logo = x.optString("logo_url")
+                        val key = normRadioName(x.optString("name"))
+                        if (logo.isNotEmpty() && key.isNotEmpty() && !map.containsKey(key)) {
+                            map[key] = logo
+                        }
+                    }
+                    offset = if (o.isNull("next_offset")) null
+                    else o.optInt("next_offset", -1).takeIf { it >= 0 }
+                } catch (_: Exception) {
+                    break
+                }
+            }
+            if (map.isNotEmpty()) {
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    st.logoMap = map
+                }
+            }
+        }
+    }
+
     private fun songJson(s: RadioStation): JSONObject = JSONObject()
         .put("songmid", "radio_" + s.uuid.ifEmpty { s.url.hashCode().toString() })
         .put("name", s.name)
         .put("artist", "电台")
         .put("album", "电台")
-        .put("cover", s.favicon)
+        .put("cover", NativeRadioStore.logoFor(s))
         .put("luri", s.url)
         .put("source", "radio")
 
@@ -374,19 +442,8 @@ fun NativeRadioRoot() {
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            // 临时验 AVIF 台标（-749）：四台换 onlineradios 256 图
-                            val testLogo = when {
-                                s.name.contains("经济之声") ->
-                                    "https://cdn.onlineradios.app/414052.avif"
-                                s.name.contains("南京音乐") ->
-                                    "https://cdn.onlineradios.app/413358.avif"
-                                s.name.contains("北京新闻") ->
-                                    "https://cdn.onlineradios.app/395018.avif"
-                                s.name.contains("北京音乐") ->
-                                    "https://cdn.onlineradios.app/412924.avif"
-                                else -> s.favicon
-                            }
-                            val bmp = if (testLogo.isNotEmpty()) CoverBitmap(testLogo, tiny = true) else null
+                            val logo = st.logoFor(s)
+                            val bmp = if (logo.isNotEmpty()) CoverBitmap(logo) else null
                             Box(
                                 Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))
                                     .background(pal.fill),
