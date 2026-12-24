@@ -238,7 +238,7 @@ object NativeHomeStore {
         if (dprF <= 0f || screenWPx <= 0 || screenHPx <= 0) return
         val d = dprF.toDouble()
         val topCss = 8.0 + safeTopCss
-        titleRectL = (20.0 * d).toInt()
+        titleRectL = (16.0 * d).toInt()
         titleRectT = (topCss * d).toInt()
         titleRectW = (100.0 * d).toInt()
         titleRectH = (30.0 * d).toInt()
@@ -254,7 +254,7 @@ object NativeHomeStore {
             platRectW = (capW * d).toInt()
             platRectH = (30.0 * d).toInt()
             platRectT = titleRectT
-            platRectL = screenWPx - ((20.0 + capW) * d).toInt()
+            platRectL = screenWPx - ((16.0 + capW) * d).toInt()
         }
         rectLeftPx = 0
         rectTopPx = ((44.0 + safeTopCss) * d).toInt()
@@ -600,7 +600,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = androidx.compose.foundation.layout.Arrangement
-                            .spacedBy(if (cards.size >= 3) 14.dp else 18.dp)
+                            .spacedBy(14.dp)
                     ) {
                         cards.forEach { (duo, kicker, ai) ->
                             DuoCard(
@@ -878,7 +878,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     } else if (st.nsCards.isNotEmpty()) {
                         Row(
                             Modifier.fillMaxWidth(),
-                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(20.dp)
+                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)
                         ) {
                             var base = 0
                             st.nsCards.forEach { rows ->
@@ -990,7 +990,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         )
                     } else {
                         Box {
-                            Grid3(st.ranks.size, 16.dp) { i ->
+                            Grid3(st.ranks.size) { i ->
                                 val c = st.ranks[i]
                                 Column(
                                     Modifier.homePress {
@@ -1050,7 +1050,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             modifier = Modifier.fullBleed(),
                             contentPadding = androidx.compose.foundation.layout
                                 .PaddingValues(start = 16.dp, end = 52.dp),
-                            pageSpacing = 12.dp
+                            pageSpacing = 14.dp
                         ) { page ->
                             Column(
                                 Modifier.clip(RoundedCornerShape(14.dp))
