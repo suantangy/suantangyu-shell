@@ -625,9 +625,8 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                 item(key = "recRow") {
                     if (st.rec.isNotEmpty()) {
                         LazyRow(
-                            modifier = Modifier.fullBleed(),
                             horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp),
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 4.dp)
+                            contentPadding = PaddingValues(bottom = 4.dp)
                         ) {
                             itemsIndexed(st.rec, key = { i, c -> "rec$i${c.name}" }) { i, c ->
                                 Column(
@@ -1047,9 +1046,8 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             .rememberPagerState(pageCount = { pages })
                         androidx.compose.foundation.pager.HorizontalPager(
                             state = pagerState,
-                            modifier = Modifier.fullBleed(),
                             contentPadding = androidx.compose.foundation.layout
-                                .PaddingValues(start = 16.dp, end = 52.dp),
+                                .PaddingValues(end = 36.dp),
                             pageSpacing = 14.dp
                         ) { page ->
                             Column(
