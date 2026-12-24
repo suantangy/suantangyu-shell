@@ -1156,7 +1156,6 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         "孤独" to 0xFF8E8E93, "热血" to 0xFFFF453A, "清晨" to 0xFFFFD60A, "雨天" to 0xFF5AC8FA,
                         "派对" to 0xFFFF2D92, "失眠" to 0xFF3A3A5E, "旅行" to 0xFF32ADE6, "工作" to 0xFFA2845E
                     )
-                    Box(Modifier.fullBleed()) {
                     Column(
                         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)
                     ) {
@@ -1207,23 +1206,6 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                 }
                             }
                         }
-                    }
-                    Box(
-                        Modifier.align(Alignment.CenterStart).width(32.dp).height(124.dp)
-                            .background(
-                                androidx.compose.ui.graphics.Brush.horizontalGradient(
-                                    listOf(pal.bg, Color.Transparent)
-                                )
-                            )
-                    )
-                    Box(
-                        Modifier.align(Alignment.CenterEnd).width(32.dp).height(124.dp)
-                            .background(
-                                androidx.compose.ui.graphics.Brush.horizontalGradient(
-                                    listOf(Color.Transparent, pal.bg)
-                                )
-                            )
-                    )
                     }
                     Spacer(Modifier.height(28.dp))
                 }
