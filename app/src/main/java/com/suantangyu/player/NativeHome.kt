@@ -1143,13 +1143,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                 }
                 // —— 心情选歌（cheng 2026-12-24 定：照参考 app，AI音乐下面） ——
                 item(key = "moodHead") {
-                    Column {
-                        SecHead("心情选歌", null, pal) {}
-                        androidx.compose.material3.Text(
-                            "以心情为引，寻一首共鸣", color = pal.label2, fontSize = 13.sp,
-                            modifier = Modifier.padding(bottom = 12.dp)
-                        )
-                    }
+                    SecHead("心情选歌", null, pal) {}
                 }
                 item(key = "moodGrid") {
                     val moods = listOf(
@@ -1158,19 +1152,43 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         "孤独" to 0xFF8E8E93, "热血" to 0xFFFF453A, "清晨" to 0xFFFFD60A, "雨天" to 0xFF5AC8FA,
                         "派对" to 0xFFFF2D92, "失眠" to 0xFF3A3A5E, "旅行" to 0xFF32ADE6, "工作" to 0xFFA2845E
                     )
-                    Column(
-                        Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()),
-                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)
-                    ) {
+                    Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
                         for (r in 0..1) {
-                            Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
-                                for (c in 0 until 8) {
+                            val rowState = androidx.compose.foundation.rememberScrollState()
+                            LaunchedEffect(r) {
+                                if (r == 1) rowState.scrollTo(rowState.maxValue)
+                                while (true) {
+                                    kotlinx.coroutines.delay(16)
+                                    if (rowState.isScrollInProgress) continue
+                                    val half = rowState.maxValue / 2
+                                    if (half <= 0) continue
+                                    if (r == 0) {
+                                        var v = rowState.value + 1
+                                        if (v >= half) v -= half
+                                        rowState.scrollTo(v)
+                                    } else {
+                                        var v = rowState.value - 1
+                                        if (v <= half) v += half
+                                        rowState.scrollTo(v)
+                                    }
+                                }
+                            }
+                            Row(
+                                Modifier.horizontalScroll(rowState),
+                                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)
+                            ) {
+                                for (rep in 0..1) for (c in 0 until 8) {
                                     val idx = r * 8 + c
                                     val (label, col) = moods[idx]
+                                    val base = Color(col)
                                     Box(
                                         Modifier.width(92.dp).height(56.dp)
                                             .clip(RoundedCornerShape(18.dp))
-                                            .background(Color(col))
+                                            .background(
+                                                androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                                    listOf(base, base.copy(alpha = 0.65f))
+                                                )
+                                            )
                                             .homePress { onAction("mood", idx.toString()) },
                                         contentAlignment = Alignment.Center
                                     ) {
