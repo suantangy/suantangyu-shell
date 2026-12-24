@@ -48,6 +48,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
@@ -585,7 +586,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
         ) {
             LazyColumn(
                 state = listState,
-                contentPadding = PaddingValues(start = 0.dp, end = 0.dp,
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp,
                     bottom = (157 + if (st.safeBWeb > 0) st.safeBWeb else st.safeBottomDp).dp) // 3.86.12：基数 130->148——cheng 双图实测 App 末行瓷砖→屏底比网页少约 18dp：壳窗口 systemBars bottom 只报约 4dp（手势栏细），浏览器 env(safe-area) 约 22，差额在此补齐
             ) {
                 // —— 双卡 ——
@@ -623,8 +624,9 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                 item(key = "recRow") {
                     if (st.rec.isNotEmpty()) {
                         LazyRow(
+                            modifier = Modifier.fullBleed(),
                             horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp),
-                            contentPadding = PaddingValues(bottom = 4.dp)
+                            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 4.dp)
                         ) {
                             itemsIndexed(st.rec, key = { i, c -> "rec$i${c.name}" }) { i, c ->
                                 Column(
@@ -1044,8 +1046,9 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             .rememberPagerState(pageCount = { pages })
                         androidx.compose.foundation.pager.HorizontalPager(
                             state = pagerState,
+                            modifier = Modifier.fullBleed(),
                             contentPadding = androidx.compose.foundation.layout
-                                .PaddingValues(end = 36.dp),
+                                .PaddingValues(start = 20.dp, end = 56.dp),
                             pageSpacing = 12.dp
                         ) { page ->
                             Column(
@@ -1152,7 +1155,10 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         "孤独" to 0xFF8E8E93, "热血" to 0xFFFF453A, "清晨" to 0xFFFFD60A, "雨天" to 0xFF5AC8FA,
                         "派对" to 0xFFFF2D92, "失眠" to 0xFF3A3A5E, "旅行" to 0xFF32ADE6, "工作" to 0xFFA2845E
                     )
-                    Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+                    Column(
+                        Modifier.fullBleed(),
+                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)
+                    ) {
                         for (r in 0..1) {
                             val rowState = androidx.compose.foundation.rememberScrollState()
                             LaunchedEffect(r) {
@@ -1331,6 +1337,12 @@ private fun ChTab(text: String, on: Boolean, pal: HomePal, onClick: () -> Unit) 
             color = if (on) pal.label else pal.label3
         )
     }
+}
+
+private fun Modifier.fullBleed(): Modifier = this.layout { measurable, constraints ->
+    val extra = 40.dp.roundToPx()
+    val placeable = measurable.measure(constraints.copy(maxWidth = constraints.maxWidth + extra))
+    layout(constraints.maxWidth, placeable.height) { placeable.place(-20.dp.roundToPx(), 0) }
 }
 
 @Composable
