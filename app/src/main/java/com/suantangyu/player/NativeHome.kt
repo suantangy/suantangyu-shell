@@ -586,7 +586,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
         ) {
             LazyColumn(
                 state = listState,
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp,
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp,
                     bottom = (157 + if (st.safeBWeb > 0) st.safeBWeb else st.safeBottomDp).dp) // 3.86.12：基数 130->148——cheng 双图实测 App 末行瓷砖→屏底比网页少约 18dp：壳窗口 systemBars bottom 只报约 4dp（手势栏细），浏览器 env(safe-area) 约 22，差额在此补齐
             ) {
                 // —— 双卡 ——
@@ -626,7 +626,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         LazyRow(
                             modifier = Modifier.fullBleed(),
                             horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp),
-                            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 4.dp)
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 4.dp)
                         ) {
                             itemsIndexed(st.rec, key = { i, c -> "rec$i${c.name}" }) { i, c ->
                                 Column(
@@ -1048,7 +1048,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             state = pagerState,
                             modifier = Modifier.fullBleed(),
                             contentPadding = androidx.compose.foundation.layout
-                                .PaddingValues(start = 20.dp, end = 56.dp),
+                                .PaddingValues(start = 16.dp, end = 52.dp),
                             pageSpacing = 12.dp
                         ) { page ->
                             Column(
@@ -1340,9 +1340,9 @@ private fun ChTab(text: String, on: Boolean, pal: HomePal, onClick: () -> Unit) 
 }
 
 private fun Modifier.fullBleed(): Modifier = this.layout { measurable, constraints ->
-    val extra = 40.dp.roundToPx()
+    val extra = 32.dp.roundToPx()
     val placeable = measurable.measure(constraints.copy(maxWidth = constraints.maxWidth + extra))
-    layout(constraints.maxWidth, placeable.height) { placeable.place(-20.dp.roundToPx(), 0) }
+    layout(constraints.maxWidth, placeable.height) { placeable.place(-16.dp.roundToPx(), 0) }
 }
 
 @Composable
