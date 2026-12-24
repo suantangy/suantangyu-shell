@@ -1164,10 +1164,10 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     )
                     val rots = listOf(-2f, 1f, 0f, -1f, 2f, -3f, 1f)
                     val pos = listOf(
-                        4 to 12, 108 to 6, 188 to 16, 296 to 8,
+                        4 to 2, 108 to 0, 188 to 6, 296 to 2,
                         6 to 68, 122 to 62, 208 to 72, 282 to 64,
                         4 to 124, 104 to 132, 196 to 122, 284 to 130,
-                        58 to 96, 158 to 100, 248 to 94, 298 to 100
+                        58 to 96, 158 to 100, 248 to 94, 56 to 38
                     )
                     var tick by androidx.compose.runtime.remember {
                         androidx.compose.runtime.mutableStateOf(0f)
@@ -1192,7 +1192,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                 Modifier
                                     .offset(
                                         x = (pos[idx].first * w / 379f + dx).coerceIn(0f, w - sh.first).dp,
-                                        y = (pos[idx].second + dy).dp
+                                        y = (pos[idx].second + dy).coerceAtLeast(0f).dp
                                     )
                                     .width(sh.first.dp).height(sh.second.dp)
                                     .graphicsLayer { rotationZ = rots[idx % 7] }
