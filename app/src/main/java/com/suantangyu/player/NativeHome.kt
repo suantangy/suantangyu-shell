@@ -49,6 +49,7 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
@@ -625,8 +626,9 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                 item(key = "recRow") {
                     if (st.rec.isNotEmpty()) {
                         LazyRow(
+                            modifier = Modifier.fullBleed(),
                             horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp),
-                            contentPadding = PaddingValues(bottom = 4.dp)
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 4.dp)
                         ) {
                             itemsIndexed(st.rec, key = { i, c -> "rec$i${c.name}" }) { i, c ->
                                 Column(
@@ -1046,8 +1048,9 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             .rememberPagerState(pageCount = { pages })
                         androidx.compose.foundation.pager.HorizontalPager(
                             state = pagerState,
+                            modifier = Modifier.fullBleed(),
                             contentPadding = androidx.compose.foundation.layout
-                                .PaddingValues(end = 36.dp),
+                                .PaddingValues(start = 16.dp, end = 52.dp),
                             pageSpacing = 14.dp
                         ) { page ->
                             Column(
@@ -1155,6 +1158,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         "派对" to 0xFFFF2D92, "失眠" to 0xFF3A3A5E, "旅行" to 0xFF32ADE6, "工作" to 0xFFA2845E
                     )
                     Column(
+                        Modifier.fullBleed(),
                         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)
                     ) {
                         for (r in 0..1) {
@@ -1185,9 +1189,19 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                     val idx = r * 8 + c
                                     val (label, col) = moods[idx]
                                     val base = Color(col)
+                                    val shapes = listOf(
+                                        Triple(104, 58, 20), Triple(84, 52, 999),
+                                        Triple(96, 64, 24), Triple(88, 54, 16),
+                                        Triple(110, 56, 999), Triple(92, 62, 20),
+                                        Triple(98, 52, 16), Triple(92, 60, 999)
+                                    )
+                                    val rots = listOf(-1.5f, 1f, 0f, -1f, 1.5f, -2f, 1f, -1f)
+                                    val sh = shapes[(idx + r * 3) % 8]
                                     Box(
-                                        Modifier.width(92.dp).height(56.dp)
-                                            .clip(RoundedCornerShape(18.dp))
+                                        Modifier.width(sh.first.dp).height(sh.second.dp)
+                                            .offset(y = ((idx % 3) - 1).times(3).dp)
+                                            .graphicsLayer { rotationZ = rots[(idx + r * 3) % 8] }
+                                            .clip(RoundedCornerShape(sh.third.dp))
                                             .background(
                                                 androidx.compose.ui.graphics.Brush.horizontalGradient(
                                                     listOf(base, base.copy(alpha = 0.65f))
