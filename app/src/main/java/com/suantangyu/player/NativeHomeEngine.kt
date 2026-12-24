@@ -350,7 +350,7 @@ object NativeHomeEngine {
             ro.put("cover", AqData.songCover(s))
             ro.put("name", s.optString("name", ""))
             ro.put("sub", s.optString("artist", "").ifEmpty { s.optString("singer", "") }.ifEmpty { "未知" })
-            ro.put("src", AqData.platName(AqData.plat())); ro.put("srcPlat", AqData.plat())
+            ro.put("src", AqData.srcLabelOf(s)); ro.put("srcPlat", s.optString("source", AqData.plat()))
             ro.put("fav", AqData.favKeys.contains(AqData.keyOf(s)))
             aiMusic.put(ro)
         }
@@ -926,6 +926,17 @@ object NativeHomeEngine {
                 }
             }
             "aiMusic" -> aiMusicList.getOrNull(idx)?.let { playQueue(aiMusicList, it) }
+            "mood" -> {
+                val moods = listOf(
+                    "开心" to "欢快", "emo" to "伤感", "深夜" to "深夜", "运动" to "燃",
+                    "专注" to "纯音乐", "怀旧" to "经典老歌", "恋爱" to "甜歌", "治愈" to "治愈",
+                    "孤独" to "孤独", "热血" to "热血", "清晨" to "清晨", "雨天" to "雨天",
+                    "派对" to "派对", "失眠" to "失眠", "旅行" to "旅行", "工作" to "轻音乐"
+                )
+                moods.getOrNull(idx)?.let { (label, kw) ->
+                    NativeDetailEngine.openChannel(JSONObject().put("name", label).put("kw", kw))
+                }
+            }
             "aiMusicLike" -> aiMusicList.getOrNull(idx)?.let {
                 if (NativeFavs.owns()) NativeFavs.toggleSong(it)
                 push()

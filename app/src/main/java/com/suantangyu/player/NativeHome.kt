@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -1139,6 +1140,50 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         }
                         Spacer(Modifier.height(28.dp))
                     }
+                }
+                // —— 心情选歌（cheng 2026-12-24 定：照参考 app，AI音乐下面） ——
+                item(key = "moodHead") {
+                    Column {
+                        SecHead("心情选歌", null, pal) {}
+                        androidx.compose.material3.Text(
+                            "以心情为引，寻一首共鸣", color = pal.label2, fontSize = 13.sp,
+                            modifier = Modifier.padding(bottom = 12.dp)
+                        )
+                    }
+                }
+                item(key = "moodGrid") {
+                    val moods = listOf(
+                        "开心" to 0xFFFFB340, "emo" to 0xFF5E5CE6, "深夜" to 0xFF1C1C3A, "运动" to 0xFF30D158,
+                        "专注" to 0xFF64D2FF, "怀旧" to 0xFFBF5AF2, "恋爱" to 0xFFFF6482, "治愈" to 0xFF66D4CF,
+                        "孤独" to 0xFF8E8E93, "热血" to 0xFFFF453A, "清晨" to 0xFFFFD60A, "雨天" to 0xFF5AC8FA,
+                        "派对" to 0xFFFF2D92, "失眠" to 0xFF3A3A5E, "旅行" to 0xFF32ADE6, "工作" to 0xFFA2845E
+                    )
+                    Column(
+                        Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)
+                    ) {
+                        for (r in 0..1) {
+                            Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+                                for (c in 0 until 8) {
+                                    val idx = r * 8 + c
+                                    val (label, col) = moods[idx]
+                                    Box(
+                                        Modifier.width(92.dp).height(56.dp)
+                                            .clip(RoundedCornerShape(18.dp))
+                                            .background(Color(col))
+                                            .homePress { onAction("mood", idx.toString()) },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        androidx.compose.material3.Text(
+                                            label, color = Color.White, fontSize = 17.sp,
+                                            fontWeight = FontWeight(600)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(28.dp))
                 }
             }
         }
