@@ -1164,10 +1164,10 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     )
                     val rots = listOf(-2f, 1f, 0f, -1f, 2f, -3f, 1f)
                     val pos = listOf(
-                        4 to 2, 104 to 0, 186 to 6, 292 to 2,
-                        10 to 58, 112 to 52, 204 to 62, 288 to 54,
-                        6 to 118, 100 to 126, 192 to 116, 286 to 124,
-                        52 to 88, 152 to 92, 244 to 86, 54 to 152
+                        4 to 2, 108 to 0, 188 to 6, 296 to 2,
+                        6 to 68, 122 to 62, 208 to 72, 282 to 64,
+                        104 to 132, 4 to 124, 196 to 122, 284 to 130,
+                        58 to 96, 158 to 100, 248 to 94, 56 to 38
                     )
                     var tick by androidx.compose.runtime.remember {
                         androidx.compose.runtime.mutableStateOf(0f)
@@ -1180,7 +1180,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         }
                     }
                     androidx.compose.foundation.layout.BoxWithConstraints(
-                        Modifier.fillMaxWidth().height(210.dp)
+                        Modifier.fillMaxWidth().height(190.dp)
                     ) {
                         val w = maxWidth.value
                         moods.forEachIndexed { idx, (label, col) ->
