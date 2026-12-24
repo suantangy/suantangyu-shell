@@ -382,7 +382,7 @@ fun NativeRadioRoot() {
             item {
             // 搜索框
             Box(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp)
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp)
                     .clip(RoundedCornerShape(12.dp)).background(pal.fill)
                     .padding(horizontal = 14.dp, vertical = 11.dp)
             ) {
@@ -407,7 +407,7 @@ fun NativeRadioRoot() {
             Spacer(Modifier.height(12.dp))
             // 分类
             Row(
-                Modifier.padding(horizontal = 20.dp)
+                Modifier.padding(horizontal = 16.dp)
                     .horizontalScroll(rememberScrollState())
             ) {
                 for (c in listOf("全部", "最近", "收藏", "热门", "综合", "新闻", "财经", "生活", "交通", "综艺", "音乐", "故事", "民族")) {
@@ -461,7 +461,7 @@ fun NativeRadioRoot() {
                                     .put("name", s.name)
                             )
                         Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 20.dp)
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp)
                                 .clip(RoundedCornerShape(14.dp)).background(pal.card)
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },

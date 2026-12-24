@@ -2160,7 +2160,7 @@ fun NativeCreateRoot() {
                 state = listState,
                 modifier = Modifier.weight(1f),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                    start = 20.dp, end = 20.dp, top = 0.dp, bottom = 150.dp
+                    start = 16.dp, end = 16.dp, top = 0.dp, bottom = 150.dp
                 )
             ) {
             item {

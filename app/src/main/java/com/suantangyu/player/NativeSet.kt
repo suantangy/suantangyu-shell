@@ -933,7 +933,7 @@ fun NativeSetRoot(onAction: (String, String, String) -> Unit) {
                         state = listState,
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(
-                            start = 20.dp, end = 20.dp,
+                            start = 16.dp, end = 16.dp,
                             top = 0.dp, bottom = bottomInset
                         )
                     ) {
