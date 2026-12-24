@@ -1164,10 +1164,10 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     )
                     val rots = listOf(-2f, 1f, 0f, -1f, 2f, -3f, 1f)
                     val pos = listOf(
-                        0.04f to 12, 0.30f to 6, 0.50f to 16, 0.72f to 8,
-                        0.08f to 68, 0.34f to 62, 0.58f to 72, 0.76f to 64,
-                        0.04f to 124, 0.28f to 132, 0.52f to 122, 0.74f to 130,
-                        0.42f to 98, 0.16f to 98, 0.66f to 100, 0.86f to 96
+                        12 to 12, 108 to 6, 188 to 16, 282 to 8,
+                        24 to 68, 122 to 62, 208 to 72, 286 to 64,
+                        12 to 124, 104 to 132, 196 to 122, 280 to 130,
+                        58 to 96, 158 to 100, 248 to 94, 300 to 100
                     )
                     var tick by androidx.compose.runtime.remember {
                         androidx.compose.runtime.mutableStateOf(0f)
@@ -1191,7 +1191,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             Box(
                                 Modifier
                                     .offset(
-                                        x = (pos[idx].first * w + dx).dp,
+                                        x = (pos[idx].first * w / 379f + dx).dp,
                                         y = (pos[idx].second + dy).dp
                                     )
                                     .width(sh.first.dp).height(sh.second.dp)
