@@ -1157,65 +1157,59 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         "孤独" to 0xFF8E8E93, "热血" to 0xFFFF453A, "清晨" to 0xFFFFD60A, "雨天" to 0xFF5AC8FA,
                         "派对" to 0xFFFF2D92, "失眠" to 0xFF3A3A5E, "旅行" to 0xFF32ADE6, "工作" to 0xFFA2845E
                     )
-                    Column(
-                        Modifier.fullBleed(),
-                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)
+                    val shapes = listOf(
+                        Triple(86, 44, 16), Triple(64, 36, 999), Triple(76, 52, 20),
+                        Triple(68, 40, 12), Triple(92, 42, 999), Triple(72, 50, 16),
+                        Triple(80, 38, 12)
+                    )
+                    val rots = listOf(-2f, 1f, 0f, -1f, 2f, -3f, 1f)
+                    val pos = listOf(
+                        0.04f to 12, 0.30f to 6, 0.50f to 16, 0.72f to 8,
+                        0.08f to 68, 0.34f to 62, 0.58f to 72, 0.76f to 64,
+                        0.04f to 124, 0.28f to 132, 0.52f to 122, 0.74f to 130,
+                        0.42f to 98, 0.16f to 98, 0.66f to 100, 0.86f to 96
+                    )
+                    var tick by androidx.compose.runtime.remember {
+                        androidx.compose.runtime.mutableStateOf(0f)
+                    }
+                    LaunchedEffect(Unit) {
+                        val t0 = System.currentTimeMillis()
+                        while (true) {
+                            kotlinx.coroutines.delay(50)
+                            tick = (System.currentTimeMillis() - t0) / 1000f
+                        }
+                    }
+                    androidx.compose.foundation.layout.BoxWithConstraints(
+                        Modifier.fillMaxWidth().height(190.dp)
                     ) {
-                        for (r in 0..1) {
-                            val rowState = androidx.compose.foundation.rememberScrollState()
-                            LaunchedEffect(r) {
-                                if (r == 1) rowState.scrollTo(rowState.maxValue)
-                                while (true) {
-                                    kotlinx.coroutines.delay(16)
-                                    if (rowState.isScrollInProgress) continue
-                                    val half = rowState.maxValue / 2
-                                    if (half <= 0) continue
-                                    if (r == 0) {
-                                        var v = rowState.value + 1
-                                        if (v >= half) v -= half
-                                        rowState.scrollTo(v)
-                                    } else {
-                                        var v = rowState.value - 1
-                                        if (v <= half) v += half
-                                        rowState.scrollTo(v)
-                                    }
-                                }
-                            }
-                            Row(
-                                Modifier.horizontalScroll(rowState),
-                                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)
-                            ) {
-                                for (rep in 0..1) for (c in 0 until 8) {
-                                    val idx = r * 8 + c
-                                    val (label, col) = moods[idx]
-                                    val base = Color(col)
-                                    val shapes = listOf(
-                                        Triple(104, 58, 20), Triple(84, 52, 999),
-                                        Triple(96, 64, 24), Triple(88, 54, 16),
-                                        Triple(110, 56, 999), Triple(92, 62, 20),
-                                        Triple(98, 52, 16), Triple(92, 60, 999)
+                        val w = maxWidth.value
+                        moods.forEachIndexed { idx, (label, col) ->
+                            val base = Color(col)
+                            val sh = shapes[idx % 7]
+                            val dx = kotlin.math.sin(tick * (0.7f + idx % 5 * 0.23f) + idx * 1.7f) * 8f
+                            val dy = kotlin.math.cos(tick * (0.9f + idx % 4 * 0.31f) + idx * 2.3f) * 6f
+                            Box(
+                                Modifier
+                                    .offset(
+                                        x = (pos[idx].first * w + dx).dp,
+                                        y = (pos[idx].second + dy).dp
                                     )
-                                    val rots = listOf(-1.5f, 1f, 0f, -1f, 1.5f, -2f, 1f, -1f)
-                                    val sh = shapes[(idx + r * 3) % 8]
-                                    Box(
-                                        Modifier.width(sh.first.dp).height(sh.second.dp)
-                                            .offset(y = ((idx % 3) - 1).times(3).dp)
-                                            .graphicsLayer { rotationZ = rots[(idx + r * 3) % 8] }
-                                            .clip(RoundedCornerShape(sh.third.dp))
-                                            .background(
-                                                androidx.compose.ui.graphics.Brush.horizontalGradient(
-                                                    listOf(base, base.copy(alpha = 0.65f))
-                                                )
-                                            )
-                                            .homePress { onAction("mood", idx.toString()) },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        androidx.compose.material3.Text(
-                                            label, color = Color.White, fontSize = 17.sp,
-                                            fontWeight = FontWeight(600)
+                                    .width(sh.first.dp).height(sh.second.dp)
+                                    .graphicsLayer { rotationZ = rots[idx % 7] }
+                                    .clip(RoundedCornerShape(sh.third.dp))
+                                    .background(
+                                        androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                            listOf(base, base.copy(alpha = 0.65f))
                                         )
-                                    }
-                                }
+                                    )
+                                    .homePress { onAction("mood", idx.toString()) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                androidx.compose.material3.Text(
+                                    label, color = Color.White,
+                                    fontSize = if (sh.second < 40) 13.sp else 15.sp,
+                                    fontWeight = FontWeight(600)
+                                )
                             }
                         }
                     }
