@@ -988,7 +988,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                 .padding(vertical = 16.dp)
                         )
                     } else {
-                        Box(Modifier.padding(horizontal = 2.dp)) {
+                        Box {
                             Grid3(st.ranks.size) { i ->
                                 val c = st.ranks[i]
                                 Column(
