@@ -599,7 +599,8 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     if (st.duoAi.show) cards.add(Triple(st.duoAi, "智能推荐", 2))
                     Row(
                         Modifier.fillMaxWidth(),
-                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement
+                            .spacedBy(if (cards.size >= 3) 14.dp else 18.dp)
                     ) {
                         cards.forEach { (duo, kicker, ai) ->
                             DuoCard(
@@ -877,7 +878,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     } else if (st.nsCards.isNotEmpty()) {
                         Row(
                             Modifier.fillMaxWidth(),
-                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(20.dp)
                         ) {
                             var base = 0
                             st.nsCards.forEach { rows ->
@@ -989,7 +990,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         )
                     } else {
                         Box {
-                            Grid3(st.ranks.size) { i ->
+                            Grid3(st.ranks.size, 16.dp) { i ->
                                 val c = st.ranks[i]
                                 Column(
                                     Modifier.homePress {
@@ -1215,13 +1216,13 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
 }
 
 @Composable
-private fun Grid3(count: Int, cell: @Composable (Int) -> Unit) {
+private fun Grid3(count: Int, spacing: androidx.compose.ui.unit.Dp = 14.dp, cell: @Composable (Int) -> Unit) {
     Column {
         var i = 0
         while (i < count) {
             Row(
                 Modifier.fillMaxWidth(),
-                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(spacing)
             ) {
                 for (k in 0 until 3) {
                     Box(Modifier.weight(1f)) {
