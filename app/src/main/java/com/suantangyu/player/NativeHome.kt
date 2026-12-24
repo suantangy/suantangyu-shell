@@ -1164,10 +1164,10 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     )
                     val rots = listOf(-2f, 1f, 0f, -1f, 2f, -3f, 1f)
                     val pos = listOf(
-                        12 to 12, 108 to 6, 188 to 16, 282 to 8,
-                        24 to 68, 122 to 62, 208 to 72, 286 to 64,
-                        12 to 124, 104 to 132, 196 to 122, 280 to 130,
-                        58 to 96, 158 to 100, 248 to 94, 300 to 100
+                        4 to 12, 108 to 6, 188 to 16, 296 to 8,
+                        6 to 68, 122 to 62, 208 to 72, 290 to 64,
+                        4 to 124, 104 to 132, 196 to 122, 292 to 130,
+                        58 to 96, 158 to 100, 248 to 94, 306 to 100
                     )
                     var tick by androidx.compose.runtime.remember {
                         androidx.compose.runtime.mutableStateOf(0f)
