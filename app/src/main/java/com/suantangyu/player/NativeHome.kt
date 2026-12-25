@@ -1302,7 +1302,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             val start = kotlin.math.floor(startF).toInt()
                             val shift = (startF - start) * 11f
                             Box(Modifier.width(66.dp).clip(androidx.compose.ui.graphics.RectangleShape)) {
-                            Row(Modifier.offset(x = (-shift).dp)) {
+                            Row(Modifier.offset(x = (-shift).dp), verticalAlignment = Alignment.CenterVertically) {
                             for (i in start until minOf(total, start + win + 1)) {
                                 val d = kotlin.math.abs(i - pos)
                                 val sz = (7f - minOf(d, 3f) * 1.2f).dp
