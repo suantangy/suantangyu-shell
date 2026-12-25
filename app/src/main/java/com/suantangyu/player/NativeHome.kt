@@ -1300,12 +1300,14 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             val cur = pagerState.settledPage
-                            for (i in st.aiRec.indices) {
+                            val total = st.aiRec.size
+                            val win = minOf(6, total)
+                            val start = (cur - 3).coerceIn(0, maxOf(0, total - win))
+                            for (i in start until start + win) {
                                 val d = kotlin.math.abs(i - cur)
-                                if (d > 3) continue
-                                val sz = when (d) { 0 -> 7.dp; 1 -> 5.dp; 2 -> 4.dp; else -> 3.dp }
+                                val sz = when (d) { 0 -> 7.dp; 1 -> 5.5.dp; 2 -> 4.5.dp; else -> 3.5.dp }
                                 Box(
-                                    Modifier.padding(end = 4.dp).size(sz)
+                                    Modifier.padding(end = 5.dp).size(sz)
                                         .clip(CircleShape)
                                         .background(if (d == 0) Color.White else Color.White.copy(alpha = 0.45f))
                                 )
