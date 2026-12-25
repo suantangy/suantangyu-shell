@@ -1150,7 +1150,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     Spacer(Modifier.height(28.dp))
                 }
                 item(key = "hotPlHead") {
-                    SecHead("热门歌单", null, pal) {}
+                    SecHead("热门歌单", "换一批", pal) { onAction("chRefresh", "") }
                 }
                 item(key = "hotPlGrid") {
                     Grid3(minOf(9, st.playlists.size)) { i ->
