@@ -1304,7 +1304,8 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             val settled = pagerState.settledPage
                             if (settled > winStart + 3) { winStart = settled - 3; winStartState.value = winStart }
                             if (settled < winStart + 2) { winStart = maxOf(0, settled - 2); winStartState.value = winStart }
-                            val startF = (winStart + pagerState.currentPageOffsetFraction).coerceIn(0f, maxOf(0, total - win).toFloat())
+                            val startAnim = androidx.compose.animation.core.animateFloatAsState(winStart.toFloat(), androidx.compose.animation.core.tween(150), label = "dotStart")
+                            val startF = startAnim.value.coerceIn(0f, maxOf(0, total - win).toFloat())
                             val start = kotlin.math.floor(startF).toInt()
                             val shift = (startF - start) * 11f
                             Box(Modifier.width(66.dp).clip(androidx.compose.ui.graphics.RectangleShape)) {
