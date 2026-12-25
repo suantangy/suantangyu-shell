@@ -695,15 +695,20 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                 )
                             ),
                         )
-                        Box(
-                            Modifier.alpha(if (st.plRefresh) 0.55f else 1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null
-                                ) { onAction("chRefresh", "") }
-                                .padding(4.dp)
-                        ) { RefreshIcon() }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.Text(
+                                "换一批", color = NativeDockStore.accent, fontSize = 17.sp, letterSpacing = (-0.17).sp,
+                                fontWeight = FontWeight(600),
+                                modifier = Modifier
+                                    .alpha(if (st.plRefresh) 0.55f else 1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) { onAction("chRefresh", "") }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
                     }
                 }
                 item(key = "chGrid") {
@@ -1290,18 +1295,22 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                 .padding(start = 32.dp, bottom = 14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            val cur = pagerState.settledPage
+                            val pos = pagerState.currentPage + pagerState.currentPageOffsetFraction
                             val total = st.aiRec.size
                             val win = minOf(6, total)
-                            val start = (cur - 3).coerceIn(0, maxOf(0, total - win))
-                            for (i in start until start + win) {
-                                val d = kotlin.math.abs(i - cur)
-                                val sz = when (d) { 0 -> 7.dp; 1 -> 5.5.dp; 2 -> 4.5.dp; else -> 3.5.dp }
+                            val startF = (pos - 3f).coerceIn(0f, maxOf(0, total - win).toFloat())
+                            val start = kotlin.math.floor(startF).toInt()
+                            val shift = (startF - start) * 11f
+                            Row(Modifier.offset(x = (-shift).dp)) {
+                            for (i in start until minOf(total, start + win + 1)) {
+                                val d = kotlin.math.abs(i - pos)
+                                val sz = (7f - minOf(d, 3f) * 1.2f).dp
                                 Box(
                                     Modifier.padding(end = 5.dp).size(sz)
                                         .clip(CircleShape)
-                                        .background(if (d == 0) Color.White else Color.White.copy(alpha = 0.45f))
+                                        .background(Color.White.copy(alpha = if (d < 0.5f) 1f else 0.45f))
                                 )
+                            }
                             }
                         }
                         }
@@ -1467,38 +1476,19 @@ private fun SecHead(
             ),
         )
         if (linkText != null && onLink != null) {
-            Box(
-                Modifier.clip(RoundedCornerShape(8.dp))
+            androidx.compose.material3.Text(
+                linkText, color = NativeDockStore.accent, fontSize = 17.sp, letterSpacing = (-0.17).sp,
+                fontWeight = FontWeight(600),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = onLink
                     )
-                    .padding(4.dp)
-            ) { RefreshIcon() }
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            )
         }
-    }
-}
-
-@Composable
-private fun RefreshIcon(modifier: Modifier = Modifier) {
-    Canvas(modifier.size(22.dp)) {
-        val c = NativeDockStore.accent
-        val sw = size.minDimension * 0.11f
-        drawArc(
-            color = c, startAngle = -60f, sweepAngle = 300f, useCenter = false,
-            topLeft = androidx.compose.ui.geometry.Offset(sw, sw),
-            size = androidx.compose.ui.geometry.Size(size.width - sw * 2, size.height - sw * 2),
-            style = androidx.compose.ui.graphics.drawscope.Stroke(sw, cap = androidx.compose.ui.graphics.StrokeCap.Round)
-        )
-        val tip = androidx.compose.ui.geometry.Offset(size.width * 0.82f, size.height * 0.18f)
-        val path = androidx.compose.ui.graphics.Path().apply {
-            moveTo(tip.x, tip.y - size.height * 0.16f)
-            lineTo(tip.x + size.width * 0.14f, tip.y + size.height * 0.10f)
-            lineTo(tip.x - size.width * 0.16f, tip.y + size.height * 0.08f)
-            close()
-        }
-        drawPath(path, c)
     }
 }
 
