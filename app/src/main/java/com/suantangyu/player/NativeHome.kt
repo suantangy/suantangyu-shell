@@ -1208,7 +1208,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             items(st.singers.size) { i ->
                                 val c = st.singers[i]
                                 Column(
-                                    Modifier.width(76.dp).homePress { onAction("singer", i.toString()) },
+                                    Modifier.width(62.dp).homePress { onAction("singer", i.toString()) },
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     HomeCover(
@@ -1246,7 +1246,8 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         androidx.compose.foundation.pager.HorizontalPager(
                             state = pagerState,
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp),
-                            pageSpacing = 14.dp
+                            pageSpacing = 14.dp,
+                            flingBehavior = androidx.compose.foundation.pager.PagerDefaults.flingBehavior(state = pagerState, snapAnimationSpec = androidx.compose.animation.core.tween(300))
                         ) { page ->
                             val c = st.aiRec[page]
                             Box(
@@ -1301,7 +1302,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             val startF = (pos - 3f).coerceIn(0f, maxOf(0, total - win).toFloat())
                             val start = kotlin.math.floor(startF).toInt()
                             val shift = (startF - start) * 11f
-                            Box(Modifier.width(76.dp).clip(androidx.compose.ui.graphics.RectangleShape)) {
+                            Box(Modifier.width(62.dp).clip(androidx.compose.ui.graphics.RectangleShape)) {
                             Row(Modifier.offset(x = (-shift).dp), verticalAlignment = Alignment.CenterVertically) {
                             for (i in start until minOf(total, start + win + 1)) {
                                 val d = kotlin.math.abs(i - pos)
