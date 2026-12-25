@@ -1208,7 +1208,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             items(st.singers.size) { i ->
                                 val c = st.singers[i]
                                 Column(
-                                    Modifier.width(62.dp).homePress { onAction("singer", i.toString()) },
+                                    Modifier.width(66.dp).homePress { onAction("singer", i.toString()) },
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     HomeCover(
@@ -1308,16 +1308,18 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             val startF = startAnim.value.coerceIn(0f, maxOf(0, total - win).toFloat())
                             val start = kotlin.math.floor(startF).toInt()
                             val shift = (startF - start) * 11f
-                            Box(Modifier.width(62.dp).clip(androidx.compose.ui.graphics.RectangleShape)) {
+                            Box(Modifier.width(66.dp).clip(androidx.compose.ui.graphics.RectangleShape)) {
                             Row(Modifier.offset(x = (-shift).dp), verticalAlignment = Alignment.CenterVertically) {
                             for (i in start until minOf(total, start + win + 1)) {
                                 val d = kotlin.math.abs(i - pos)
                                 val sz = (7f - minOf(d, 3f) * 1.2f).dp
-                                Box(
-                                    Modifier.padding(end = 5.dp).size(sz)
-                                        .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = if (d < 0.5f) 1f else 0.45f))
-                                )
+                                Box(Modifier.size(11.dp), contentAlignment = Alignment.Center) {
+                                    Box(
+                                        Modifier.size(sz)
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = if (d < 0.5f) 1f else 0.45f))
+                                    )
+                                }
                             }
                             }
                         }
