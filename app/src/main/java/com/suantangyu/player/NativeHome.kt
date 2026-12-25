@@ -1238,14 +1238,12 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     item(key = "aiRecCard") {
                         val pagerState = androidx.compose.foundation.pager
                             .rememberPagerState(pageCount = { st.aiRec.size })
-                        androidx.compose.runtime.LaunchedEffect(pagerState) {
-                            while (true) {
-                                kotlinx.coroutines.delay(4500)
-                                if (st.aiRec.size > 1) {
-                                    pagerState.animateScrollToPage(
-                                        (pagerState.currentPage + 1) % st.aiRec.size
-                                    )
-                                }
+                        androidx.compose.runtime.LaunchedEffect(pagerState.settledPage) {
+                            kotlinx.coroutines.delay(4500)
+                            if (st.aiRec.size > 1) {
+                                val nxt = pagerState.currentPage + 1
+                                if (nxt >= st.aiRec.size) pagerState.scrollToPage(0)
+                                else pagerState.animateScrollToPage(nxt)
                             }
                         }
                         Box(Modifier.fullBleed()) {
