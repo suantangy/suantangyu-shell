@@ -1270,7 +1270,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                     )
                                 )
                                 Column(
-                                    Modifier.align(Alignment.BottomStart).padding(16.dp)
+                                    Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 16.dp, bottom = 34.dp)
                                 ) {
                                     androidx.compose.material3.Text(
                                         c.name, color = Color.White, fontSize = 20.sp,
@@ -1283,26 +1283,38 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                            }
-                        }
-                        Row(
-                            Modifier.fillMaxWidth().padding(top = 10.dp),
-                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val cur = pagerState.currentPage
-                            for (i in st.aiRec.indices) {
-                                val d = kotlin.math.abs(i - cur)
-                                if (d > 3) continue
-                                val sz = when (d) { 0 -> 7.dp; 1 -> 5.dp; 2 -> 4.dp; else -> 3.dp }
-                                Box(
-                                    Modifier.padding(horizontal = 2.dp).size(sz)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (d == 0) NativeDockStore.accent
-                                            else pal.label3.copy(alpha = 0.45f)
+                                Row(
+                                    Modifier.align(Alignment.BottomStart)
+                                        .padding(start = 16.dp, bottom = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    val cur = pagerState.currentPage
+                                    for (i in st.aiRec.indices) {
+                                        val d = kotlin.math.abs(i - cur)
+                                        if (d > 3) continue
+                                        val sz = when (d) { 0 -> 7.dp; 1 -> 5.dp; 2 -> 4.dp; else -> 3.dp }
+                                        Box(
+                                            Modifier.padding(end = 4.dp).size(sz)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (d == 0) Color.White
+                                                    else Color.White.copy(alpha = 0.45f)
+                                                )
                                         )
-                                )
+                                    }
+                                }
+                                Box(
+                                    Modifier.align(Alignment.BottomEnd)
+                                        .padding(end = 12.dp, bottom = 12.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(Color.White.copy(alpha = 0.92f))
+                                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                                ) {
+                                    androidx.compose.material3.Text(
+                                        "智能推荐", color = Color(0xFF333333),
+                                        fontSize = 12.sp, fontWeight = FontWeight(600)
+                                    )
+                                }
                             }
                         }
                         Spacer(Modifier.height(28.dp))
