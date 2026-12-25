@@ -1312,7 +1312,8 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             Row(Modifier.offset(x = (-shift).dp), verticalAlignment = Alignment.CenterVertically) {
                             for (i in maxOf(0, start - 1) until minOf(total, start + win + 1)) {
                                 val d = kotlin.math.abs(i - pos)
-                                val sz = (7f - minOf(d, 3f) * 1.2f).dp
+                                val slot = i - startF
+                                val sz = (7f - kotlin.math.abs(slot - 2.5f) * 1.44f).dp
                                 Box(Modifier.size(11.dp), contentAlignment = Alignment.Center) {
                                     Box(
                                         Modifier.size(sz)
