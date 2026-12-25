@@ -1304,16 +1304,16 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             val settled = pagerState.currentPage
                             if (settled > winStart + 3) { winStart = settled - 3; winStartState.value = winStart }
                             if (settled < winStart + 2) { winStart = maxOf(0, settled - 2); winStartState.value = winStart }
-                            val startAnim = androidx.compose.animation.core.animateFloatAsState(winStart.toFloat(), androidx.compose.animation.core.tween(300), label = "dotStart")
+                            val startAnim = androidx.compose.animation.core.animateFloatAsState(winStart.toFloat(), androidx.compose.animation.core.tween(0), label = "dotStart")
                             val startF = startAnim.value.coerceIn(0f, maxOf(0, total - win).toFloat())
                             val start = kotlin.math.floor(startF).toInt()
-                            val shift = (startF - start) * 11f + if (start > 0) 11f else 0f
+                            val shift = (startF - start) * 11f
                             Box(Modifier.width(66.dp).clip(androidx.compose.ui.graphics.RectangleShape)) {
                             Row(Modifier.offset(x = (-shift).dp), verticalAlignment = Alignment.CenterVertically) {
-                            for (i in maxOf(0, start - 1) until minOf(total, start + win + 1)) {
+                            for (i in start until minOf(total, start + win)) {
                                 val d = kotlin.math.abs(i - pos)
                                 val slot = i - startF
-                                val sz = (7f - kotlin.math.abs(slot - 2.5f) * 1.44f).dp
+                                val sz = maxOf(3.4f, 7f - kotlin.math.abs(slot - 2.5f) * 1.44f).dp
                                 Box(Modifier.size(11.dp), contentAlignment = Alignment.Center) {
                                     Box(
                                         Modifier.size(sz)
