@@ -609,7 +609,6 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     val cards = mutableListOf<Triple<HomeDuo, String, Int>>()
                     cards.add(Triple(st.duoGuess, "猜你喜欢", 0))
                     cards.add(Triple(st.duoRadar, "听歌雷达", 1))
-                    if (st.duoAi.show) cards.add(Triple(st.duoAi, "智能推荐", 2))
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = androidx.compose.foundation.layout.Arrangement
