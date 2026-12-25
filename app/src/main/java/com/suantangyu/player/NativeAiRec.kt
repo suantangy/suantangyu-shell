@@ -444,13 +444,28 @@ private fun pickPrompt(sub: List<Cand>, n: Int): String {
 val lt = sub.mapIndexed { i, s ->
 (i + 1).toString() + ".《" + s.name + "》- " + s.artist.ifEmpty { "未知"}
 }.joinToString("\n")
-return "以下是今天各音乐平台热歌榜、网络热歌榜真实上榜的歌曲清单（共" + sub.size + "首），每行一首：\n" + lt +
+val taste = StringBuilder()
+try {
+for (key in listOf("aq_fav", "aq_recent")) {
+val raw = NativeStorage.get(key) ?: continue
+val arr = JSONArray(raw)
+var c = 0
+for (i in 0 until arr.length()) {
+if (c >= 15) break
+val o = arr.optJSONObject(i) ?: continue
+val nm = o.optString("name", ""); if (nm.isEmpty()) continue
+taste.append("《").append(nm).append("》- ").append(o.optString("artist", "").ifEmpty { o.optString("singer", "") }).append("\n"); c++
+}
+}
+} catch (_: Exception) { }
+val tastePart = if (taste.isNotEmpty()) "用户喜欢和最近听的歌（按这个口味挑）：\n" + taste.toString() + "\n" else ""
+return tastePart + "以下是今天各音乐平台热歌榜、网络热歌榜真实上榜的歌曲清单（共" + sub.size + "首），每行一首：\n" + lt +
 "\n\n请严格从上面清单中挑选" + n + "首你最推荐的热门歌曲，按推荐度从高到低排序。" +
 "只返回JSON数组，不要返回其他任何内容，绝不编造清单之外的歌曲。格式：[{\"name\":\"歌名\",\"artist\":\"歌手\"},...]"
 }
 
 private fun genRun(plat: String, onHead: ((List<JSONObject>, List<JSONObject>) -> Unit)?): List<JSONObject> {
-val target = 40
+val target = 20
 var pool: List<JSONObject> = try {
 fetchAiHotPool()
 } catch (_: Exception) {
@@ -530,8 +545,8 @@ list.add(c.song)
 }
 
 val half = (cands.size + 1) / 2
-val f1 = NativeAi.io.submit(Callable { aiPick(cands.subList(0, half), 20)})
-val f2 = NativeAi.io.submit(Callable { aiPick(cands.subList(half, cands.size), 20)})
+val f1 = NativeAi.io.submit(Callable { aiPick(cands.subList(0, half), 10)})
+val f2 = NativeAi.io.submit(Callable { aiPick(cands.subList(half, cands.size), 10)})
 var headPicks: List<JSONObject> = try {
 f1.get(200, java.util.concurrent.TimeUnit.SECONDS)
 } catch (_: Exception) {
@@ -553,7 +568,7 @@ if (aiErr.isNotEmpty()) "AI调用失败: " + aiErr.take(80) else "AI请求失败
 }
 val used = HashSet<String>()
 var prov = ArrayList(mapPicks(headPicks, used))
-fillFromCands(prov, used, 20)
+fillFromCands(prov, used, 10)
 prov = ArrayList(applyFreshTop5(prov, cands, prevSongs))
 used.clear()
 for (s in prov) used.add(freshKey(s))

@@ -131,6 +131,7 @@ object NativeHomeStore {
     var hot by mutableStateOf<List<HomeHot>>(emptyList())
     var aiMusic by mutableStateOf<List<HomeNsRow>>(emptyList())
     var singers by mutableStateOf<List<HomeCard>>(emptyList())
+    var aiRec by mutableStateOf<List<HomeCard>>(emptyList())
     var hotRefresh by mutableStateOf(false)
     var rankMsg by mutableStateOf("")
     // 3.90.0：热门歌单网格的空态文案（网页 #homePlGrid .empty，如
@@ -360,6 +361,11 @@ object NativeHomeStore {
             singers = List(sgArr?.length() ?: 0) { i ->
                 val c = sgArr!!.optJSONObject(i) ?: JSONObject()
                 HomeCard(c.optString("cover"), c.optString("name"), "")
+            }
+            val arArr = o.optJSONArray("aiRec")
+            aiRec = List(arArr?.length() ?: 0) { i ->
+                val c = arArr!!.optJSONObject(i) ?: JSONObject()
+                HomeCard(c.optString("cover"), c.optString("name"), c.optString("sub"))
             }
             rankMsg = o.optString("rankMsg", "")
             val rkArr = o.optJSONArray("ranks")
@@ -1219,6 +1225,62 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                     androidx.compose.material3.Text(
                                         c.name, color = pal.label, fontSize = 13.sp,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(28.dp))
+                    }
+                }
+                if (st.aiRec.isNotEmpty()) {
+                    item(key = "aiRecHead") {
+                        SecHead("智能推荐", null, pal) {}
+                    }
+                    item(key = "aiRecCard") {
+                        val pagerState = androidx.compose.foundation.pager
+                            .rememberPagerState(pageCount = { st.aiRec.size })
+                        androidx.compose.runtime.LaunchedEffect(pagerState) {
+                            while (true) {
+                                kotlinx.coroutines.delay(4500)
+                                if (st.aiRec.size > 1) {
+                                    pagerState.animateScrollToPage(
+                                        (pagerState.currentPage + 1) % st.aiRec.size
+                                    )
+                                }
+                            }
+                        }
+                        androidx.compose.foundation.pager.HorizontalPager(
+                            state = pagerState,
+                            modifier = Modifier.fullBleed(),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp),
+                            pageSpacing = 14.dp
+                        ) { page ->
+                            val c = st.aiRec[page]
+                            Box(
+                                Modifier.fillMaxWidth().height(190.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .homePress { onAction("aiRec", page.toString()) }
+                            ) {
+                                HomeCover(c.cover, Modifier.fillMaxSize(), 18.dp, pal.surface2)
+                                Box(
+                                    Modifier.fillMaxSize().background(
+                                        Brush.verticalGradient(
+                                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))
+                                        )
+                                    )
+                                )
+                                Column(
+                                    Modifier.align(Alignment.BottomStart).padding(16.dp)
+                                ) {
+                                    androidx.compose.material3.Text(
+                                        c.name, color = Color.White, fontSize = 20.sp,
+                                        fontWeight = FontWeight.Bold, maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    androidx.compose.material3.Text(
+                                        c.sub, color = Color.White.copy(alpha = 0.85f),
+                                        fontSize = 14.sp, maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }

@@ -359,6 +359,15 @@ object NativeHomeEngine {
         val singers = JSONArray()
         for (sg in singerList) singers.put(JSONObject().put("name", sg.optString("name")).put("cover", sg.optString("cover")))
         o.put("singers", singers)
+        val aiRec = JSONArray()
+        for (sg in aiList) {
+            val ro = JSONObject()
+            ro.put("cover", AqData.songCoverHi(sg).ifEmpty { AqData.songCover(sg) })
+            ro.put("name", sg.optString("name", ""))
+            ro.put("sub", sg.optString("artist", "").ifEmpty { sg.optString("singer", "") })
+            aiRec.put(ro)
+        }
+        o.put("aiRec", aiRec)
         o.put("hotRefresh", hotSongs.size > 8)
         o.put("rankMsg", rankMsg)
         val ranks = JSONArray()
@@ -960,6 +969,7 @@ object NativeHomeEngine {
                     NativeDetailEngine.openChannel(JSONObject().put("name", label).put("kw", kw))
                 }
             }
+            "aiRec" -> aiList.getOrNull(idx)?.let { playQueue(aiList, it) }
             "singer" -> singerList.getOrNull(idx)?.let { sg ->
                 val nm = sg.optString("name")
                 NativeDetailEngine.openChannel(JSONObject().put("name", nm).put("kw", nm))
