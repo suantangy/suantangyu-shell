@@ -1288,7 +1288,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                         .padding(start = 16.dp, bottom = 14.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    val cur = pagerState.currentPage
+                                    val cur = pagerState.settledPage
                                     for (i in st.aiRec.indices) {
                                         val d = kotlin.math.abs(i - cur)
                                         if (d > 3) continue
