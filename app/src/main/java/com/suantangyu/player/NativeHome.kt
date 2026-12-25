@@ -130,6 +130,7 @@ object NativeHomeStore {
     var nsCards by mutableStateOf<List<List<HomeNsRow>>>(emptyList())
     var hot by mutableStateOf<List<HomeHot>>(emptyList())
     var aiMusic by mutableStateOf<List<HomeNsRow>>(emptyList())
+    var singers by mutableStateOf<List<HomeCard>>(emptyList())
     var hotRefresh by mutableStateOf(false)
     var rankMsg by mutableStateOf("")
     // 3.90.0：热门歌单网格的空态文案（网页 #homePlGrid .empty，如
@@ -354,6 +355,11 @@ object NativeHomeStore {
             aiMusic = List(aiArr?.length() ?: 0) { i ->
                 val c = aiArr!!.optJSONObject(i) ?: JSONObject()
                 HomeNsRow(c.optString("cover"), c.optString("name"), c.optString("sub"), c.optBoolean("fav"), c.optString("src"), c.optString("srcPlat"))
+            }
+            val sgArr = o.optJSONArray("singers")
+            singers = List(sgArr?.length() ?: 0) { i ->
+                val c = sgArr!!.optJSONObject(i) ?: JSONObject()
+                HomeCard(c.optString("cover"), c.optString("name"), "")
             }
             rankMsg = o.optString("rankMsg", "")
             val rkArr = o.optJSONArray("ranks")
@@ -1187,6 +1193,38 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         }
                     }
                     Spacer(Modifier.height(28.dp))
+                }
+                if (st.singers.isNotEmpty()) {
+                    item(key = "singerHead") {
+                        SecHead("热门歌手", null, pal) {}
+                    }
+                    item(key = "singerRow") {
+                        androidx.compose.foundation.lazy.LazyRow(
+                            Modifier.fullBleed(),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp),
+                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)
+                        ) {
+                            items(st.singers.size) { i ->
+                                val c = st.singers[i]
+                                Column(
+                                    Modifier.width(76.dp).homePress { onAction("singer", i.toString()) },
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    HomeCover(
+                                        c.cover,
+                                        Modifier.size(76.dp),
+                                        38.dp, pal.surface2
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    androidx.compose.material3.Text(
+                                        c.name, color = pal.label, fontSize = 13.sp,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(28.dp))
+                    }
                 }
             }
         }

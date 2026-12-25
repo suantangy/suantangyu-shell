@@ -59,6 +59,7 @@ object NativeHomeEngine {
     @Volatile var nsMsg = "新歌首发暂不可用"
     @Volatile var hotSongs: List<JSONObject> = emptyList()
     @Volatile var aiMusicList: List<JSONObject> = emptyList()
+    @Volatile var singerList: List<JSONObject> = emptyList()
     @Volatile var hotWin: List<JSONObject> = emptyList()
     @Volatile var rankPool: List<JSONObject> = emptyList()
     @Volatile var rankShown: List<JSONObject> = emptyList()
@@ -355,6 +356,9 @@ object NativeHomeEngine {
             aiMusic.put(ro)
         }
         o.put("aiMusic", aiMusic)
+        val singers = JSONArray()
+        for (sg in singerList) singers.put(JSONObject().put("name", sg.optString("name")).put("cover", sg.optString("cover")))
+        o.put("singers", singers)
         o.put("hotRefresh", hotSongs.size > 8)
         o.put("rankMsg", rankMsg)
         val ranks = JSONArray()
@@ -773,6 +777,25 @@ object NativeHomeEngine {
             aiMusicList = pool.shuffled(java.util.Random(day)).take(24)
             push()
         }
+        // 热门歌手：QQ歌手榜（cheng 2026-12-25 定，滑动无换一批）
+        io.execute {
+            if (singerList.isEmpty()) {
+                try {
+                    val data = "{\"singerList\":{\"module\":\"Music.SingerListServer\",\"method\":\"get_singer_list\",\"param\":{\"area\":-100,\"sex\":-100,\"genre\":-100,\"index\":-100,\"sin\":0,\"cur_page\":1}}}"
+                    val url = "https://u.y.qq.com/cgi-bin/musicu.fcg?data=" + java.net.URLEncoder.encode(data, "UTF-8")
+                    val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+                    conn.setRequestProperty("User-Agent", "Mozilla/5.0"); conn.connectTimeout = 8000; conn.readTimeout = 8000
+                    val txt = conn.inputStream.bufferedReader().readText()
+                    val arr = JSONObject(txt).optJSONObject("singerList")?.optJSONObject("data")?.optJSONArray("singerlist")
+                    val list = ArrayList<JSONObject>()
+                    if (arr != null) for (i in 0 until minOf(30, arr.length())) {
+                        val c = arr.optJSONObject(i) ?: continue
+                        list.add(JSONObject().put("name", c.optString("singer_name")).put("cover", c.optString("singer_pic").replace("http://", "https://")))
+                    }
+                    if (list.isNotEmpty()) { singerList = list; push() }
+                } catch (_: Exception) { }
+            }
+        }
         // 猜你喜欢
         io.execute {
             val list = try { AqData.fetchGuessLike(40) } catch (_: Exception) { emptyList() }
@@ -936,6 +959,10 @@ object NativeHomeEngine {
                 moods.getOrNull(idx)?.let { (label, kw) ->
                     NativeDetailEngine.openChannel(JSONObject().put("name", label).put("kw", kw))
                 }
+            }
+            "singer" -> singerList.getOrNull(idx)?.let { sg ->
+                val nm = sg.optString("name")
+                NativeDetailEngine.openChannel(JSONObject().put("name", nm).put("kw", nm))
             }
             "aiMusicLike" -> aiMusicList.getOrNull(idx)?.let {
                 if (NativeFavs.owns()) NativeFavs.toggleSong(it)
