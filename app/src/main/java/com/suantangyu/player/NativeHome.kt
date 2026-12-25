@@ -673,7 +673,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
                     ) {
                         androidx.compose.material3.Text(
-                            if (st.chView == "playlist") "热门歌单" else "频道",
+                            "频道",
                             color = pal.label, fontSize = 22.sp, fontWeight = FontWeight.Bold,
                             letterSpacing = (-0.66).sp, lineHeight = 29.14.sp,
                             style = androidx.compose.ui.text.TextStyle(
@@ -701,75 +701,10 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                     ) { onAction("chRefresh", "") }
                                     .padding(horizontal = 6.dp, vertical = 2.dp)
                             )
-                            Spacer(Modifier.width(8.dp))
-                            Row(
-                                Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Color(120, 120, 128).copy(alpha = 0.12f))
-                                    .padding(2.dp)
-                            ) {
-                                ChTab("频道", st.chView == "channel", pal) {
-                                    onAction("chTab", "channel")
-                                }
-                                ChTab("歌单", st.chView == "playlist", pal) {
-                                    onAction("chTab", "playlist")
-                                }
-                            }
                         }
                     }
                 }
                 item(key = "chGrid") {
-                    if (st.chView == "playlist" && st.playlists.isEmpty() &&
-                        st.plMsg.isNotEmpty()
-                    ) {
-                        // 3.90.0：网页 #homePlGrid 的 .empty 占位（换一批…/
-                        // 加载歌单…）——此前快照不带这个状态，原生只看到
-                        // 空列表、整段塌掉（cheng 双录屏对比实锤）
-                        // 3.90.2：位置/字号向网页看齐（cheng 双图实锤）——
-                        // 这个网格的 .empty 内联只有 padding:20px，字号走
-                        // .empty 类默认 15px、text-align center；新歌/榜单
-                        // 网格的 .empty 内联带 font-size:13px，是另一套，
-                        // 3.90.0 错套了 nsMsg 的 13sp 左对齐
-                        androidx.compose.material3.Text(
-                            st.plMsg, color = pal.label3, fontSize = 15.sp, letterSpacing = (-0.15).sp,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 20.dp)
-                        )
-                    } else if (st.chView == "playlist") {
-                        Grid3(st.playlists.size) { i ->
-                            val c = st.playlists[i]
-                            Column(
-                                Modifier.homePress {
-                                    onAction("playlist", i.toString())
-                                }
-                            ) {
-                                HomeCover(
-                                    c.cover,
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .aspectRatio(1f)
-                                        .homeShadow(12f, 4f, 12f, 0.08f),
-                                    12.dp, pal.surface2
-                                )
-                                Spacer(Modifier.height(6.dp))
-                                androidx.compose.material3.Text(
-                                    c.name, color = pal.label, fontSize = 12.sp, letterSpacing = (-0.12).sp,
-                                    fontWeight = FontWeight(600), maxLines = 2,
-                                    lineHeight = 15.6.sp, overflow = TextOverflow.Ellipsis
-                                )
-                                if (c.sub.isNotEmpty()) {
-                                    Spacer(Modifier.height(2.dp))
-                                    androidx.compose.material3.Text(
-                                        c.sub, color = pal.label3, fontSize = 10.sp, letterSpacing = (-0.1).sp,
-                                        lineHeight = 14.sp,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    } else {
                         Grid3(st.channels.size) { i ->
                             val ch = st.channels[i]
                             Column(
@@ -841,7 +776,6 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                 )
                             }
                         }
-                    }
                     // 网页边距折叠:max(频道区 mb 28, 新歌区 mt 30) = 30
                     Spacer(Modifier.height(22.dp))
                 }
