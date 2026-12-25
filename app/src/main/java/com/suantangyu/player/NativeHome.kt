@@ -991,6 +991,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         val pages = (st.aiMusic.size + 3) / 4
                         val pagerState = androidx.compose.foundation.pager
                             .rememberPagerState(pageCount = { pages })
+                        Box(Modifier.fullBleed()) {
                         androidx.compose.foundation.pager.HorizontalPager(
                             state = pagerState,
                             modifier = Modifier.fullBleed(),
@@ -1250,7 +1251,6 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         }
                         androidx.compose.foundation.pager.HorizontalPager(
                             state = pagerState,
-                            modifier = Modifier.fullBleed(),
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp),
                             pageSpacing = 14.dp
                         ) { page ->
@@ -1282,26 +1282,6 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Row(
-                                    Modifier.align(Alignment.BottomStart)
-                                        .padding(start = 16.dp, bottom = 14.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    val cur = pagerState.settledPage
-                                    for (i in st.aiRec.indices) {
-                                        val d = kotlin.math.abs(i - cur)
-                                        if (d > 3) continue
-                                        val sz = when (d) { 0 -> 7.dp; 1 -> 5.dp; 2 -> 4.dp; else -> 3.dp }
-                                        Box(
-                                            Modifier.padding(end = 4.dp).size(sz)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    if (d == 0) Color.White
-                                                    else Color.White.copy(alpha = 0.45f)
-                                                )
-                                        )
-                                    }
-                                }
                                 Box(
                                     Modifier.align(Alignment.BottomEnd)
                                         .padding(end = 12.dp, bottom = 12.dp)
@@ -1315,6 +1295,24 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                     )
                                 }
                             }
+                        }
+                        Row(
+                            Modifier.align(Alignment.BottomStart)
+                                .padding(start = 32.dp, bottom = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val cur = pagerState.settledPage
+                            for (i in st.aiRec.indices) {
+                                val d = kotlin.math.abs(i - cur)
+                                if (d > 3) continue
+                                val sz = when (d) { 0 -> 7.dp; 1 -> 5.dp; 2 -> 4.dp; else -> 3.dp }
+                                Box(
+                                    Modifier.padding(end = 4.dp).size(sz)
+                                        .clip(CircleShape)
+                                        .background(if (d == 0) Color.White else Color.White.copy(alpha = 0.45f))
+                                )
+                            }
+                        }
                         }
                         Spacer(Modifier.height(28.dp))
                     }
