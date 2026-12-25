@@ -1301,7 +1301,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             val win = minOf(6, total)
                             val winStartState = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(0) }
                             var winStart = winStartState.value
-                            val settled = pagerState.settledPage
+                            val settled = pagerState.currentPage
                             if (settled > winStart + 3) { winStart = settled - 3; winStartState.value = winStart }
                             if (settled < winStart + 2) { winStart = maxOf(0, settled - 2); winStartState.value = winStart }
                             val startAnim = androidx.compose.animation.core.animateFloatAsState(winStart.toFloat(), androidx.compose.animation.core.tween(150), label = "dotStart")
