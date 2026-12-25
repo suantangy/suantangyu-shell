@@ -1083,6 +1083,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                     }
                                 }
                             }
+                            }
                         }
                         Spacer(Modifier.height(28.dp))
                     }
@@ -1301,6 +1302,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             val startF = (pos - 3f).coerceIn(0f, maxOf(0, total - win).toFloat())
                             val start = kotlin.math.floor(startF).toInt()
                             val shift = (startF - start) * 11f
+                            Box(Modifier.width(66.dp).clip(androidx.compose.ui.graphics.RectangleShape)) {
                             Row(Modifier.offset(x = (-shift).dp)) {
                             for (i in start until minOf(total, start + win + 1)) {
                                 val d = kotlin.math.abs(i - pos)
