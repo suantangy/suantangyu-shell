@@ -1215,6 +1215,45 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     }
                     Spacer(Modifier.height(28.dp))
                 }
+                item(key = "hotPlHead") {
+                    SecHead("热门歌单", null, pal) {}
+                }
+                item(key = "hotPlGrid") {
+                    Grid3(minOf(9, st.playlists.size)) { i ->
+                        val c = st.playlists[i]
+                        Column(
+                            Modifier.homePress {
+                                onAction("playlist", i.toString())
+                            }
+                        ) {
+                            HomeCover(
+                                c.cover,
+                                Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(1f)
+                                    .homeShadow(12f, 4f, 12f, 0.08f),
+                                12.dp, pal.surface2
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            androidx.compose.material3.Text(
+                                c.name, color = pal.label, fontSize = 12.sp,
+                                letterSpacing = (-0.12).sp,
+                                fontWeight = FontWeight(600), maxLines = 2,
+                                lineHeight = 15.6.sp,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (c.sub.isNotEmpty()) {
+                                Spacer(Modifier.height(2.dp))
+                                androidx.compose.material3.Text(
+                                    c.sub, color = pal.label3, fontSize = 10.sp,
+                                    letterSpacing = (-0.1).sp, lineHeight = 14.sp,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(28.dp))
+                }
             }
         }
     }
