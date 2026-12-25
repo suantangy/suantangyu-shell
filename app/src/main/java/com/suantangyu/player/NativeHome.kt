@@ -1285,6 +1285,26 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                 }
                             }
                         }
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 10.dp),
+                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val cur = pagerState.currentPage
+                            for (i in st.aiRec.indices) {
+                                val d = kotlin.math.abs(i - cur)
+                                if (d > 3) continue
+                                val sz = when (d) { 0 -> 7.dp; 1 -> 5.dp; 2 -> 4.dp; else -> 3.dp }
+                                Box(
+                                    Modifier.padding(horizontal = 2.dp).size(sz)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (d == 0) NativeDockStore.accent
+                                            else pal.label3.copy(alpha = 0.45f)
+                                        )
+                                )
+                            }
+                        }
                         Spacer(Modifier.height(28.dp))
                     }
                 }
