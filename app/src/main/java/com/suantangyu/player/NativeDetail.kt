@@ -932,8 +932,7 @@ private fun DetailSwapIcon(sizeDp: androidx.compose.ui.unit.Dp, color: Color) {
             }
             drawPath(path, color)
         }
-        arcArrow(-150f, 170f)
-        arcArrow(30f, 170f)
+        arcArrow(-60f, 300f)
     }
 }
 

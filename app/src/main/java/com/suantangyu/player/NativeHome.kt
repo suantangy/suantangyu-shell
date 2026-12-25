@@ -695,24 +695,15 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                 )
                             ),
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            androidx.compose.material3.Text(
-                                "换一批", color = NativeDockStore.accent, fontSize = 17.sp, letterSpacing = (-0.17).sp,
-                                fontWeight = FontWeight(600),
-                                modifier = Modifier
-                                    // 3.90.0：换一批进行中按钮变淡，对齐网页
-                                    // .ch-refresh-text.spin 的 opacity .55
-                                    .alpha(if (st.plRefresh) 0.55f else 1f)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    // 3.91.5：同 SecHead，去方块回馈；
-                                    // 加载变淡 0.55 是状态反馈，保留
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null
-                                    ) { onAction("chRefresh", "") }
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
+                        Box(
+                            Modifier.alpha(if (st.plRefresh) 0.55f else 1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) { onAction("chRefresh", "") }
+                                .padding(4.dp)
+                        ) { RefreshIcon() }
                     }
                 }
                 item(key = "chGrid") {
@@ -1476,21 +1467,38 @@ private fun SecHead(
             ),
         )
         if (linkText != null && onLink != null) {
-            androidx.compose.material3.Text(
-                linkText, color = NativeDockStore.accent, fontSize = 17.sp, letterSpacing = (-0.17).sp,
-                fontWeight = FontWeight(600),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    // 3.91.5：网页换一批钮无 :active 方块回馈（cheng 报障），
-                    // 去 indication；内容当场更换本身即反馈，不另加
+            Box(
+                Modifier.clip(RoundedCornerShape(8.dp))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = onLink
                     )
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-            )
+                    .padding(4.dp)
+            ) { RefreshIcon() }
         }
+    }
+}
+
+@Composable
+private fun RefreshIcon(modifier: Modifier = Modifier) {
+    Canvas(modifier.size(22.dp)) {
+        val c = NativeDockStore.accent
+        val sw = size.minDimension * 0.11f
+        drawArc(
+            color = c, startAngle = -60f, sweepAngle = 300f, useCenter = false,
+            topLeft = androidx.compose.ui.geometry.Offset(sw, sw),
+            size = androidx.compose.ui.geometry.Size(size.width - sw * 2, size.height - sw * 2),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(sw, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        )
+        val tip = androidx.compose.ui.geometry.Offset(size.width * 0.82f, size.height * 0.18f)
+        val path = androidx.compose.ui.graphics.Path().apply {
+            moveTo(tip.x, tip.y - size.height * 0.16f)
+            lineTo(tip.x + size.width * 0.14f, tip.y + size.height * 0.10f)
+            lineTo(tip.x - size.width * 0.16f, tip.y + size.height * 0.08f)
+            close()
+        }
+        drawPath(path, c)
     }
 }
 
