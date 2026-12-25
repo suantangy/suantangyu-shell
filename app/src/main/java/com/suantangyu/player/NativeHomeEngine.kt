@@ -790,7 +790,7 @@ object NativeHomeEngine {
                     val list = ArrayList<JSONObject>()
                     if (arr != null) for (i in 0 until minOf(30, arr.length())) {
                         val c = arr.optJSONObject(i) ?: continue
-                        list.add(JSONObject().put("name", c.optString("singer_name")).put("cover", c.optString("singer_pic").replace("http://", "https://")))
+                        list.add(JSONObject().put("name", c.optString("singer_name")).put("cover", c.optString("singer_pic").replace("http://", "https://").replace("R150x150", "R800x800")))
                     }
                     if (list.isNotEmpty()) { singerList = list; push() }
                 } catch (_: Exception) { }
