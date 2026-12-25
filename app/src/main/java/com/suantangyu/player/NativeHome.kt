@@ -991,7 +991,6 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         val pages = (st.aiMusic.size + 3) / 4
                         val pagerState = androidx.compose.foundation.pager
                             .rememberPagerState(pageCount = { pages })
-                        Box(Modifier.fullBleed()) {
                         androidx.compose.foundation.pager.HorizontalPager(
                             state = pagerState,
                             modifier = Modifier.fullBleed(),
@@ -1249,6 +1248,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                 }
                             }
                         }
+                        Box(Modifier.fullBleed()) {
                         androidx.compose.foundation.pager.HorizontalPager(
                             state = pagerState,
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp),
