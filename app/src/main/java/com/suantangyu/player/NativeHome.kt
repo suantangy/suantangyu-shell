@@ -1083,7 +1083,6 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                     }
                                 }
                             }
-                            }
                         }
                         Spacer(Modifier.height(28.dp))
                     }
@@ -1314,6 +1313,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                                 )
                             }
                             }
+                        }
                         }
                         }
                         Spacer(Modifier.height(28.dp))
