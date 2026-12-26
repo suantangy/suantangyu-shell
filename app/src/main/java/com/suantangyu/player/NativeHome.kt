@@ -1307,23 +1307,16 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             val startAnim = androidx.compose.animation.core.animateFloatAsState(winStart.toFloat(), androidx.compose.animation.core.tween(100), label = "dotStart")
                             val startF = startAnim.value.coerceIn(0f, maxOf(0, total - win).toFloat())
                             val start = kotlin.math.floor(startF).toInt()
-                            val shift = (startF - start) * 11f
-                            Box(Modifier.width(66.dp).clip(androidx.compose.ui.graphics.RectangleShape)) {
-                            Row(Modifier.offset(x = (-shift).dp), verticalAlignment = Alignment.CenterVertically) {
-                            for (i in start until minOf(total, start + win)) {
+                            Box(Modifier.width(66.dp).height(11.dp).clip(androidx.compose.ui.graphics.RectangleShape)) {
+                            for (i in maxOf(0, start - 1) until minOf(total, start + win + 1)) {
                                 val d = kotlin.math.abs(i - pos)
                                 val slot = i - startF
                                 val sz = maxOf(3.4f, 7f - kotlin.math.abs(slot - 2.5f) * 1.44f).dp
-                                Box(Modifier.size(11.dp), contentAlignment = Alignment.Center) {
-                                    Box(
-                                        Modifier.size(sz)
-                                            .clip(CircleShape)
-                                            .background(Color.White.copy(alpha = if (d < 0.5f) 1f else 0.45f))
-                                    )
+                                Box(Modifier.offset(x = (slot * 11f).dp).size(11.dp), contentAlignment = Alignment.Center) {
+                                    Box(Modifier.size(sz).clip(CircleShape).background(Color.White.copy(alpha = if (d < 0.5f) 1f else 0.45f)))
                                 }
                             }
                             }
-                        }
                         }
                         }
                         Spacer(Modifier.height(28.dp))
