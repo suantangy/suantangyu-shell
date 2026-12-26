@@ -1096,32 +1096,32 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                         "开心" to 0xFFFFB340, "emo" to 0xFF5E5CE6, "深夜" to 0xFF1C1C3A, "运动" to 0xFF30D158,
                         "专注" to 0xFF64D2FF, "怀旧" to 0xFFBF5AF2, "恋爱" to 0xFFFF6482, "治愈" to 0xFF66D4CF,
                         "孤独" to 0xFF8E8E93, "热血" to 0xFFFF453A, "清晨" to 0xFFFFD60A, "雨天" to 0xFF5AC8FA,
-                        "派对" to 0xFFFF2D92, "失眠" to 0xFF3A3A5E, "旅行" to 0xFF32ADE6, "工作" to 0xFFA2845E
+                        "派对" to 0xFFFF2D92, "失眠" to 0xFF3A3A5E, "旅行" to 0xFF32ADE6, "工作" to 0xFFA2845E,
+                        "委屈" to 0xFF7D7AFF, "失恋" to 0xFF5E60CE, "心动" to 0xFFFF375F, "疲惫" to 0xFF98989D
                     )
                     val shapes = listOf(
-                        Triple(86, 44, 16), Triple(64, 36, 999), Triple(76, 52, 20),
-                        Triple(68, 40, 12), Triple(92, 42, 999), Triple(72, 50, 16),
-                        Triple(80, 38, 12)
+                        Triple(76, 42, 16), Triple(62, 36, 999), Triple(70, 48, 20),
+                        Triple(66, 38, 12), Triple(76, 40, 999), Triple(68, 46, 16),
+                        Triple(72, 36, 12)
                     )
                     val rots = listOf(-2f, 1f, 0f, -1f, 2f, -3f, 1f)
                     val pos = listOf(
-                        4 to 2, 108 to 0, 188 to 6, 296 to 2,
-                        6 to 68, 122 to 62, 208 to 72, 282 to 64,
-                        104 to 132, 4 to 124, 196 to 122, 284 to 130,
-                        58 to 96, 158 to 100, 248 to 94, 56 to 38
+                        2 to 2, 84 to 6, 152 to 0, 230 to 4, 302 to 2,
+                        6 to 54, 82 to 50, 156 to 56, 232 to 50, 304 to 54,
+                        2 to 104, 80 to 108, 154 to 102, 230 to 106, 302 to 104,
+                        4 to 152, 82 to 156, 156 to 150, 232 to 154, 304 to 152
                     )
                     var tick by androidx.compose.runtime.remember {
                         androidx.compose.runtime.mutableStateOf(0f)
                     }
                     LaunchedEffect(Unit) {
-                        val t0 = System.currentTimeMillis()
+                        val t0 = withFrameMillis { it }
                         while (true) {
-                            kotlinx.coroutines.delay(50)
-                            tick = (System.currentTimeMillis() - t0) / 1000f
+                            withFrameMillis { tick = (it - t0) / 1000f }
                         }
                     }
                     androidx.compose.foundation.layout.BoxWithConstraints(
-                        Modifier.fillMaxWidth().height(190.dp)
+                        Modifier.fillMaxWidth().height(200.dp)
                     ) {
                         val w = maxWidth.value
                         moods.forEachIndexed { idx, (label, col) ->
