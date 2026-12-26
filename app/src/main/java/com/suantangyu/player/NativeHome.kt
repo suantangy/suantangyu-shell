@@ -1093,7 +1093,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                 }
                 item(key = "moodGrid") {
                     val moods = listOf(
-                        "开心" to 0xFFFFB340, "emo" to 0xFF5E5CE6, "深夜" to 0xFF1C1C3A, "运动" to 0xFF30D158,
+                        "开心" to 0xFFFFB340, "emo" to 0xFF5E5CE6, "深夜" to 0xFF4040A0, "运动" to 0xFF30D158,
                         "专注" to 0xFF64D2FF, "怀旧" to 0xFFBF5AF2, "恋爱" to 0xFFFF6482, "治愈" to 0xFF66D4CF,
                         "孤独" to 0xFF8E8E93, "热血" to 0xFFFF453A, "清晨" to 0xFFFFD60A, "雨天" to 0xFF5AC8FA,
                         "派对" to 0xFFFF2D92, "失眠" to 0xFF3A3A5E, "旅行" to 0xFF32ADE6, "工作" to 0xFFA2845E,
@@ -1106,9 +1106,9 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                     )
                     val rots = listOf(-2f, 1f, 0f, -1f, 2f, -3f, 1f)
                     val pos = listOf(
-                        4 to 2, 238 to 30, 188 to 6, 296 to 2,
+                        4 to 2, 238 to 30, 196 to 122, 296 to 2,
                         6 to 68, 122 to 62, 208 to 72, 282 to 64,
-                        104 to 132, 4 to 124, 196 to 122, 284 to 130,
+                        104 to 132, 4 to 124, 188 to 6, 284 to 130,
                         58 to 96, 158 to 100, 248 to 94, 56 to 38,
                         108 to 0
                     )
