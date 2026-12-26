@@ -964,7 +964,7 @@ object NativeHomeEngine {
                     "专注" to "纯音乐", "怀旧" to "经典老歌", "恋爱" to "甜歌", "治愈" to "治愈",
                     "孤独" to "孤独", "热血" to "热血", "清晨" to "清晨", "雨天" to "雨天",
                     "派对" to "派对", "失眠" to "失眠", "旅行" to "旅行", "工作" to "轻音乐",
-                    "委屈" to "委屈", "失恋" to "失恋", "心动" to "心动", "疲惫" to "疲惫"
+                    "失恋" to "失恋"
                 )
                 moods.getOrNull(idx)?.let { (label, kw) ->
                     NativeDetailEngine.openChannel(JSONObject().put("name", label).put("kw", kw))
