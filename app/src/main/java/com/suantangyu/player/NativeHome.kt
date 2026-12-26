@@ -1310,9 +1310,9 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             for (i in maxOf(0, start - 1) until minOf(total, kotlin.math.ceil(startF).toInt() + win + 1)) {
                                 val d = kotlin.math.abs(i - pos)
                                 val slot = i - startF
-                                val sz = maxOf(3.4f, 7f - kotlin.math.abs(slot - 2.5f) * 1.44f).dp
+                                val sz = maxOf(maxOf(3.4f, 7f - kotlin.math.abs(slot - 2.5f) * 1.44f), 7f - d * 2.2f).dp
                                 Box(Modifier.offset(x = (slot * 11f).dp).size(11.dp), contentAlignment = Alignment.Center) {
-                                    Box(Modifier.size(sz).clip(CircleShape).background(Color.White.copy(alpha = if (d < 0.5f) 1f else 0.45f)))
+                                    Box(Modifier.size(sz).clip(CircleShape).background(Color.White.copy(alpha = 0.45f + 0.55f * maxOf(0f, 1f - d))))
                                 }
                             }
                             }
