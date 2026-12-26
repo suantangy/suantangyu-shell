@@ -1308,7 +1308,7 @@ fun NativeHomeRoot(onAction: (String, String) -> Unit) {
                             val startF = startAnim.value.coerceIn(0f, maxOf(0, total - win).toFloat())
                             val start = kotlin.math.floor(startF).toInt()
                             Box(Modifier.width(66.dp).height(11.dp).clip(androidx.compose.ui.graphics.RectangleShape)) {
-                            for (i in maxOf(0, start - 1) until minOf(total, start + win + 1)) {
+                            for (i in maxOf(0, start - 1) until minOf(total, kotlin.math.ceil(startF).toInt() + win + 1)) {
                                 val d = kotlin.math.abs(i - pos)
                                 val slot = i - startF
                                 val sz = maxOf(3.4f, 7f - kotlin.math.abs(slot - 2.5f) * 1.44f).dp
